@@ -250,6 +250,8 @@ categories:
 -   **Defer Shared-Directory Side Effects Until After `Listen()` Binds**: Never spawn background writes to shared per-user temp directories (e.g., `EnsureScriptsExtracted`) or index warmers in `NewServer()` before `Listen()` binds, so an `EADDRINUSE` short-circuit cannot race with or truncate a live daemon's files.
 -   **Audit `jj diff` & Run `gofmt` After Architecture Pivots**: After reverting or replacing a prototype approach, inspect `jj diff` across all modified files and run `gofmt` so stray blank-line diffs, formatting churn, and dead helper paths do not linger in the final commit.
 -   **Don't Rely Solely on Mutable Host Caches for RPC Eligibility Guards**: When a webview RPC handler enforces an eligibility guard (such as blocking `root()`), do not fall through on a miss in `this._commits`; fall back to a bounded `jj.getLog({ revision, limit: 1, omitChanges: true })` lookup guarded across `await` by disposal and repository identity/version checks.
+-   **Keep Protocol Sentinels & Codicon Prefixes Outside `t(...)`**: Never wrap machine-parsed line prefixes (e.g. `'JJ: '`) or UI codicon tokens (`$(sign-in)`, `$(key)`, `$(trash)`) inside translatable strings; prepend them at the callsite and strip any self-referential app prefixes (`JJ View: `) via a single manifest resolver.
+-   **Guard Reactive Configuration Listeners Against Reload Churn**: In standalone hosts, track the last applied configuration value inside `onDidChangeConfiguration` so `config.reload()` calls on workspace focus changes neither overwrite explicit `?lang=` overrides nor trigger redundant full-model refreshes.
 
 --------------------------------------------------------------------------------
 

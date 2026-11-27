@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const SOURCE_SCAN_DIRS = ['src/core', 'src/vscode', 'src/utils', 'web/src'];
+const TRANSLATED_LOCALES = ['zh-cn', 'zh-tw', 'ja', 'ko', 'de', 'es', 'fr', 'pt-br'] as const;
 
 function readJsonRecord(relativePath: string): Record<string, string> {
     const fullPath = path.join(REPO_ROOT, relativePath);
@@ -167,7 +168,7 @@ function collectUsedRuntimeKeys(): Set<string> {
 }
 
 describe('l10n manifest and bundle integrity', () => {
-    it('ensures every %key% in package.json exists in package.nls.json and package.nls.zh-cn.json with no unused keys', () => {
+    it('ensures every %key% in package.json exists in package.nls.json and all translated package.nls.<locale>.json with no unused keys', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as Record<
             string,
             unknown
@@ -179,53 +180,65 @@ describe('l10n manifest and bundle integrity', () => {
         expect(manifestRefs.size).toBeGreaterThan(100);
 
         const enNls = readJsonRecord('package.nls.json');
-        const zhNls = readJsonRecord('package.nls.zh-cn.json');
-
         for (const ref of manifestRefs) {
             expect(enNls[ref]?.trim().length, `Missing or empty "${ref}" in package.nls.json`).toBeGreaterThan(0);
-            expect(zhNls[ref]?.trim().length, `Missing or empty "${ref}" in package.nls.zh-cn.json`).toBeGreaterThan(0);
         }
-
         for (const key of Object.keys(enNls)) {
             expect(manifestRefs.has(key), `Unused key "${key}" in package.nls.json`).toBe(true);
         }
-        for (const key of Object.keys(zhNls)) {
-            expect(Object.hasOwn(enNls, key), `Extra key "${key}" in package.nls.zh-cn.json`).toBe(true);
+
+        for (const locale of TRANSLATED_LOCALES) {
+            const nlsPath = `package.nls.${locale}.json`;
+            const localizedNls = readJsonRecord(nlsPath);
+            for (const ref of manifestRefs) {
+                expect(localizedNls[ref]?.trim().length, `Missing or empty "${ref}" in ${nlsPath}`).toBeGreaterThan(0);
+            }
+            for (const key of Object.keys(localizedNls)) {
+                expect(Object.hasOwn(enNls, key), `Extra key "${key}" in ${nlsPath}`).toBe(true);
+            }
         }
     });
 
-    it('ensures l10n/bundle.l10n.json and l10n/bundle.l10n.zh-cn.json have matching keys, placeholders, and cover all source calls', () => {
+    it('ensures l10n/bundle.l10n.json and all l10n/bundle.l10n.<locale>.json have matching keys, placeholders, and cover all source calls', () => {
         const enBundle = readJsonRecord('l10n/bundle.l10n.json');
-        const zhBundle = readJsonRecord('l10n/bundle.l10n.zh-cn.json');
 
         const usedKeys = Array.from(collectUsedRuntimeKeys()).sort();
         expect(usedKeys.length).toBeGreaterThan(200);
 
         const missingEn = usedKeys.filter((key) => !Object.hasOwn(enBundle, key));
-        const missingZhFromUsed = usedKeys.filter((key) => !Object.hasOwn(zhBundle, key));
         expect(missingEn, 'Keys missing from l10n/bundle.l10n.json').toEqual([]);
-        expect(missingZhFromUsed, 'Keys missing from l10n/bundle.l10n.zh-cn.json').toEqual([]);
 
         const usedKeySet = new Set(usedKeys);
         const enKeys = Object.keys(enBundle);
-        const zhKeys = Object.keys(zhBundle);
         const unusedEn = enKeys.filter((key) => !usedKeySet.has(key));
         expect(unusedEn, 'Unused keys in l10n/bundle.l10n.json').toEqual([]);
 
-        for (const key of enKeys) {
-            expect(
-                Object.hasOwn(zhBundle, key),
-                `Missing translation for "${key}" in l10n/bundle.l10n.zh-cn.json`,
-            ).toBe(true);
-            expect(zhBundle[key].trim().length, `Empty translation for "${key}"`).toBeGreaterThan(0);
+        for (const locale of TRANSLATED_LOCALES) {
+            const bundlePath = `l10n/bundle.l10n.${locale}.json`;
+            const localizedBundle = readJsonRecord(bundlePath);
 
-            const expectedPlaceholders = collectPlaceholderIndices(enBundle[key]);
-            const actualPlaceholders = collectPlaceholderIndices(zhBundle[key]);
-            expect(actualPlaceholders, `Placeholder mismatch for "${key}"`).toEqual(expectedPlaceholders);
-        }
+            const missingUsed = usedKeys.filter((key) => !Object.hasOwn(localizedBundle, key));
+            expect(missingUsed, `Keys missing from ${bundlePath}`).toEqual([]);
 
-        for (const key of zhKeys) {
-            expect(Object.hasOwn(enBundle, key), `Extra key "${key}" in l10n/bundle.l10n.zh-cn.json`).toBe(true);
+            for (const key of enKeys) {
+                expect(Object.hasOwn(localizedBundle, key), `Missing translation for "${key}" in ${bundlePath}`).toBe(
+                    true,
+                );
+                expect(
+                    localizedBundle[key].trim().length,
+                    `Empty translation for "${key}" in ${bundlePath}`,
+                ).toBeGreaterThan(0);
+
+                const expectedPlaceholders = collectPlaceholderIndices(enBundle[key]);
+                const actualPlaceholders = collectPlaceholderIndices(localizedBundle[key]);
+                expect(actualPlaceholders, `Placeholder mismatch for "${key}" in ${bundlePath}`).toEqual(
+                    expectedPlaceholders,
+                );
+            }
+
+            for (const key of Object.keys(localizedBundle)) {
+                expect(Object.hasOwn(enBundle, key), `Extra key "${key}" in ${bundlePath}`).toBe(true);
+            }
         }
     });
 

@@ -4,6 +4,7 @@
  */
 
 import { t, tNls } from '../../../src/core/l10n';
+import { getLocalizedLanguagePreferenceLabel, LOCALE_OPTIONS } from '../l10n/locale-loader';
 import { PACKAGE_SETTINGS, type SettingDefinition } from './package-settings.generated';
 
 export type { SettingDefinition };
@@ -128,8 +129,19 @@ export const WEB_ADDITIONAL_SETTINGS: readonly SettingDefinition[] = [
         category: 'Appearance',
         type: 'string',
         default: 'auto',
-        enum: ['auto', 'en', 'zh-cn'],
-        enumDescriptions: ['Automatically detect from browser language', 'English', 'Simplified Chinese (简体中文)'],
+        enum: LOCALE_OPTIONS.map((opt) => opt.value),
+        enumDescriptions: [
+            'Auto (Browser Language)',
+            'English',
+            'Simplified Chinese',
+            'Traditional Chinese',
+            'Japanese',
+            'Korean',
+            'German',
+            'Spanish',
+            'French',
+            'Portuguese (Brazil)',
+        ],
     },
     {
         key: 'diff.style',
@@ -283,27 +295,19 @@ export function getLocalizedEnumDescription(setting: SettingDefinition, index: n
     if (nlsKey) {
         return tNls(nlsKey, fallback ?? '');
     }
+    const enumValue = setting.enum?.[index];
     if (setting.key === 'appearance.language') {
-        switch (index) {
-            case 0:
-                return t('Automatically detect from browser language');
-            case 1:
-                return t('English');
-            case 2:
-                return t('Simplified Chinese (简体中文)');
-            default:
-                return fallback;
-        }
+        const matchedOption = LOCALE_OPTIONS.find((opt) => opt.value === enumValue);
+        return matchedOption ? getLocalizedLanguagePreferenceLabel(matchedOption.value) : fallback;
     }
     if (setting.key === 'diff.style') {
-        switch (index) {
-            case 0:
-                return t('Side-by-side split presentation');
-            case 1:
-                return t('Single-column unified presentation');
-            default:
-                return fallback;
+        if (enumValue === 'split') {
+            return t('Side-by-side split presentation');
         }
+        if (enumValue === 'unified') {
+            return t('Single-column unified presentation');
+        }
+        return fallback;
     }
     return fallback;
 }

@@ -53,15 +53,20 @@ describe('core l10n runtime', () => {
     });
 
     it('resolves supported locales using exact match, right-to-left subtag walk, base-to-region fallback, and default en', () => {
-        const supported = ['en', 'zh-cn', 'zh-tw', 'pt-br'] as const;
+        const supported = ['en', 'zh-cn', 'zh-tw', 'ja', 'ko', 'de', 'es', 'fr', 'pt-br'] as const;
         expect(resolveSupportedLocale(['zh-Hans'], supported)).toBe('zh-cn');
         expect(resolveSupportedLocale(['zh-TW-u-ca-chinese'], supported)).toBe('zh-tw');
         expect(resolveSupportedLocale(['zh-HK'], supported)).toBe('zh-tw');
+        expect(resolveSupportedLocale(['fr-FR', 'zh_CN'], supported)).toBe('fr');
+        expect(resolveSupportedLocale(['it-IT', 'zh_CN'], supported)).toBe('zh-cn');
+        expect(resolveSupportedLocale(['ja-JP'], supported)).toBe('ja');
+        expect(resolveSupportedLocale(['ko-KR'], supported)).toBe('ko');
+        expect(resolveSupportedLocale(['de-AT'], supported)).toBe('de');
+        expect(resolveSupportedLocale(['es-MX'], supported)).toBe('es');
         expect(resolveSupportedLocale(['pt'], supported)).toBe('pt-br');
         expect(resolveSupportedLocale(['pt-PT'], supported)).toBe('pt-br');
-        expect(resolveSupportedLocale(['fr-FR', 'zh_CN'], supported)).toBe('zh-cn');
         expect(resolveSupportedLocale(['en-GB'], supported)).toBe('en');
-        expect(resolveSupportedLocale(['ja-JP', 'ko-KR'], supported)).toBe('en');
+        expect(resolveSupportedLocale(['it-IT'], supported)).toBe('en');
     });
 
     it('translates messages via bundle, comment key, NLS bundle, and custom translators', () => {
