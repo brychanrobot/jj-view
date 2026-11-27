@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { RevisionQuery } from './command-utils';
 
 export interface AdvanceBookmarkPayload {
@@ -18,7 +19,7 @@ export async function advanceBookmarkCommand(
 
     if (!revision) {
         revision = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-            placeHolder: 'Select target revision to advance bookmarks to',
+            placeHolder: t('Select target revision to advance bookmarks to'),
             revisionQuery: RevisionQuery.mutableAncestorsIncluding('@'),
             repoRoot: ctx.repo.rootUri,
             nav: ctx.host.nav,
@@ -30,13 +31,13 @@ export async function advanceBookmarkCommand(
     }
 
     try {
-        await ctx.host.ui.withProgress(`Advancing bookmarks to ${revision.substring(0, 8)}...`, () =>
+        await ctx.host.ui.withProgress(t('Advancing bookmarks to {0}...', revision.substring(0, 8)), () =>
             ctx.repo.jj.advanceBookmark(revision),
         );
         await ctx.repo.refresh({ reason: 'after bookmark advance' });
         return revision;
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Error advancing bookmarks', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Error advancing bookmarks'), ctx.repo.jj, ctx.log);
         throw e;
     }
 }

@@ -35,6 +35,7 @@ import type {
 } from '../core/host/host-environment';
 import type { HostSystem } from '../core/host/host-system';
 import { NodeHostSystem } from '../core/host/node-host-system';
+import { t } from '../core/l10n';
 import { createCommitDetailsUri, getFsPathFromUri, getUriParams, toFileUri, type Uri } from '../core/uri-utils';
 import { formatCommitTitle } from '../utils/jj-utils';
 import { NodeHostHttp } from '../utils/node-host-http';
@@ -406,8 +407,8 @@ export class VsCodeHostNavigation implements HostNavigation {
         const outputUri = toFileUri(resourceUri);
         const args = {
             base: baseUri,
-            input1: { uri: leftUri, title: 'Side 1' },
-            input2: { uri: rightUri, title: 'Side 2' },
+            input1: { uri: leftUri, title: t('Side 1') },
+            input2: { uri: rightUri, title: t('Side 2') },
             output: outputUri,
         };
         await vscode.commands.executeCommand('_open.mergeEditor', args);
@@ -596,7 +597,7 @@ export class VsCodeHostDocuments implements HostDocuments, HostDisposable {
         workspaceEdit.replace(doc.uri, modifiedRange, replacementText);
         const applied = await vscode.workspace.applyEdit(workspaceEdit);
         if (!applied) {
-            throw new Error(`Failed to apply edit to ${uri.fsPath}`);
+            throw new Error(t('Failed to apply edit to {0}', uri.fsPath));
         }
         await doc.save();
     }

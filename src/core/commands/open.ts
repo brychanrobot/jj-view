@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import type { CommandContext } from '../host/command-context';
+import { t } from '../l10n';
 import type { JjResourceState } from '../scm-resource-state';
 import { toFileUri, type Uri } from '../uri-utils';
 
@@ -33,5 +34,5 @@ export async function openChangesCommand(ctx: CommandContext, payload?: OpenChan
     if (!resourceState?.leftUri || !resourceState?.rightUri) {
         return;
     }
-    await ctx.host.nav.openDiff(resourceState.leftUri, resourceState.rightUri, resourceState.diffTitle ?? 'Diff');
+    await ctx.host.nav.openDiff(resourceState.leftUri, resourceState.rightUri, resourceState.diffTitle ?? t('Diff'));
 }

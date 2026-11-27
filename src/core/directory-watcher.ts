@@ -9,6 +9,7 @@ import { toError } from '../utils/error-utils';
 import type { LoggerChannel } from '../utils/output-channel';
 import type { HostDisposable, HostEnvironment } from './host/host-environment';
 import type { HostWatcher, WatcherSubscription } from './host/host-system';
+import { t } from './l10n';
 import { Uri } from './uri-utils';
 
 export type DirectoryWatcherCallback = (events: Event[]) => void;
@@ -193,13 +194,14 @@ export class DirectoryWatcher implements HostDisposable {
             return;
         }
 
+        const openReadmeAction = t('Open README');
         void this.host.ui
             .showWarning(
-                'Failed to start file watcher: inotify watch limit reached. See README for instructions.',
-                'Open README',
+                t('Failed to start file watcher: inotify watch limit reached. See README for instructions.'),
+                openReadmeAction,
             )
             .then((selection) => {
-                if (selection === 'Open README') {
+                if (selection === openReadmeAction) {
                     void this.host?.nav
                         .openExternal(Uri.parse('https://github.com/brychanrobot/jj-view#file-watcher-mode'))
                         .catch(() => {});

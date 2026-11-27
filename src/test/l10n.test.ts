@@ -21,6 +21,7 @@ import {
 } from '../core/l10n';
 import { Uri } from '../core/uri-utils';
 import { initWebviewL10n } from '../core/webview/common/l10n-init';
+import { REBASE_BRANCH_MODIFIER } from '../core/webview/log/utils/drag-modifiers';
 import { getWebviewHtml, safeJsonStringify } from '../vscode/vscode-webview-html';
 import { createMock } from './test-utils';
 
@@ -229,5 +230,27 @@ describe('initWebviewL10n', () => {
         initWebviewL10n();
         expect(getLocale()).toBe('en');
         expect(t('Commit')).toBe('Commit');
+    });
+});
+
+describe('drag-modifiers reactive l10n getters', () => {
+    afterEach(() => {
+        resetL10n();
+    });
+
+    it('evaluates localized modifier strings lazily when configureL10n changes locale', () => {
+        expect(REBASE_BRANCH_MODIFIER.label).toBe('Rebase Branch');
+        expect(REBASE_BRANCH_MODIFIER.badgeText).toBe('Rebase branch here');
+
+        configureL10n({
+            locale: 'zh-cn',
+            bundle: {
+                'Rebase Branch': '变基分支',
+                'Rebase branch here': '变基分支至此',
+            },
+        });
+
+        expect(REBASE_BRANCH_MODIFIER.label).toBe('变基分支');
+        expect(REBASE_BRANCH_MODIFIER.badgeText).toBe('变基分支至此');
     });
 });

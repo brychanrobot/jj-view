@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { RevisionQuery } from './command-utils';
 
 export interface SquashFilesIntoParentPayload {
@@ -35,12 +36,12 @@ export async function squashFilesIntoParentCommand(
     const revision = payload?.revision || '@';
 
     try {
-        await ctx.host.ui.withProgress('Squashing file(s) into parent...', () =>
+        await ctx.host.ui.withProgress(t('Squashing file(s) into parent...'), () =>
             ctx.repo.jj.squashRevision({ paths, revision, useDestinationMessage: true }),
         );
         await ctx.repo.refresh({ reason: 'after squash file(s) into parent' });
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Error squashing file(s) into parent', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Error squashing file(s) into parent'), ctx.repo.jj, ctx.log);
     }
 }
 
@@ -59,7 +60,7 @@ export async function squashFilesIntoAncestorCommand(
         let selectedAncestorRev = payload?.ancestorRevision;
         if (!selectedAncestorRev) {
             selectedAncestorRev = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-                placeHolder: 'Select which ancestor to squash into',
+                placeHolder: t('Select which ancestor to squash into'),
                 revisionQuery: RevisionQuery.mutableAncestorsExcluding(revision),
                 repoRoot: ctx.repo.rootUri,
                 nav: ctx.host.nav,
@@ -69,7 +70,7 @@ export async function squashFilesIntoAncestorCommand(
             return;
         }
 
-        await ctx.host.ui.withProgress('Squashing file(s) into ancestor...', () =>
+        await ctx.host.ui.withProgress(t('Squashing file(s) into ancestor...'), () =>
             ctx.repo.jj.squashRevision({
                 paths,
                 revision,
@@ -79,7 +80,7 @@ export async function squashFilesIntoAncestorCommand(
         );
         await ctx.repo.refresh({ reason: 'after squash file(s) into ancestor' });
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Error squashing file(s) into ancestor', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Error squashing file(s) into ancestor'), ctx.repo.jj, ctx.log);
     }
 }
 
@@ -100,20 +101,17 @@ export async function squashFilesIntoChildCommand(
 
         if (!targetChild) {
             if (children.length === 0) {
-                const revDisplay = revision === '@' ? 'the working copy' : revision;
-                await showJjError(
-                    ctx.host.ui,
-                    new Error(`No child commits to squash changes into for ${revDisplay}.`),
-                    'Squash Error',
-                    ctx.repo.jj,
-                    ctx.log,
-                );
+                const message =
+                    revision === '@'
+                        ? t('No child commits to squash changes into for the working copy.')
+                        : t('No child commits to squash changes into for {0}.', revision);
+                await showJjError(ctx.host.ui, new Error(message), t('Squash Error'), ctx.repo.jj, ctx.log);
                 return;
             } else if (children.length === 1) {
                 targetChild = children[0];
             } else {
                 targetChild = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-                    placeHolder: `Select child commit for ${revision}`,
+                    placeHolder: t('Select child commit for {0}', revision),
                     revisionQuery: RevisionQuery.children(revision),
                     repoRoot: ctx.repo.rootUri,
                     nav: ctx.host.nav,
@@ -125,7 +123,7 @@ export async function squashFilesIntoChildCommand(
             return;
         }
 
-        await ctx.host.ui.withProgress('Squashing file(s) into child...', () =>
+        await ctx.host.ui.withProgress(t('Squashing file(s) into child...'), () =>
             ctx.repo.jj.squashRevision({
                 paths,
                 revision,
@@ -135,6 +133,6 @@ export async function squashFilesIntoChildCommand(
         );
         await ctx.repo.refresh({ reason: 'after squash file(s) into child' });
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Error squashing file(s) into child', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Error squashing file(s) into child'), ctx.repo.jj, ctx.log);
     }
 }

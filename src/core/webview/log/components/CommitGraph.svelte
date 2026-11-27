@@ -5,6 +5,7 @@
 <script lang="ts">
 import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-schemas';
 import type { JjLogEntry } from '../../../jj-types';
+import { t } from '../../../l10n';
 import type { DragManager } from '../drag-manager.svelte';
 import { computeGraphLayout } from '../graph-compute';
 import { isElisionRow } from '../graph-model';
@@ -120,7 +121,7 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, 
     />
 
     <!-- Commit List (Text) -->
-    <div class="commit-list" role="listbox" aria-label="Commit List">
+    <div class="commit-list" role="listbox" aria-label={t('Commit List')}>
         {#each displayRows as row, i (isElisionRow(row) ? `elision-${i}` : row.commit_id)}
             {@const isLastRow = i === displayRows.length - 1}
             {#if isElisionRow(row)}

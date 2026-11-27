@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { pathBasename } from '../path-utils';
 import { createRevisionUri, type Uri } from '../uri-utils';
 import { RevisionQuery } from './command-utils';
@@ -23,8 +24,8 @@ export async function viewFileAtRevisionCommand(
         if (!fileUri || fileUri.scheme !== 'file') {
             await showJjError(
                 ctx.host.ui,
-                new Error('No workspace file selected.'),
-                'View File Error',
+                new Error(t('No workspace file selected.')),
+                t('View File Error'),
                 ctx.repo.jj,
                 ctx.log,
             );
@@ -35,7 +36,7 @@ export async function viewFileAtRevisionCommand(
         let revision = payload?.revision;
         if (!revision) {
             revision = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-                placeHolder: `Select a revision to view ${pathBasename(fileUri.fsPath, platform)} at`,
+                placeHolder: t('Select a revision to view {0} at', pathBasename(fileUri.fsPath, platform)),
                 revisionQuery: RevisionQuery.visible(),
                 repoRoot: ctx.repo.rootUri,
                 nav: ctx.host.nav,
@@ -51,6 +52,6 @@ export async function viewFileAtRevisionCommand(
 
         await ctx.host.nav.openFile(revisionUri);
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to view file at revision', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to view file at revision'), ctx.repo.jj, ctx.log);
     }
 }

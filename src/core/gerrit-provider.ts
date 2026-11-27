@@ -30,6 +30,7 @@ import { type Event, EventEmitter } from './host/events';
 import type { HostEnvironment } from './host/host-environment';
 import type { JjService } from './jj-service';
 import type { CodeForgeChangeInfo, JjStatusEntry } from './jj-types';
+import { t } from './l10n';
 
 export const GerritFileSchema = z.object({
     status: z.string().optional(),
@@ -1062,7 +1063,7 @@ export class GerritProvider implements CodeForgeProvider {
                     comments: threadComments.map((c) => ({
                         id: c.id,
                         author: {
-                            name: c.author?.name || 'Unknown',
+                            name: c.author?.name || t('Unknown'),
                             username: c.author?.username,
                         },
                         body: c.message || '',
@@ -1113,10 +1114,10 @@ export class GerritProvider implements CodeForgeProvider {
     ): Promise<CodeForgeComment> {
         const changeInfo = Array.from(this.cache.values()).find((info) => info.id === changeId);
         if (!changeInfo) {
-            throw new Error('Change not found in cache');
+            throw new Error(t('Change not found in cache'));
         }
         if (!this.gerritHost) {
-            throw new Error('Gerrit provider not fully configured');
+            throw new Error(t('Gerrit provider not fully configured'));
         }
 
         // Post draft comment reply
@@ -1159,7 +1160,10 @@ export class GerritProvider implements CodeForgeProvider {
             const errorBody = (await response.text().catch(() => '')).trim();
             const statusText = response.statusText ? ` ${response.statusText}` : '';
             throw new Error(
-                `Failed to post Gerrit draft reply: ${response.status}${statusText}${errorBody ? ` - ${errorBody}` : ''}`,
+                t(
+                    'Failed to post Gerrit draft reply: {0}',
+                    `${response.status}${statusText}${errorBody ? ` - ${errorBody}` : ''}`,
+                ),
             );
         }
 
@@ -1173,7 +1177,7 @@ export class GerritProvider implements CodeForgeProvider {
                     return {
                         id: createdDraft.id,
                         author: {
-                            name: createdDraft.author?.name || 'Unknown',
+                            name: createdDraft.author?.name || t('Unknown'),
                             username: createdDraft.author?.username,
                         },
                         body: createdDraft.message || body,
@@ -1198,7 +1202,7 @@ export class GerritProvider implements CodeForgeProvider {
         const newest = replies[0];
 
         if (!newest) {
-            throw new Error('Could not find the newly created comment');
+            throw new Error(t('Could not find the newly created comment'));
         }
 
         this._onDidUpdate.fire();
@@ -1206,7 +1210,7 @@ export class GerritProvider implements CodeForgeProvider {
         return {
             id: newest.id,
             author: {
-                name: newest.author?.name || 'Unknown',
+                name: newest.author?.name || t('Unknown'),
                 username: newest.author?.username,
             },
             body: newest.message || '',
@@ -1222,10 +1226,10 @@ export class GerritProvider implements CodeForgeProvider {
     ): Promise<void> {
         const changeInfo = Array.from(this.cache.values()).find((info) => info.id === changeId);
         if (!changeInfo) {
-            throw new Error('Change not found in cache');
+            throw new Error(t('Change not found in cache'));
         }
         if (!this.gerritHost) {
-            throw new Error('Gerrit provider not fully configured');
+            throw new Error(t('Gerrit provider not fully configured'));
         }
 
         // Post draft resolution reply comment
@@ -1268,7 +1272,10 @@ export class GerritProvider implements CodeForgeProvider {
             const errorBody = (await response.text().catch(() => '')).trim();
             const statusText = response.statusText ? ` ${response.statusText}` : '';
             throw new Error(
-                `Failed to resolve Gerrit comment: ${response.status}${statusText}${errorBody ? ` - ${errorBody}` : ''}`,
+                t(
+                    'Failed to resolve Gerrit comment: {0}',
+                    `${response.status}${statusText}${errorBody ? ` - ${errorBody}` : ''}`,
+                ),
             );
         }
 

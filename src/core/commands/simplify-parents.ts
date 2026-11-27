@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { RevisionQuery } from './command-utils';
 
 export interface SimplifyParentsPayload {
@@ -15,7 +16,7 @@ export async function simplifyParentsCommand(ctx: CommandContext, payload?: Simp
 
     if (revisions.length === 0) {
         const input = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-            placeHolder: 'Select revision to simplify parents',
+            placeHolder: t('Select revision to simplify parents'),
             revisionQuery: RevisionQuery.mutable(),
             repoRoot: ctx.repo.rootUri,
             nav: ctx.host.nav,
@@ -28,10 +29,10 @@ export async function simplifyParentsCommand(ctx: CommandContext, payload?: Simp
     }
 
     try {
-        await ctx.host.ui.withProgress('Simplifying parents...', () => ctx.repo.jj.simplifyParents(revisions));
+        await ctx.host.ui.withProgress(t('Simplifying parents...'), () => ctx.repo.jj.simplifyParents(revisions));
         await ctx.repo.refresh({ reason: 'simplifyParents' });
-        void ctx.host.ui.showInformation(`Simplified parents for ${revisions.length} change(s).`);
+        void ctx.host.ui.showInformation(t('Simplified parents for {0} change(s).', revisions.length));
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Failed to simplify parents', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to simplify parents'), ctx.repo.jj, ctx.log);
     }
 }

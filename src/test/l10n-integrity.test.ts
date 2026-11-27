@@ -5,9 +5,12 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { parse as parseSvelte } from 'svelte/compiler';
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
+const SOURCE_SCAN_DIRS = ['src/core', 'src/vscode', 'src/utils', 'web/src'];
 
 function readJsonRecord(relativePath: string): Record<string, string> {
     const fullPath = path.join(REPO_ROOT, relativePath);
@@ -43,6 +46,126 @@ function collectManifestNlsRefs(node: unknown, refs: Set<string>): void {
     }
 }
 
+function walkSourceFiles(dir: string, out: string[]): void {
+    if (!fs.existsSync(dir)) {
+        return;
+    }
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+            walkSourceFiles(fullPath, out);
+            continue;
+        }
+        if (
+            (entry.name.endsWith('.ts') || entry.name.endsWith('.svelte')) &&
+            !entry.name.endsWith('.d.ts') &&
+            !entry.name.endsWith('.test.ts') &&
+            !entry.name.endsWith('.spec.ts')
+        ) {
+            out.push(fullPath);
+        }
+    }
+}
+
+function extractKeysFromTypeScript(sourceText: string, filePath: string, keys: Set<string>): void {
+    const sourceFile = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+            const callee = node.expression.text;
+            const [firstArg, secondArg] = node.arguments;
+            if ((callee === 't' || callee === 'localize') && firstArg && ts.isStringLiteralLike(firstArg)) {
+                keys.add(firstArg.text);
+            } else if (
+                callee === 'tWithComment' &&
+                firstArg &&
+                secondArg &&
+                ts.isStringLiteralLike(firstArg) &&
+                ts.isStringLiteralLike(secondArg)
+            ) {
+                keys.add(`${firstArg.text}/${secondArg.text}`);
+            }
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function getStringLiteralValue(node: unknown): string | undefined {
+    if (!isRecord(node)) {
+        return undefined;
+    }
+    if (node.type === 'Literal' && typeof node.value === 'string') {
+        return node.value;
+    }
+    if (
+        node.type === 'TemplateLiteral' &&
+        Array.isArray(node.expressions) &&
+        node.expressions.length === 0 &&
+        Array.isArray(node.quasis) &&
+        node.quasis.length === 1 &&
+        isRecord(node.quasis[0]) &&
+        isRecord(node.quasis[0].value) &&
+        typeof node.quasis[0].value.cooked === 'string'
+    ) {
+        return node.quasis[0].value.cooked;
+    }
+    return undefined;
+}
+
+function extractKeysFromSvelteAst(node: unknown, keys: Set<string>): void {
+    if (Array.isArray(node)) {
+        for (const item of node) {
+            extractKeysFromSvelteAst(item, keys);
+        }
+        return;
+    }
+    if (!isRecord(node)) {
+        return;
+    }
+
+    if (node.type === 'CallExpression' && isRecord(node.callee) && node.callee.type === 'Identifier') {
+        const calleeName = node.callee.name;
+        const args = Array.isArray(node.arguments) ? node.arguments : [];
+        const firstVal = getStringLiteralValue(args[0]);
+        const secondVal = getStringLiteralValue(args[1]);
+        if ((calleeName === 't' || calleeName === 'localize') && firstVal !== undefined) {
+            keys.add(firstVal);
+        } else if (calleeName === 'tWithComment' && firstVal !== undefined && secondVal !== undefined) {
+            keys.add(`${firstVal}/${secondVal}`);
+        }
+    }
+
+    for (const child of Object.values(node)) {
+        if (child && typeof child === 'object') {
+            extractKeysFromSvelteAst(child, keys);
+        }
+    }
+}
+
+function collectUsedRuntimeKeys(): Set<string> {
+    const files: string[] = [];
+    for (const relDir of SOURCE_SCAN_DIRS) {
+        walkSourceFiles(path.join(REPO_ROOT, relDir), files);
+    }
+
+    const keys = new Set<string>();
+    for (const filePath of files) {
+        const content = fs.readFileSync(filePath, 'utf8');
+        if (filePath.endsWith('.ts')) {
+            extractKeysFromTypeScript(content, filePath, keys);
+            continue;
+        }
+
+        const ast = parseSvelte(content, { filename: filePath, modern: true });
+        extractKeysFromSvelteAst([ast.module, ast.instance, ast.fragment], keys);
+    }
+    return keys;
+}
+
 describe('l10n manifest and bundle integrity', () => {
     it('ensures every %key% in package.json exists in package.nls.json and package.nls.zh-cn.json with no unused keys', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as Record<
@@ -71,12 +194,23 @@ describe('l10n manifest and bundle integrity', () => {
         }
     });
 
-    it('ensures l10n/bundle.l10n.json and l10n/bundle.l10n.zh-cn.json have matching keys and placeholders', () => {
+    it('ensures l10n/bundle.l10n.json and l10n/bundle.l10n.zh-cn.json have matching keys, placeholders, and cover all source calls', () => {
         const enBundle = readJsonRecord('l10n/bundle.l10n.json');
         const zhBundle = readJsonRecord('l10n/bundle.l10n.zh-cn.json');
 
+        const usedKeys = Array.from(collectUsedRuntimeKeys()).sort();
+        expect(usedKeys.length).toBeGreaterThan(200);
+
+        const missingEn = usedKeys.filter((key) => !Object.hasOwn(enBundle, key));
+        const missingZhFromUsed = usedKeys.filter((key) => !Object.hasOwn(zhBundle, key));
+        expect(missingEn, 'Keys missing from l10n/bundle.l10n.json').toEqual([]);
+        expect(missingZhFromUsed, 'Keys missing from l10n/bundle.l10n.zh-cn.json').toEqual([]);
+
+        const usedKeySet = new Set(usedKeys);
         const enKeys = Object.keys(enBundle);
         const zhKeys = Object.keys(zhBundle);
+        const unusedEn = enKeys.filter((key) => !usedKeySet.has(key));
+        expect(unusedEn, 'Unused keys in l10n/bundle.l10n.json').toEqual([]);
 
         for (const key of enKeys) {
             expect(

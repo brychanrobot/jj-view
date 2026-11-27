@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { CommandContext } from '../host/command-context';
 import { createQuickPickHighlightTracker, promptForRevision, showJjError } from '../host/ui-helpers';
 import type { JjLogEntry } from '../jj-types';
+import { t } from '../l10n';
 import { fnv1aHash, Uri } from '../uri-utils';
 import { RevisionQuery } from './command-utils';
 
@@ -63,8 +64,8 @@ async function resolveTargetParent(
     if (!sourceEntry.parents || sourceEntry.parents.length === 0) {
         await showJjError(
             ctx.host.ui,
-            new Error('Cannot squash a root revision.'),
-            'Squash Revision Error',
+            new Error(t('Cannot squash a root revision.')),
+            t('Squash Revision Error'),
             ctx.repo.jj,
             ctx.log,
         );
@@ -92,7 +93,7 @@ async function resolveTargetParent(
 
     try {
         selected = await ctx.host.ui.showQuickPick(items, {
-            placeHolder: 'Select which parent to squash into',
+            placeHolder: t('Select which parent to squash into'),
             matchOnDescription: true,
             onDidChangeActive: tracker.onDidChangeActive,
             onDidChangeValue: tracker.onDidChangeValue,
@@ -114,7 +115,7 @@ async function resolveTargetAncestor(
     }
 
     return await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-        placeHolder: 'Select which ancestor to squash into',
+        placeHolder: t('Select which ancestor to squash into'),
         revisionQuery: RevisionQuery.mutableAncestorsExcluding(revision),
         repoRoot: ctx.repo.rootUri,
         nav: ctx.host.nav,
@@ -142,7 +143,7 @@ async function executeSquashIntoParent(
         await performSquashRevision(ctx, revision, targetParent, sourceEntry.description, options);
         await ctx.repo.refresh({ reason: 'after squash revision into parent' });
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Error squashing revision into parent', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Error squashing revision into parent'), ctx.repo.jj, ctx.log);
     }
 }
 
@@ -166,7 +167,7 @@ async function executeSquashIntoAncestor(
         await performSquashRevision(ctx, revision, selectedAncestorRev, sourceDescription, options);
         await ctx.repo.refresh({ reason: 'after squash revision into ancestor' });
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Error squashing revision into ancestor', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Error squashing revision into ancestor'), ctx.repo.jj, ctx.log);
     }
 }
 
@@ -218,7 +219,7 @@ async function performSquashRevision(
     options: PerformSquashRevisionOptions = {},
 ): Promise<void> {
     if (options.useDestinationMessage) {
-        await ctx.host.ui.withProgress('Squashing revision...', () =>
+        await ctx.host.ui.withProgress(t('Squashing revision...'), () =>
             ctx.repo.jj.squashRevision({ revision, intoRevision, useDestinationMessage: true }),
         );
         return;
@@ -227,7 +228,7 @@ async function performSquashRevision(
     const hasSourceDesc = sourceDescription && sourceDescription.trim().length > 0;
     const [parentEntry] = await ctx.repo.jj.getLog({ revision: intoRevision, omitChanges: true });
     if (!parentEntry) {
-        throw new Error(`Failed to fetch log for revision ${intoRevision}`);
+        throw new Error(t('Failed to fetch log for revision {0}', intoRevision));
     }
     const parentDescription = parentEntry.description || '';
     const hasParentDesc = parentDescription.trim().length > 0;
@@ -237,7 +238,7 @@ async function performSquashRevision(
         return;
     }
 
-    await ctx.host.ui.withProgress('Squashing revision...', () =>
+    await ctx.host.ui.withProgress(t('Squashing revision...'), () =>
         ctx.repo.jj.squashRevision({ revision, intoRevision }),
     );
 }
@@ -252,14 +253,19 @@ async function openSquashDescriptionEditor(
     const combined = `${parentDesc.trim()}\n\n${sourceDesc.trim()}`;
     const hostFs = ctx.host.system?.fs;
     if (!hostFs) {
-        throw new Error('Host filesystem not available');
+        throw new Error(t('Host filesystem not available'));
     }
 
     const storageDir = getSquashStorageDir(ctx.repo.rootUri.fsPath, hostFs.tempDir);
     const squashMsgPath = path.join(storageDir, 'SQUASH_MSG');
     await hostFs.mkdir(storageDir, { recursive: true });
 
-    const content = `${combined}\n\nJJ: Please enter the commit message for your changes.\nJJ: Lines starting with "JJ:" will be ignored.\nJJ: When finished, save this file to complete the squash, or click the checkmark button in the editor title.`;
+    const instructions = [
+        `JJ: ${t('Please enter the commit message for your changes.')}`,
+        `JJ: ${t('Lines starting with "JJ:" will be ignored.')}`,
+        `JJ: ${t('When finished, save this file to complete the squash, or click the checkmark button in the editor title.')}`,
+    ].join('\n');
+    const content = `${combined}\n\n${instructions}`;
 
     await hostFs.writeTextFile(squashMsgPath, content);
     await ctx.host.nav.openFile(Uri.file(squashMsgPath));
@@ -281,7 +287,7 @@ export async function completeSquashRevisionCommand(
 ): Promise<void> {
     const hostFs = ctx.host.system?.fs;
     if (!hostFs) {
-        throw new Error('Host filesystem not available');
+        throw new Error(t('Host filesystem not available'));
     }
 
     const normRoot = path.normalize(ctx.repo.rootUri.fsPath).toLowerCase();
@@ -301,7 +307,7 @@ export async function completeSquashRevisionCommand(
         const parsed = JSON.parse(metaContent);
         const validation = SquashMetaSchema.safeParse(parsed);
         if (!validation.success) {
-            throw new Error('Invalid squash metadata.');
+            throw new Error(t('Invalid squash metadata.'));
         }
         const { revision, parentRev } = validation.data;
 
@@ -320,21 +326,21 @@ export async function completeSquashRevisionCommand(
             .trim();
 
         if (finalMessage.length === 0) {
-            await ctx.host.ui.showWarning('Squash message is empty. Aborting.');
+            await ctx.host.ui.showWarning(t('Squash message is empty. Aborting.'));
             return;
         }
 
-        await ctx.host.ui.withProgress('Squashing revision...', () =>
+        await ctx.host.ui.withProgress(t('Squashing revision...'), () =>
             ctx.repo.jj.squashRevision({ revision, intoRevision: parentRev, message: finalMessage }),
         );
 
         await ctx.repo.refresh({ reason: 'after complete squash revision' });
-        await ctx.host.ui.showInformation('Squash completed.');
+        await ctx.host.ui.showInformation(t('Squash completed.'));
     } catch (e: unknown) {
         if (e && typeof e === 'object' && 'code' in e && e.code === 'ENOENT') {
-            await showJjError(ctx.host.ui, e, 'No pending squash operation found.', ctx.repo.jj, ctx.log);
+            await showJjError(ctx.host.ui, e, t('No pending squash operation found.'), ctx.repo.jj, ctx.log);
         } else {
-            await showJjError(ctx.host.ui, e, 'Failed to complete squash revision.', ctx.repo.jj, ctx.log);
+            await showJjError(ctx.host.ui, e, t('Failed to complete squash revision.'), ctx.repo.jj, ctx.log);
         }
     } finally {
         await hostFs.unlink(metaPath).catch(() => {});

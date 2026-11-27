@@ -12,6 +12,7 @@ import {
     type ProcessMonitorToHostMessage,
     ProcessMonitorToHostMessageSchema,
 } from '../../host/ipc/process-monitor-schemas';
+import { getLocale, t as localize } from '../../l10n';
 import { getRelativeTimeString } from '../common/utils/time-utils';
 import { useRpcReceiver, useRpcSender } from '../transport/bridge.svelte';
 
@@ -142,6 +143,21 @@ function getStatusColor(status: string): string {
             return 'var(--vscode-foreground)';
     }
 }
+
+function getStatusLabel(status: string): string {
+    switch (status) {
+        case 'completed':
+            return localize('completed');
+        case 'failed':
+            return localize('failed');
+        case 'timed_out':
+            return localize('timed out');
+        case 'cancelled':
+            return localize('cancelled');
+        default:
+            return status;
+    }
+}
 </script>
 
 <div class="process-monitor-container">
@@ -149,33 +165,33 @@ function getStatusColor(status: string): string {
     <div class="monitor-header">
         <div class="metrics-row">
             <span>
-                Active: <span class="badge">{metrics.activeCount}</span>
+                {localize('Active:')} <span class="badge">{metrics.activeCount}</span>
             </span>
             <span>
-                Peak: <span class="badge">{metrics.peakConcurrency}</span>
+                {localize('Peak:')} <span class="badge">{metrics.peakConcurrency}</span>
             </span>
             <span>
-                Total: <span class="badge">{metrics.totalCount}</span>
+                {localize('Total:')} <span class="badge">{metrics.totalCount}</span>
             </span>
             <span>
-                Avg: <span class="badge">{metrics.avgDurationMs}ms</span>
+                {localize('Avg:')} <span class="badge">{metrics.avgDurationMs}ms</span>
             </span>
         </div>
         <div class="controls-row">
             <input
                 type="text"
                 bind:value={filter}
-                placeholder="Filter commands..."
+                placeholder={localize('Filter commands...')}
                 class="filter-input"
             />
             <button type="button" class="btn btn-danger" onclick={handleKillAll}>
-                Kill All
+                {localize('Kill All')}
             </button>
             <button type="button" class="btn btn-secondary" onclick={handleClearHistory}>
-                Clear History
+                {localize('Clear History')}
             </button>
             <button type="button" class="btn btn-secondary" onclick={handleHidePanel}>
-                Hide Panel
+                {localize('Hide Panel')}
             </button>
         </div>
     </div>
@@ -183,22 +199,22 @@ function getStatusColor(status: string): string {
     <!-- Running Processes Section -->
     <section class="monitor-section">
         <h3 class="section-title">
-            ⚡ Running Processes ({filteredActive.length})
+            ⚡ {localize('Running Processes ({0})', filteredActive.length)}
         </h3>
         {#if filteredActive.length === 0}
             <div class="empty-state">
-                No active running processes.
+                {localize('No active running processes.')}
             </div>
         {:else}
             <table class="tasks-table">
                 <thead>
                     <tr>
                         <th class="col-expand"></th>
-                        <th class="col-pid">PID</th>
-                        <th class="col-label">Label</th>
-                        <th class="col-duration">Duration</th>
-                        <th class="col-command">Command</th>
-                        <th class="col-action">Action</th>
+                        <th class="col-pid">{localize('PID')}</th>
+                        <th class="col-label">{localize('Label')}</th>
+                        <th class="col-duration">{localize('Duration')}</th>
+                        <th class="col-command">{localize('Command')}</th>
+                        <th class="col-action">{localize('Action')}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -227,7 +243,7 @@ function getStatusColor(status: string): string {
                                     onclick={(e) => handleKillProcess(t.id, e)}
                                     onkeydown={(e) => e.stopPropagation()}
                                 >
-                                    Kill
+                                    {localize('Kill')}
                                 </button>
                             </td>
                         </tr>
@@ -237,18 +253,18 @@ function getStatusColor(status: string): string {
                                     <div class="detail-content">
                                         <div class="detail-header">
                                             <div class="detail-meta">
-                                                PID: <b>{t.pid || '-'}</b> | Label: <b>{t.label || 'none'}</b>
+                                                {localize('PID:')} <b>{t.pid || '-'}</b> | {localize('Label:')} <b>{t.label || localize('none')}</b>
                                             </div>
                                             <button
                                                 type="button"
                                                 class="btn-copy"
                                                 onclick={(e) => copyToClipboard(t.command, rowKey, e)}
                                             >
-                                                {copiedId === rowKey ? '✓ Copied' : 'Copy Command'}
+                                                {copiedId === rowKey ? `✓ ${localize('Copied')}` : localize('Copy Command')}
                                             </button>
                                         </div>
                                         <div>
-                                            <div class="detail-subhead">Full Executed Command:</div>
+                                            <div class="detail-subhead">{localize('Full Executed Command:')}</div>
                                             <div class="code-block">{t.command}</div>
                                         </div>
                                     </div>
@@ -264,22 +280,22 @@ function getStatusColor(status: string): string {
     <!-- History Section -->
     <section class="monitor-section">
         <h3 class="section-title">
-            📜 History ({filteredHistory.length})
+            📜 {localize('History ({0})', filteredHistory.length)}
         </h3>
         {#if filteredHistory.length === 0}
             <div class="empty-state">
-                No history recorded yet.
+                {localize('No history recorded yet.')}
             </div>
         {:else}
             <table class="tasks-table">
                 <thead>
                     <tr>
                         <th class="col-expand"></th>
-                        <th class="col-status">Status</th>
-                        <th class="col-label">Label</th>
-                        <th class="col-duration">Duration</th>
-                        <th class="col-time">Time</th>
-                        <th class="col-command">Command</th>
+                        <th class="col-status">{localize('Status')}</th>
+                        <th class="col-label">{localize('Label')}</th>
+                        <th class="col-duration">{localize('Duration')}</th>
+                        <th class="col-time">{localize('Time')}</th>
+                        <th class="col-command">{localize('Command')}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -287,7 +303,7 @@ function getStatusColor(status: string): string {
                         {@const rowKey = `history-${t.id}`}
                         {@const isExpanded = expandedIds.has(rowKey)}
                         {@const statusColor = getStatusColor(t.status)}
-                        {@const fullTimestamp = t.timestamp ? new Date(t.timestamp).toLocaleTimeString() : '-'}
+                        {@const fullTimestamp = t.timestamp ? new Date(t.timestamp).toLocaleTimeString(getLocale()) : '-'}
                         {@const relTooltip = t.timestamp ? getRelativeTimeString(t.timestamp) : ''}
                         <tr
                             tabindex="0"
@@ -300,7 +316,7 @@ function getStatusColor(status: string): string {
                             <td class="cell-expand">
                                 <span class="arrow" class:rotated={isExpanded}>▶</span>
                             </td>
-                            <td class="cell-status" style:color={statusColor}>{t.status}</td>
+                            <td class="cell-status" style:color={statusColor}>{getStatusLabel(t.status)}</td>
                             <td class="cell-label" title={t.label || ''}>{t.label || '-'}</td>
                             <td class="cell-duration">{t.duration}ms</td>
                             <td class="cell-time" title={relTooltip}>{fullTimestamp}</td>
@@ -312,31 +328,31 @@ function getStatusColor(status: string): string {
                                     <div class="detail-content">
                                         <div class="detail-header">
                                             <div class="detail-meta">
-                                                Status: <b style:color={statusColor}>{t.status}</b> | Exit Code: <b>{t.exitCode}</b> | Duration: <b>{t.duration}ms</b> | Time: <b title={relTooltip} role="status">{fullTimestamp} ({relTooltip})</b> | Label: <b>{t.label || 'none'}</b>
+                                                {localize('Status:')} <b style:color={statusColor}>{getStatusLabel(t.status)}</b> | {localize('Exit Code:')} <b>{t.exitCode}</b> | {localize('Duration:')} <b>{t.duration}ms</b> | {localize('Time:')} <b title={relTooltip} role="status">{fullTimestamp} ({relTooltip})</b> | {localize('Label:')} <b>{t.label || localize('none')}</b>
                                             </div>
                                             <button
                                                 type="button"
                                                 class="btn-copy"
                                                 onclick={(e) => copyToClipboard(t.command, rowKey, e)}
                                             >
-                                                {copiedId === rowKey ? '✓ Copied' : 'Copy Command'}
+                                                {copiedId === rowKey ? `✓ ${localize('Copied')}` : localize('Copy Command')}
                                             </button>
                                         </div>
                                         <div>
-                                            <div class="detail-subhead">Full Executed Command:</div>
+                                            <div class="detail-subhead">{localize('Full Executed Command:')}</div>
                                             <div class="code-block">{t.command}</div>
                                         </div>
                                         {#if t.stdout !== undefined}
                                             <div>
                                                 <div class="detail-header">
-                                                    <div class="detail-subhead">Standard Output (stdout):</div>
+                                                    <div class="detail-subhead">{localize('Standard Output (stdout):')}</div>
                                                     {#if t.stdout}
                                                         <button
                                                             type="button"
                                                             class="btn-copy"
                                                             onclick={(e) => copyToClipboard(t.stdout ?? '', `${rowKey}-out`, e)}
                                                         >
-                                                            {copiedId === `${rowKey}-out` ? '✓ Copied' : 'Copy Output'}
+                                                            {copiedId === `${rowKey}-out` ? `✓ ${localize('Copied')}` : localize('Copy Output')}
                                                         </button>
                                                     {/if}
                                                 </div>
@@ -344,14 +360,14 @@ function getStatusColor(status: string): string {
                                                     {#if t.stdout}
                                                         {t.stdout}
                                                     {:else}
-                                                        <span class="empty-output">(empty output)</span>
+                                                        <span class="empty-output">{localize('(empty output)')}</span>
                                                     {/if}
                                                 </div>
                                             </div>
                                         {/if}
                                         {#if t.stderr || t.error}
                                             <div>
-                                                <div class="detail-subhead error-subhead">Standard Error / Error Message:</div>
+                                                <div class="detail-subhead error-subhead">{localize('Standard Error / Error Message:')}</div>
                                                 <div class="code-block stderr-block">
                                                     {t.stderr || t.error}
                                                 </div>

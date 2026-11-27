@@ -5,6 +5,7 @@
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
 import type { JjWorkspace } from '../jj-types';
+import { t } from '../l10n';
 
 export interface ResolvedWorkspace {
     name: string;
@@ -20,9 +21,9 @@ export interface ResolvedWorkspace {
 export function formatWorkspaceLabel(workspace: { name: string; shortestChangeId?: string }): string {
     const shortId = workspace.shortestChangeId?.trim();
     if (shortId) {
-        return `workspace "${workspace.name}" (change ${shortId})`;
+        return t('workspace "{0}" (change {1})', workspace.name, shortId);
     }
-    return `workspace "${workspace.name}"`;
+    return t('workspace "{0}"', workspace.name);
 }
 
 function toResolvedWorkspace(w: JjWorkspace): ResolvedWorkspace {
@@ -59,7 +60,13 @@ export async function resolveWorkspace(
     const workspaces: JjWorkspace[] = await jj.getWorkspaces();
 
     if (workspaces.length === 0) {
-        await showJjError(ui, new Error('No workspaces found in this repository.'), 'Workspace Error', jj, ctx.log);
+        await showJjError(
+            ui,
+            new Error(t('No workspaces found in this repository.')),
+            t('Workspace Error'),
+            jj,
+            ctx.log,
+        );
         return undefined;
     }
 
@@ -77,7 +84,7 @@ export async function resolveWorkspace(
     });
 
     const selection = await ui.showQuickPick(items, {
-        placeHolder: 'Select a workspace to operate on',
+        placeHolder: t('Select a workspace to operate on'),
     });
 
     if (!selection) {

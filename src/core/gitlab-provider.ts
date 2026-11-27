@@ -28,6 +28,7 @@ import { type Event, EventEmitter } from './host/events';
 import type { HostEnvironment } from './host/host-environment';
 import type { JjService } from './jj-service';
 import type { CodeForgeChangeInfo } from './jj-types';
+import { t } from './l10n';
 
 const GITLAB_EXTENSION_ID = 'gitlab.gitlab-workflow';
 const GITLAB_EXTENSION_INSTALLER: ExtensionInstaller = {
@@ -292,10 +293,13 @@ export class GitLabProvider implements CodeForgeProvider {
             return;
         }
 
-        const installAction = 'Install Extension';
-        const patAction = 'Enter Personal Access Token (PAT)';
+        const installAction = t('Install Extension');
+        const patAction = t('Enter Personal Access Token (PAT)');
         const choice = await this.host.ui.showWarning(
-            `GitLab repository '${this.projectPath}' appears to be private or requires authentication, but the GitLab authentication provider is not installed.`,
+            t(
+                "GitLab repository '{0}' appears to be private or requires authentication, but the GitLab authentication provider is not installed.",
+                this.projectPath ?? '',
+            ),
             installAction,
             patAction,
         );
@@ -1137,12 +1141,17 @@ export class GitLabProvider implements CodeForgeProvider {
                 const hasRequired = scopes.some((s) => s === 'api' || s === 'read_api' || s.includes('merge_request'));
                 if (!hasRequired) {
                     void this.host?.ui.showWarning(
-                        `GitLab request failed (403 Forbidden). The provided token has scopes [${oauthScopes}] but requires 'Merge Request' read/write permissions or 'api' scope.`,
+                        t(
+                            "GitLab request failed (403 Forbidden). The provided token has scopes [{0}] but requires 'Merge Request' read/write permissions or 'api' scope.",
+                            oauthScopes,
+                        ),
                     );
                 }
             } else {
                 void this.host?.ui.showWarning(
-                    `GitLab request failed (403 Forbidden). Please check that your token has 'Merge Request' read/write permissions or 'api' scope.`,
+                    t(
+                        "GitLab request failed (403 Forbidden). Please check that your token has 'Merge Request' read/write permissions or 'api' scope.",
+                    ),
                 );
             }
         }
@@ -1181,7 +1190,7 @@ export class GitLabProvider implements CodeForgeProvider {
             const comments: CodeForgeComment[] = notes.map((n) => ({
                 id: n.id.toString(),
                 author: {
-                    name: n.author?.name || 'Unknown',
+                    name: n.author?.name || t('Unknown'),
                     username: n.author?.username,
                     avatarUrl: n.author?.avatar_url,
                 },
@@ -1210,12 +1219,12 @@ export class GitLabProvider implements CodeForgeProvider {
     ): Promise<CodeForgeComment> {
         const changeInfo = Array.from(this.cache.values()).find((info) => info.id === changeId);
         if (!changeInfo) {
-            throw new Error('Change not found in cache');
+            throw new Error(t('Change not found in cache'));
         }
         const credential = await this.getSessionCredential(false);
         const projectPath = this.projectPath;
         if (!this.gitlabHost || !projectPath) {
-            throw new Error('GitLab provider not fully configured');
+            throw new Error(t('GitLab provider not fully configured'));
         }
 
         const apiBaseUrl = process.env.JJ_VIEW_GITLAB_API_URL || `${this.gitlabHost}/api/v4`;
@@ -1227,7 +1236,7 @@ export class GitLabProvider implements CodeForgeProvider {
         });
 
         if (!response.ok) {
-            throw new Error(`Failed to post GitLab reply: ${response.statusText}`);
+            throw new Error(t('Failed to post GitLab reply: {0}', response.statusText));
         }
 
         const note = (await response.json()) as GitLabNoteGql;
@@ -1239,7 +1248,7 @@ export class GitLabProvider implements CodeForgeProvider {
         return {
             id: note.id.toString(),
             author: {
-                name: note.author?.name || 'Unknown',
+                name: note.author?.name || t('Unknown'),
                 username: note.author?.username,
                 avatarUrl: note.author?.avatar_url,
             },
@@ -1255,12 +1264,12 @@ export class GitLabProvider implements CodeForgeProvider {
     ): Promise<void> {
         const changeInfo = Array.from(this.cache.values()).find((info) => info.id === changeId);
         if (!changeInfo) {
-            throw new Error('Change not found in cache');
+            throw new Error(t('Change not found in cache'));
         }
         const credential = await this.getSessionCredential(false);
         const projectPath = this.projectPath;
         if (!this.gitlabHost || !projectPath) {
-            throw new Error('GitLab provider not fully configured');
+            throw new Error(t('GitLab provider not fully configured'));
         }
 
         const apiBaseUrl = process.env.JJ_VIEW_GITLAB_API_URL || `${this.gitlabHost}/api/v4`;
@@ -1269,7 +1278,7 @@ export class GitLabProvider implements CodeForgeProvider {
         const response = await this.gitlabFetch(`${url}?resolved=${resolved}`, credential, { method: 'PUT' });
 
         if (!response.ok) {
-            throw new Error(`Failed to toggle resolved status: ${response.statusText}`);
+            throw new Error(t('Failed to toggle resolved status: {0}', response.statusText));
         }
     }
 
@@ -1309,11 +1318,11 @@ export class GitLabProvider implements CodeForgeProvider {
             scopes: ['api'],
             envTokenKey: 'JJ_VIEW_GITLAB_TOKEN',
             secretTokenKey: 'gitlab_token',
-            promptMessage: `GitLab authentication is required to fetch MR status for '${this.projectPath}'.`,
-            signInLabel: 'Sign In (OAuth)',
+            promptMessage: t("GitLab authentication is required to fetch MR status for '{0}'.", this.projectPath ?? ''),
+            signInLabel: t('Sign In (OAuth)'),
             prompt,
             alternativeChoice: {
-                label: 'Enter PAT',
+                label: t('Enter PAT'),
                 execute: () => this.promptForPat(),
             },
             shouldSkipPrompt: () => {
@@ -1329,7 +1338,9 @@ export class GitLabProvider implements CodeForgeProvider {
             providerId: this.id,
             displayName: this.displayName,
             secretTokenKey: 'gitlab_token',
-            prompt: "Enter your GitLab Personal Access Token (PAT). Requires 'Merge Request' read/write permissions or 'api' scope.",
+            prompt: t(
+                "Enter your GitLab Personal Access Token (PAT). Requires 'Merge Request' read/write permissions or 'api' scope.",
+            ),
             placeHolder: 'glpat-...',
             clearCache: () => this.clearCache(),
         });

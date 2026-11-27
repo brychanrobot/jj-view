@@ -5,6 +5,7 @@
 
 import * as vscode from 'vscode';
 import type { JjViewFsService } from '../../core/jj-view-fs-service';
+import { t } from '../../core/l10n';
 import { Uri } from '../../core/uri-utils';
 import { getErrorMessage } from '../../utils/error-utils';
 
@@ -61,7 +62,7 @@ export class VsCodeViewFsProvider implements vscode.FileSystemProvider, vscode.D
     }
 
     writeFile(): void {
-        throw vscode.FileSystemError.NoPermissions('jj-view is read-only');
+        throw vscode.FileSystemError.NoPermissions(t('jj-view is read-only'));
     }
 
     readDirectory(): [string, vscode.FileType][] {
@@ -69,15 +70,15 @@ export class VsCodeViewFsProvider implements vscode.FileSystemProvider, vscode.D
     }
 
     createDirectory(): void {
-        throw vscode.FileSystemError.NoPermissions('jj-view is read-only');
+        throw vscode.FileSystemError.NoPermissions(t('jj-view is read-only'));
     }
 
     delete(): void {
-        throw vscode.FileSystemError.NoPermissions('jj-view is read-only');
+        throw vscode.FileSystemError.NoPermissions(t('jj-view is read-only'));
     }
 
     rename(): void {
-        throw vscode.FileSystemError.NoPermissions('jj-view is read-only');
+        throw vscode.FileSystemError.NoPermissions(t('jj-view is read-only'));
     }
 
     dispose(): void {

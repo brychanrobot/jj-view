@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { CommitDetailsController } from '../../core/controllers/commit-details-controller';
 import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
+import { t } from '../../core/l10n';
 import { createJjResourceState } from '../../core/scm-resource-state';
 import { parseCommitDetailsUri, type Uri } from '../../core/uri-utils';
 import CommitDetailsApp from '../../core/webview/commit-details/CommitDetailsApp.svelte';
@@ -85,7 +86,7 @@ export class VsCodeCommitDetailsEditorProvider
         if (controller) {
             const success = await controller.save();
             if (!success) {
-                throw new Error(`Failed to save commit details for ${document.changeId}`);
+                throw new Error(t('Failed to save commit details for {0}', document.changeId));
             }
         }
     }
@@ -255,7 +256,7 @@ export class VsCodeCommitDetailsEditorProvider
             webview: panel.webview,
             extensionUri: this._extensionUri,
             scriptPath: ['dist', 'webview', 'commit-details.js'],
-            title: 'Commit Details',
+            title: t('Commit Details'),
             initialData,
             initialHtml,
         });

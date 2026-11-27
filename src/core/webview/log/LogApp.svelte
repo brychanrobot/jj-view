@@ -14,6 +14,7 @@ import {
     LogViewToHostMessageSchema,
 } from '../../host/ipc/log-view-schemas';
 import type { JjLogEntry } from '../../jj-types';
+import { t } from '../../l10n';
 import { BookmarkPill } from '../common/components';
 import { useRpcReceiver, useRpcSender } from '../transport/bridge.svelte';
 import CommitDragPreview from './components/CommitDragPreview.svelte';
@@ -332,20 +333,20 @@ function handleGraphAction(action: string, payload: ActionPayload) {
 
 {#if loading}
     <div class="loading-state" role="status" aria-live="polite">
-        Loading changes...
+        {t('Loading changes...')}
     </div>
 {:else if !hasRepository}
     <div class="status-scroll-container">
         <div class="log-status-state log-no-repo-state" data-testid="log-no-repo-state" role="status">
             <span class="codicon codicon-repo log-status-icon" aria-hidden="true"></span>
-            <p class="log-status-title">No Jujutsu repository found in this workspace.</p>
+            <p class="log-status-title">{t('No Jujutsu repository found in this workspace.')}</p>
         </div>
     </div>
 {:else if errorMessage && commits.length === 0}
     <div class="status-scroll-container">
         <div class="log-status-state log-error-state" data-testid="log-error-state" role="alert">
             <span class="codicon codicon-error log-status-icon" aria-hidden="true"></span>
-            <p class="log-status-title">Unable to load Jujutsu log</p>
+            <p class="log-status-title">{t('Unable to load Jujutsu log')}</p>
             <p class="log-status-detail">{errorMessage}</p>
         </div>
     </div>

@@ -5,6 +5,7 @@
 
 import { isRootCommit } from '../../../../utils/jj-utils';
 import type { JjLogEntry } from '../../../jj-types';
+import { t } from '../../../l10n';
 import { getPersonDisplayStrings } from '../../common/utils/person-utils';
 
 /**
@@ -124,11 +125,11 @@ export function formatCommitTooltip(commit: JjLogEntry): string {
             formattedChangeId = toUnicodeSansBold(truncatedChangeId);
         }
     }
-    lines.push(`ᴄʜᴀɴɢᴇ: ${formattedChangeId}`);
+    lines.push(t('ᴄʜᴀɴɢᴇ: {0}', formattedChangeId));
 
     // Commit ID
     const truncatedCommitId = commit.commit_id.slice(0, HASH_DISPLAY_LENGTH);
-    lines.push(`ᴄᴏᴍᴍɪᴛ: ${toUnicodeSansRegular(truncatedCommitId)}`);
+    lines.push(t('ᴄᴏᴍᴍɪᴛ: {0}', toUnicodeSansRegular(truncatedCommitId)));
 
     const isRoot = isRootCommit(commit);
 
@@ -136,26 +137,26 @@ export function formatCommitTooltip(commit: JjLogEntry): string {
     const person = commit.author || commit.committer;
     if (!isRoot && person?.timestamp) {
         const { relTime, fullTime } = getPersonDisplayStrings(person);
-        lines.push(`ᴅᴀᴛᴇ: ${relTime} (${fullTime})`);
+        lines.push(t('ᴅᴀᴛᴇ: {0} ({1})', relTime, fullTime));
     }
 
     // Bookmarks, Tags, Working Copies
     if (commit.bookmarks && commit.bookmarks.length > 0) {
         const bms = commit.bookmarks.map((b) => (b.remote ? `${b.name}@${b.remote}` : b.name)).join(', ');
-        lines.push(`ʙᴏᴏᴋᴍᴀʀᴋs: ${bms}`);
+        lines.push(t('ʙᴏᴏᴋᴍᴀʀᴋs: {0}', bms));
     }
     if (commit.tags && commit.tags.length > 0) {
-        lines.push(`ᴛᴀɢs: ${commit.tags.join(', ')}`);
+        lines.push(t('ᴛᴀɢs: {0}', commit.tags.join(', ')));
     }
     if (commit.working_copies && commit.working_copies.length > 0) {
-        lines.push(`ᴡᴏʀᴋsᴘᴀᴄᴇs: ${commit.working_copies.join(', ')}`);
+        lines.push(t('ᴡᴏʀᴋsᴘᴀᴄᴇs: {0}', commit.working_copies.join(', ')));
     }
 
     // Divider
     lines.push(DIVIDER);
 
     // Description
-    const desc = isRoot ? 'root()' : commit.description.trim() || '(no description)';
+    const desc = isRoot ? 'root()' : commit.description.trim() || t('(no description)');
     lines.push(desc);
 
     return lines.join('\n');

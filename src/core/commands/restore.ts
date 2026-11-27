@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export interface RestorePayload {
     pathsByRevision: Record<string, string[]>;
@@ -20,15 +21,15 @@ export async function restoreCommand(ctx: CommandContext, payload?: RestorePaylo
     try {
         for (const [rev, paths] of entries) {
             if (rev === '@') {
-                await ctx.host.ui.withProgress('Restoring files...', () => ctx.repo.jj.restore(paths));
+                await ctx.host.ui.withProgress(t('Restoring files...'), () => ctx.repo.jj.restore(paths));
             } else {
-                await ctx.host.ui.withProgress(`Restoring files for ${rev}...`, () =>
+                await ctx.host.ui.withProgress(t('Restoring files for {0}...', rev), () =>
                     ctx.repo.jj.restore(paths, { changesIn: rev }),
                 );
             }
         }
         await ctx.repo.refresh({ reason: 'after restore' });
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Error restoring files', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Error restoring files'), ctx.repo.jj, ctx.log);
     }
 }

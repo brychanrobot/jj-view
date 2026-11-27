@@ -5,6 +5,7 @@
 
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { createRepoFileUri, createRevisionUri } from '../uri-utils';
 import { RevisionQuery } from './command-utils';
 
@@ -20,7 +21,7 @@ export async function compareAllFilesWithRevisionCommand(
         let revision = payload?.revision;
         if (!revision) {
             revision = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-                placeHolder: 'Select an ancestor to compare with all files',
+                placeHolder: t('Select an ancestor to compare with all files'),
                 revisionQuery: RevisionQuery.ancestorsExcluding('@'),
                 repoRoot: ctx.repo.rootUri,
                 nav: ctx.host.nav,
@@ -34,11 +35,11 @@ export async function compareAllFilesWithRevisionCommand(
         const rev = revision;
         const { jj } = ctx.repo;
 
-        await ctx.host.ui.withProgress(`Comparing ${rev} with all files...`, async (): Promise<void> => {
+        await ctx.host.ui.withProgress(t('Comparing {0} with all files...', rev), async (): Promise<void> => {
             const changes = await jj.getChangesBetween(rev, '@');
 
             if (changes.length === 0) {
-                await ctx.host.ui.showInformation(`No differences found between ${rev} and working copy.`);
+                await ctx.host.ui.showInformation(t('No differences found between {0} and working copy.', rev));
                 return;
             }
 
@@ -64,10 +65,10 @@ export async function compareAllFilesWithRevisionCommand(
                 };
             });
 
-            const title = `Compare ${rev} with Working Copy`;
+            const title = t('Compare {0} with Working Copy', rev);
             await ctx.host.nav.openMultiDiff(title, resources);
         });
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to open comparison', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to open comparison'), ctx.repo.jj, ctx.log);
     }
 }

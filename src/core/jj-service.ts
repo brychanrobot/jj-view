@@ -41,6 +41,7 @@ import {
     WORKSPACE_SCHEMA,
 } from './jj-template-builder';
 import type { JjBookmark, JjLogEntry, JjStatusEntry, JjWorkspace } from './jj-types';
+import { t } from './l10n';
 import type { SelectionRange } from './patch-helper';
 import * as PatchHelper from './patch-helper';
 import {
@@ -655,8 +656,10 @@ export class JjService {
         const timeoutPromise = new Promise<never>((_, reject) => {
             timeout = setTimeout(() => {
                 timedOut = true;
-                const opType = isMutation ? 'Mutation operation' : 'Read operation';
-                const timeoutMsg = `${opType} timed out after ${maxDuration / 1000}s`;
+                const timeoutSeconds = maxDuration / 1000;
+                const timeoutMsg = isMutation
+                    ? t('Mutation operation timed out after {0}s', timeoutSeconds)
+                    : t('Read operation timed out after {0}s', timeoutSeconds);
                 this.logger.warn(`[${timeoutMsg}] ${logSummaryStr}`);
                 const timeoutError = new Error(timeoutMsg);
                 trackedProcess?.finish('timed_out', timeoutError);
@@ -714,8 +717,11 @@ export class JjService {
             return result;
         } catch (err: unknown) {
             if (timedOut) {
+                const timeoutSeconds = maxDuration / 1000;
                 throw new Error(
-                    `${isMutation ? 'Mutation operation' : 'Read operation'} timed out after ${maxDuration / 1000}s`,
+                    isMutation
+                        ? t('Mutation operation timed out after {0}s', timeoutSeconds)
+                        : t('Read operation timed out after {0}s', timeoutSeconds),
                 );
             }
             const duration = performance.now() - start;
@@ -1000,7 +1006,7 @@ export class JjService {
         }
         const revision = options.revision.trim();
         if (revision.length === 0) {
-            throw new Error('Revision must not be empty.');
+            throw new Error(t('Revision must not be empty.'));
         }
         const filesets = await this.toRepoFilesets(options.paths, 'exact');
         const placementFlag = options.placement === 'before' ? '-B' : '-A';
@@ -1448,10 +1454,10 @@ export class JjService {
     ): Promise<void> {
         const { paths = [], revision, intoRevision, ontoRevision, message, useDestinationMessage } = options;
         if (intoRevision && ontoRevision) {
-            throw new Error('Cannot specify both intoRevision and ontoRevision.');
+            throw new Error(t('Cannot specify both intoRevision and ontoRevision.'));
         }
         if (revision && (revision === intoRevision || revision === ontoRevision)) {
-            throw new Error('Cannot squash revision into or onto itself.');
+            throw new Error(t('Cannot squash revision into or onto itself.'));
         }
         const args: string[] = [];
         const filesets = paths.length > 0 ? await this.toRepoFilesets(paths, 'prefix') : [];
@@ -1487,16 +1493,16 @@ export class JjService {
     async rebase(source: string, options: RebaseOptions): Promise<string> {
         const cleanSource = source.trim();
         if (cleanSource.length === 0) {
-            throw new Error('Rebase source must not be empty');
+            throw new Error(t('Rebase source must not be empty'));
         }
 
         const rawTargets = Array.isArray(options.target) ? options.target : [options.target];
         const targets = Array.from(new Set(rawTargets.map((t) => t.trim()).filter((t) => t.length > 0)));
         if (targets.length === 0) {
-            throw new Error('Rebase target must not be empty');
+            throw new Error(t('Rebase target must not be empty'));
         }
         if (targets.includes(cleanSource)) {
-            throw new Error('Cannot rebase a revision onto or around itself');
+            throw new Error(t('Cannot rebase a revision onto or around itself'));
         }
 
         const args: string[] = [];
@@ -1533,7 +1539,7 @@ export class JjService {
     async simplifyParents(revisions: string[]): Promise<string> {
         const revs = Array.from(new Set(revisions.map((r) => r.trim()).filter((r) => r.length > 0)));
         if (revs.length === 0) {
-            throw new Error('At least one revision is required for simplify-parents');
+            throw new Error(t('At least one revision is required for simplify-parents'));
         }
         const args = revs.flatMap((rev) => ['-r', rev]);
         return this.run('simplify-parents', args, { isMutation: true, label: 'simplifyParents' });
@@ -1678,7 +1684,7 @@ export class JjService {
         }
 
         if ((insertBefore.length > 0 || insertAfter.length > 0) && parents.length > 0) {
-            throw new Error('Cannot specify parents along with insertBefore or insertAfter.');
+            throw new Error(t('Cannot specify parents along with insertBefore or insertAfter.'));
         }
 
         // Standard usage: parents are positional arguments

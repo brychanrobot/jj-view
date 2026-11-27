@@ -6,6 +6,7 @@
 import type * as vscode from 'vscode';
 import { ProcessMonitorController } from '../../core/controllers/process-monitor-controller';
 import type { JjProcessTracker } from '../../core/jj-process-tracker';
+import { t } from '../../core/l10n';
 import type { Uri } from '../../core/uri-utils';
 import { VsCodeHostEnvironment } from '../vscode-host-environment';
 import { getWebviewHtml } from '../vscode-webview-html';
@@ -51,7 +52,7 @@ export class VsCodeProcessMonitorProvider implements vscode.WebviewViewProvider,
             webview: webviewView.webview,
             extensionUri: this._extensionUri,
             scriptPath: ['dist', 'webview', 'process-monitor.js'],
-            title: 'JJ Process Monitor',
+            title: t('JJ Process Monitor'),
         });
 
         this._viewDisposables.push(

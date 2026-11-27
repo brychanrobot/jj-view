@@ -5,6 +5,7 @@
 
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export interface CommitMenuContext {
     commitId: string;
@@ -34,8 +35,8 @@ export async function rebaseOntoSelectedCommand(
     if (destinations.length === 0) {
         await showJjError(
             ui,
-            new Error('No valid destination commits selected to rebase onto.'),
-            'Rebase Error',
+            new Error(t('No valid destination commits selected to rebase onto.')),
+            t('Rebase Error'),
             repo.jj,
             ctx.log,
         );
@@ -43,11 +44,12 @@ export async function rebaseOntoSelectedCommand(
     }
 
     try {
-        await ui.withProgress(`Rebasing ${sourceId.substring(0, 8)} onto ${destinations.length} dest(s)...`, () =>
-            repo.jj.rebase(sourceId, { target: destinations, mode: 'source' }),
+        await ui.withProgress(
+            t('Rebasing {0} onto {1} dest(s)...', sourceId.substring(0, 8), destinations.length),
+            () => repo.jj.rebase(sourceId, { target: destinations, mode: 'source' }),
         );
         await repo.refresh();
     } catch (err: unknown) {
-        await showJjError(ui, err, 'Error rebasing', repo.jj, ctx.log);
+        await showJjError(ui, err, t('Error rebasing'), repo.jj, ctx.log);
     }
 }

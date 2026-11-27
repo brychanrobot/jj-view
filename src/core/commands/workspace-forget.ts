@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { formatWorkspaceLabel, type ResolvedWorkspace, resolveWorkspace } from './workspace-utils';
 
 export interface WorkspaceForgetPayload {
@@ -16,7 +17,7 @@ export async function workspaceForgetCommand(ctx: CommandContext, payload?: Work
     try {
         workspace = await resolveWorkspace(ctx, payload?.workspaceName);
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Failed to resolve workspace', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to resolve workspace'), ctx.repo.jj, ctx.log);
         return;
     }
     if (!workspace) {
@@ -24,23 +25,26 @@ export async function workspaceForgetCommand(ctx: CommandContext, payload?: Work
     }
 
     const workspaceLabel = formatWorkspaceLabel(workspace);
-    const YES = 'Yes, Forget Workspace';
-    const warningMessage = `Are you sure you want to forget ${workspaceLabel}? This will untrack it but will not delete the directory from disk.`;
+    const confirmAction = t('Yes, Forget Workspace');
+    const warningMessage = t(
+        'Are you sure you want to forget {0}? This will untrack it but will not delete the directory from disk.',
+        workspaceLabel,
+    );
     const result = ctx.host.ui.showModalWarning
-        ? await ctx.host.ui.showModalWarning(warningMessage, YES)
-        : await ctx.host.ui.showWarning(warningMessage, YES);
+        ? await ctx.host.ui.showModalWarning(warningMessage, confirmAction)
+        : await ctx.host.ui.showWarning(warningMessage, confirmAction);
 
-    if (result !== YES) {
+    if (result !== confirmAction) {
         return;
     }
 
     try {
-        await ctx.host.ui.withProgress(`Forgetting ${workspaceLabel}...`, async () => {
+        await ctx.host.ui.withProgress(t('Forgetting {0}...', workspaceLabel), async () => {
             await jj.workspaceForget(workspace.name);
         });
 
         await ctx.repo.refresh();
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, `Failed to forget ${workspaceLabel}`, ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to forget {0}', workspaceLabel), ctx.repo.jj, ctx.log);
     }
 }

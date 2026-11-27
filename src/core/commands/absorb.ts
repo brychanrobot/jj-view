@@ -5,6 +5,7 @@
 
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export interface AbsorbPayload {
     paths?: string[];
@@ -16,10 +17,10 @@ export async function absorbCommand(ctx: CommandContext, payload?: AbsorbPayload
     const fromRevision = payload?.fromRevision;
 
     try {
-        await ctx.host.ui.withProgress('Absorbing changes...', () => ctx.repo.jj.absorb({ paths, fromRevision }));
+        await ctx.host.ui.withProgress(t('Absorbing changes...'), () => ctx.repo.jj.absorb({ paths, fromRevision }));
         await ctx.repo.refresh({ reason: 'after absorb' });
-        ctx.host.ui.setStatusBarMessage?.('Absorb completed.', 3000);
+        ctx.host.ui.setStatusBarMessage?.(t('Absorb completed.'), 3000);
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Absorb failed', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Absorb failed'), ctx.repo.jj, ctx.log);
     }
 }

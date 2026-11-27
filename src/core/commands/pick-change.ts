@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { RevisionQuery } from './command-utils';
 
 export interface PickChangePayload {
@@ -29,8 +30,8 @@ export async function pickChangeCommand(ctx: CommandContext, payload?: PickChang
     const revisionQuery = payload?.revset?.trim() || RevisionQuery.visible();
     try {
         const revision = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-            placeHolder: 'Select a change',
-            emptyPrompt: 'Enter change',
+            placeHolder: t('Select a change'),
+            emptyPrompt: t('Enter change'),
             revisionQuery,
             repoRoot: ctx.repo.rootUri,
             nav: ctx.host.nav,
@@ -42,7 +43,7 @@ export async function pickChangeCommand(ctx: CommandContext, payload?: PickChang
         await showJjError(
             ctx.host.ui,
             error,
-            `Failed to list changes for revset "${revisionQuery}"`,
+            t('Failed to list changes for revset "{0}"', revisionQuery),
             ctx.repo.jj,
             ctx.log,
         );

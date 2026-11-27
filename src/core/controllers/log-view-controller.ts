@@ -28,6 +28,7 @@ import { JjContextKey } from '../jj-context-keys';
 import type { JjRepository } from '../jj-repository';
 import type { JjService, RebaseOptions } from '../jj-service';
 import type { JjLogEntry } from '../jj-types';
+import { t } from '../l10n';
 import { Uri } from '../uri-utils';
 
 export interface LogViewControllerOptions {
@@ -344,7 +345,7 @@ export class LogViewController implements Disposable {
             }
             this._hasRepository = true;
             this._hasSettledState = true;
-            this._errorMessage = getErrorMessage(e).trim() || 'Failed to load Jujutsu log';
+            this._errorMessage = getErrorMessage(e).trim() || t('Failed to load Jujutsu log');
             this._logger?.error('[LogViewController] Failed to fetch log', toError(e));
             this._receiver.sender.update(this.getState());
             return;
@@ -762,15 +763,19 @@ export class LogViewController implements Disposable {
                     await this._host.commands.executeCommand('jj-view.newAfter', ...(msg.changeIds || []));
                 },
                 resolve: async (msg) => {
-                    await this.executeJjMutation('Resolving conflict...', 'Failed to resolve conflict', async (jj) => {
-                        await jj.resolve(msg.path);
-                    });
+                    await this.executeJjMutation(
+                        t('Resolving conflict...'),
+                        t('Failed to resolve conflict'),
+                        async (jj) => {
+                            await jj.resolve(msg.path);
+                        },
+                    );
                 },
                 moveBookmark: async (msg) => {
                     if (!msg.bookmark || !msg.targetChangeId) {
                         return;
                     }
-                    await this.executeJjMutation('Moving bookmark...', 'Failed to move bookmark', (jj) =>
+                    await this.executeJjMutation(t('Moving bookmark...'), t('Failed to move bookmark'), (jj) =>
                         jj.moveBookmark(msg.bookmark, msg.targetChangeId),
                     );
                 },
@@ -785,7 +790,9 @@ export class LogViewController implements Disposable {
                         placement: msg.placement,
                         mode: msg.mode,
                     };
-                    await this.executeJjMutation('Rebasing...', 'Failed to rebase', (jj) => jj.rebase(source, options));
+                    await this.executeJjMutation(t('Rebasing...'), t('Failed to rebase'), (jj) =>
+                        jj.rebase(source, options),
+                    );
                 },
                 squashCommit: async (msg) => {
                     if (!msg.sourceChangeId || !msg.targetChangeId || msg.sourceChangeId === msg.targetChangeId) {
@@ -795,7 +802,7 @@ export class LogViewController implements Disposable {
                         msg.mode === 'onto'
                             ? { ontoRevision: msg.targetChangeId }
                             : { intoRevision: msg.targetChangeId };
-                    await this.executeJjMutation('Squashing...', 'Failed to squash', (jj) =>
+                    await this.executeJjMutation(t('Squashing...'), t('Failed to squash'), (jj) =>
                         jj.squashRevision({ revision: msg.sourceChangeId, ...options }),
                     );
                 },
@@ -803,7 +810,7 @@ export class LogViewController implements Disposable {
                     if (!msg.sourceChangeId || msg.sourceChangeId === msg.targetChangeId) {
                         return;
                     }
-                    await this.executeJjMutation('Duplicating...', 'Failed to duplicate', (jj) =>
+                    await this.executeJjMutation(t('Duplicating...'), t('Failed to duplicate'), (jj) =>
                         jj.duplicate(msg.sourceChangeId, msg.targetChangeId ? { onto: msg.targetChangeId } : {}),
                     );
                 },
@@ -811,8 +818,10 @@ export class LogViewController implements Disposable {
                     if (!msg.sourceChangeId || !msg.targetChangeId || msg.sourceChangeId === msg.targetChangeId) {
                         return;
                     }
-                    await this.executeJjMutation('Creating merge commit...', 'Failed to create merge commit', (jj) =>
-                        jj.new({ parents: [msg.sourceChangeId, msg.targetChangeId] }),
+                    await this.executeJjMutation(
+                        t('Creating merge commit...'),
+                        t('Failed to create merge commit'),
+                        (jj) => jj.new({ parents: [msg.sourceChangeId, msg.targetChangeId] }),
                     );
                 },
                 upload: async (msg) => {

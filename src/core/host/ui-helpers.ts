@@ -10,6 +10,7 @@ import { extractUriFromArgs } from '../commands/command-utils';
 import type { JjRepository } from '../jj-repository';
 import type { JjRepositoryManager } from '../jj-repository-manager';
 import { JjService } from '../jj-service';
+import { t } from '../l10n';
 import { pathJoin } from '../path-utils';
 import { parseCommitDetailsUri, Uri } from '../uri-utils';
 import type { HostEnvironment, HostNavigation, HostUi } from './host-environment';
@@ -115,8 +116,8 @@ export async function promptForRevision(
     jj: JjService,
     options?: PromptRevisionOptions,
 ): Promise<string | undefined> {
-    const placeHolder = options?.placeHolder ?? 'Select target revision';
-    const emptyPrompt = options?.emptyPrompt ?? 'Enter revision';
+    const placeHolder = options?.placeHolder ?? t('Select target revision');
+    const emptyPrompt = options?.emptyPrompt ?? t('Enter revision');
     const query = options?.revisionQuery ?? 'visible()';
 
     try {
@@ -135,7 +136,7 @@ export async function promptForRevision(
                       ? `/${entry.change_id_offset}`
                       : '';
             const shortId = `${baseShortId}${offsetSuffix}`;
-            const desc = isRootCommit(entry) ? 'root()' : entry.description || '(no description set)';
+            const desc = isRootCommit(entry) ? 'root()' : entry.description || t('(no description set)');
             const shortDesc = desc.split('\n')[0].substring(0, 50);
 
             let bookmarkStr = '';
@@ -152,8 +153,8 @@ export async function promptForRevision(
 
         if (items.length === 0) {
             return await ui.showInputBox({
-                prompt: `${emptyPrompt} (no matching revisions)`,
-                placeHolder: 'e.g. main, @-',
+                prompt: t('{0} (no matching revisions)', emptyPrompt),
+                placeHolder: t('e.g. main, @-'),
             });
         }
 
@@ -186,7 +187,7 @@ export async function promptForRevision(
         );
         return await ui.showInputBox({
             prompt: emptyPrompt,
-            placeHolder: 'e.g. main, @-',
+            placeHolder: t('e.g. main, @-'),
         });
     }
 }
@@ -226,7 +227,7 @@ export async function showJjError(
     let fullMessage = `${prefix}: ${message}`;
 
     const isLockError = JjService.isIndexLockError(error);
-    const DELETE_LOCK = 'Delete Lock File';
+    const DELETE_LOCK = t('Delete Lock File');
     let lockPath: string | undefined;
     let actions = [...extraActions];
 
@@ -234,7 +235,10 @@ export async function showJjError(
         try {
             const repoRoot = await jj.getRepoRoot();
             lockPath = pathJoin([repoRoot, '.git', 'index.lock'], jj.system.platform);
-            fullMessage = `${prefix}: Git index is locked. Another process may have crashed. Delete .git/index.lock to resolve.`;
+            fullMessage = t(
+                '{0}: Git index is locked. Another process may have crashed. Delete .git/index.lock to resolve.',
+                prefix,
+            );
             if (!actions.includes(DELETE_LOCK)) {
                 actions = [DELETE_LOCK, ...actions];
             }
@@ -248,7 +252,7 @@ export async function showJjError(
     }
     log?.error(fullMessage, error !== undefined ? toError(error) : undefined);
 
-    const SHOW_LOG = 'Show Log';
+    const SHOW_LOG = t('Show Log');
     const selection = await ui.showErrorMessage(fullMessage, SHOW_LOG, ...actions);
 
     if (selection === SHOW_LOG) {
@@ -260,7 +264,7 @@ export async function showJjError(
         } catch (e) {
             const errStr = getErrorMessage(e);
             log?.error(`Failed to delete lock file: ${errStr}`, toError(e));
-            await ui.showErrorMessage(`Failed to delete lock file: ${errStr}`);
+            await ui.showErrorMessage(t('Failed to delete lock file: {0}', errStr));
         }
     }
     return selection;

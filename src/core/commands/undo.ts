@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export async function undoCommand(ctx: CommandContext): Promise<void> {
     const {
@@ -11,9 +12,9 @@ export async function undoCommand(ctx: CommandContext): Promise<void> {
         host: { ui },
     } = ctx;
     try {
-        await ui.withProgress('Undoing...', () => repo.jj.undo());
+        await ui.withProgress(t('Undoing...'), () => repo.jj.undo());
         await repo.refresh({ reason: 'undo' });
     } catch (e: unknown) {
-        await showJjError(ui, e, 'Error undoing', repo.jj, ctx.log);
+        await showJjError(ui, e, t('Error undoing'), repo.jj, ctx.log);
     }
 }

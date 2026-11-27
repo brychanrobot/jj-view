@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { RevisionQuery } from './command-utils';
 
 export interface MergeCommandArg {
@@ -19,7 +20,7 @@ export async function newMergeChangeCommand(ctx: CommandContext, payload?: NewMe
 
     if (revisions.length === 0) {
         const rev1 = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-            placeHolder: 'Select first revision for merge (optional)',
+            placeHolder: t('Select first revision for merge (optional)'),
             revisionQuery: RevisionQuery.visible(),
             repoRoot: ctx.repo.rootUri,
             nav: ctx.host.nav,
@@ -28,7 +29,7 @@ export async function newMergeChangeCommand(ctx: CommandContext, payload?: NewMe
             revisions.push(rev1);
         }
         const rev2 = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-            placeHolder: 'Select second revision for merge (optional)',
+            placeHolder: t('Select second revision for merge (optional)'),
             revisionQuery: RevisionQuery.visible(),
             repoRoot: ctx.repo.rootUri,
             nav: ctx.host.nav,
@@ -41,8 +42,8 @@ export async function newMergeChangeCommand(ctx: CommandContext, payload?: NewMe
     if (revisions.length < 1) {
         await showJjError(
             ctx.host.ui,
-            new Error('Need at least 1 revision to create a change.'),
-            'Merge Error',
+            new Error(t('Need at least 1 revision to create a change.')),
+            t('Merge Error'),
             ctx.repo.jj,
             ctx.log,
         );
@@ -53,6 +54,6 @@ export async function newMergeChangeCommand(ctx: CommandContext, payload?: NewMe
         await ctx.repo.jj.new({ parents: revisions });
         await ctx.repo.refresh();
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Failed to create merge', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to create merge'), ctx.repo.jj, ctx.log);
     }
 }

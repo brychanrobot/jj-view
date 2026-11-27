@@ -14,6 +14,7 @@ import type { MultiDiffResource } from '../host/host-environment';
 import { showJjError } from '../host/ui-helpers';
 import type { JjRepository } from '../jj-repository';
 import type { CodeForgeChangeInfo, JjLogEntry, JjStatusEntry } from '../jj-schemas';
+import { t } from '../l10n';
 import {
     createDiffUris,
     createRepoFileUri,
@@ -110,7 +111,7 @@ export async function computeUnuploadedComparison(
         logEntry = fetched;
     }
     if (!logEntry) {
-        throw new Error(`Revision ${revision} not found.`);
+        throw new Error(t('Revision {0} not found.', revision));
     }
 
     if (!logEntry.codeForgeChange && repo.codeForge) {
@@ -134,13 +135,13 @@ export async function computeUnuploadedComparison(
     const info = logEntry.codeForgeChange;
     if (!info) {
         throw new Error(
-            `Revision ${logEntry.change_id_shortest ?? logEntry.change_id} is not linked to an uploaded change.`,
+            t('Revision {0} is not linked to an uploaded change.', logEntry.change_id_shortest ?? logEntry.change_id),
         );
     }
 
     const remoteRevision = info.currentRevision;
     if (!remoteRevision) {
-        throw new Error(`No uploaded remote revision recorded for ${info.displayLabel || logEntry.change_id}.`);
+        throw new Error(t('No uploaded remote revision recorded for {0}.', info.displayLabel || logEntry.change_id));
     }
 
     const activeProvider = repo.codeForge?.activeProvider;
@@ -149,7 +150,7 @@ export async function computeUnuploadedComparison(
         uploadedDetails = await repo.codeForge.fetchUploadedRevisionDetails(info);
     }
     if (!uploadedDetails) {
-        throw new Error(`Uploaded file metadata is not available for ${info.displayLabel || logEntry.change_id}.`);
+        throw new Error(t('Uploaded file metadata is not available for {0}.', info.displayLabel || logEntry.change_id));
     }
 
     const normalizeDescription = (description: string): string => {
@@ -343,26 +344,36 @@ export async function compareWithUploadedCommand(
     try {
         const revision = payload?.revision || payload?.changeId || '@';
 
-        await ctx.host.ui.withProgress(`Comparing ${revision} with uploaded revision...`, async (): Promise<void> => {
-            const result = await computeUnuploadedComparison(ctx.repo, revision);
+        await ctx.host.ui.withProgress(
+            t('Comparing {0} with uploaded revision...', revision),
+            async (): Promise<void> => {
+                const result = await computeUnuploadedComparison(ctx.repo, revision);
 
-            if (result.resources.length === 0) {
-                if (result.codeForgeChange.parentSynced === false) {
-                    await ctx.host.ui.showInformation(
-                        `Content of ${result.shortChangeId} matches uploaded revision. (Only parent revisions differ due to rebase.)`,
-                    );
-                } else {
-                    await ctx.host.ui.showInformation(
-                        `Revision ${result.shortChangeId} is up to date with uploaded revision ${result.displayLabel}.`,
-                    );
+                if (result.resources.length === 0) {
+                    if (result.codeForgeChange.parentSynced === false) {
+                        await ctx.host.ui.showInformation(
+                            t(
+                                'Content of {0} matches uploaded revision. (Only parent revisions differ due to rebase.)',
+                                result.shortChangeId,
+                            ),
+                        );
+                    } else {
+                        await ctx.host.ui.showInformation(
+                            t(
+                                'Revision {0} is up to date with uploaded revision {1}.',
+                                result.shortChangeId,
+                                result.displayLabel,
+                            ),
+                        );
+                    }
+                    return;
                 }
-                return;
-            }
 
-            const title = `Uploaded vs Local: ${result.shortChangeId} (${result.displayLabel})`;
-            await ctx.host.nav.openMultiDiff(title, result.resources);
-        });
+                const title = t('Uploaded vs Local: {0} ({1})', result.shortChangeId, result.displayLabel);
+                await ctx.host.nav.openMultiDiff(title, result.resources);
+            },
+        );
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to compare with uploaded revision', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to compare with uploaded revision'), ctx.repo.jj, ctx.log);
     }
 }

@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../l10n';
 import type { GraphEdge, GraphNode, GraphPoint, GraphRow } from '../graph-model';
 import { isElisionRow } from '../graph-model';
 import {
@@ -178,7 +179,7 @@ const svgHeight = $derived(height + BOTTOM_PADDING);
 <svg
     width={svgWidth}
     height={svgHeight}
-    aria-label="Commit graph"
+    aria-label={t('Commit graph')}
     class="graph-svg"
 >
     <!-- Edges -->
