@@ -5,6 +5,7 @@
 
 import { extractUriFromArgs } from '../../../../src/core/commands/command-utils';
 import type { OpenChangesPayload, OpenFilePayload } from '../../../../src/core/commands/open';
+import { t } from '../../../../src/core/l10n';
 import type { JjResourceState } from '../../../../src/core/scm-resource-state';
 import type { Uri } from '../../../../src/core/uri-utils';
 
@@ -29,7 +30,7 @@ export function createOpenChangesPayload(args: unknown[]): OpenChangesPayload {
                     leftUri,
                     rightUri,
                     diffTitle,
-                    command: { command: 'vscode.diff', title: 'Open Changes' },
+                    command: { command: 'vscode.diff', title: t('Open Changes') },
                     contextValue: '',
                     revision: '@',
                 },

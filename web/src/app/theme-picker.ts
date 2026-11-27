@@ -2,6 +2,7 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import { t } from '../../../src/core/l10n';
 import { applyAppTheme, loadTheme } from '../diff/highlighter-setup';
 import type { WebHostEnvironment } from '../host/web-host-environment';
 import type { QuickInputService } from '../quick-input/quick-input-service';
@@ -39,7 +40,7 @@ export async function openThemePicker(
     const activeItem = items.find((it) => it.id === initialTheme);
 
     const selected = await activeQuickInput.showQuickPick(items, {
-        title: 'Select Color Theme',
+        title: t('Select Color Theme'),
         matchOnDescription: true,
         activeItem,
         onDidChangeActive: async (activeItems) => {

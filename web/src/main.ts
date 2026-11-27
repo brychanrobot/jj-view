@@ -19,6 +19,8 @@ import { JjProcessTracker } from '../../src/core/jj-process-tracker';
 import { JjRepository } from '../../src/core/jj-repository';
 import { JjRepositoryManager } from '../../src/core/jj-repository-manager';
 import { JjViewFsService } from '../../src/core/jj-view-fs-service';
+import { getLocale, t } from '../../src/core/l10n';
+import { initReactiveL10n } from '../../src/core/l10n/reactive.svelte';
 import { pathBasename } from '../../src/core/path-utils';
 import { ScmModel } from '../../src/core/scm-model';
 import { getFsPathFromUri, Uri } from '../../src/core/uri-utils';
@@ -28,6 +30,7 @@ import App from './App.svelte';
 import { createInMemoryBridge } from './bridge/in-memory-bridge';
 import { registerWebCommands } from './commands/register-web-commands';
 import { WebHostEnvironment } from './host/web-host-environment';
+import { applyWebLocale, getBrowserLanguages, LANGUAGE_SETTING_KEY, resolveWebLocale } from './l10n/locale-loader';
 import { LAYOUT_STORAGE_KEY, parsePersistedLayout } from './layout/layout-state';
 import { WebOutputChannel } from './output/web-output-channel';
 import './styles/vscode-theme.css';
@@ -162,6 +165,17 @@ export async function bootstrap(): Promise<void> {
     }
     markStartup('bootstrap begin');
     logPreBootstrapTiming();
+    initReactiveL10n();
+
+    const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const queryLang = urlParams?.get('lang');
+    const preConfigLocale = resolveWebLocale({
+        queryLang,
+        navigatorLanguages: getBrowserLanguages(),
+    });
+    if (preConfigLocale !== 'en') {
+        await applyWebLocale(preConfigLocale);
+    }
 
     const webOutputChannel = new WebOutputChannel('JJ View');
     const outputChannel = new OutputChannel(webOutputChannel);
@@ -170,14 +184,13 @@ export async function bootstrap(): Promise<void> {
         const hostSystem = new RemoteHostSystem();
         const timeoutPromise = new Promise<never>((_, reject) => {
             setTimeout(() => {
-                reject(new Error('Connection timed out. JJ View host daemon is unreachable.'));
+                reject(new Error(t('Connection timed out. JJ View host daemon is unreachable.')));
             }, 15000);
         });
         await Promise.race([hostSystem.ready, timeoutPromise]);
         markStartup('host ready (SSE open + system.info)');
         outputChannel.info('[Startup] Host daemon connected');
 
-        const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
         if (typeof window !== 'undefined' && urlParams?.has('token')) {
             const tokenVal = urlParams.get('token');
             if (tokenVal && window.sessionStorage) {
@@ -401,6 +414,43 @@ export async function bootstrap(): Promise<void> {
             });
 
         await webHostEnv.config.waitForInit();
+        const initialLanguage = resolveWebLocale({
+            queryLang,
+            configuredLanguage: webHostEnv.config.get<string>(LANGUAGE_SETTING_KEY),
+            navigatorLanguages: getBrowserLanguages(),
+        });
+        await applyWebLocale(initialLanguage);
+
+        let lastConfiguredLanguage = webHostEnv.config.get<string>(LANGUAGE_SETTING_KEY);
+        webHostEnv.config.onDidChangeConfiguration((e) => {
+            if (!e.affectsConfiguration(LANGUAGE_SETTING_KEY)) {
+                return;
+            }
+            const configured = webHostEnv.config.get<string>(LANGUAGE_SETTING_KEY);
+            if (configured === lastConfiguredLanguage) {
+                return;
+            }
+            lastConfiguredLanguage = configured;
+            const nextLocale = resolveWebLocale({
+                configuredLanguage: configured,
+                navigatorLanguages: getBrowserLanguages(),
+            });
+            if (nextLocale === getLocale()) {
+                return;
+            }
+            void applyWebLocale(nextLocale)
+                .then((appliedLocale) => {
+                    if (appliedLocale === nextLocale && getLocale() === nextLocale) {
+                        for (const model of scmModels.values()) {
+                            void model.refresh({ reason: 'locale-change', forceSnapshot: true });
+                        }
+                    }
+                })
+                .catch((err: unknown) => {
+                    outputChannel.error('Failed to apply web locale', toError(err));
+                });
+        });
+
         await repoManager.restoreCachedRepositories();
         markStartup('restoreCachedRepositories done');
 
@@ -619,16 +669,16 @@ export async function bootstrap(): Promise<void> {
             container.style.cssText = 'padding: 24px; color: #f48771; font-family: sans-serif;';
 
             const heading = document.createElement('h2');
-            heading.textContent = 'Failed to connect to JJ View host daemon';
+            heading.textContent = t('Failed to connect to JJ View host daemon');
 
             const msg = document.createElement('p');
             msg.textContent = err instanceof Error ? err.message : String(err);
 
             const hint = document.createElement('p');
-            hint.textContent = 'Make sure the jj-view daemon is running and refresh this page.';
+            hint.textContent = t('Make sure the jj-view daemon is running and refresh this page.');
 
             const retryBtn = document.createElement('button');
-            retryBtn.textContent = 'Retry Connection';
+            retryBtn.textContent = t('Retry Connection');
             retryBtn.style.cssText =
                 'margin-top: 12px; padding: 6px 14px; background: #007acc; color: white; border: none; border-radius: 4px; cursor: pointer;';
             retryBtn.onclick = () => {

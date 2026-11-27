@@ -7,6 +7,7 @@ import { type DiffLineAnnotation, type FileDiffOptions, parseDiffFromFile } from
 import { Editor } from '@pierre/diffs/edit';
 import { onDestroy, onMount, untrack } from 'svelte';
 import type { HostPlatform } from '../../../src/core/host/host-system';
+import { t } from '../../../src/core/l10n';
 import type { Uri } from '../../../src/core/uri-utils';
 import type { CommentThreadHandle } from '../comments/comments-store.svelte';
 import { ThreadAnnotationMounts } from '../comments/thread-annotation-mounts';
@@ -252,7 +253,7 @@ async function handleSave(): Promise<void> {
     let shouldRescheduleSave = false;
     try {
         isSaving = true;
-        saveMessage = 'Saving...';
+        saveMessage = t('Saving...');
         await onSave(savingContent);
         if (currentContent === savingContent) {
             isDirty = false;
@@ -264,17 +265,18 @@ async function handleSave(): Promise<void> {
             onContentChange?.(currentContent);
             shouldRescheduleSave = !saveDebounceTimer;
         }
-        saveMessage = 'Saved';
+        const savedLabel = t('Saved');
+        saveMessage = savedLabel;
         if (saveMessageTimer) {
             clearTimeout(saveMessageTimer);
         }
         saveMessageTimer = setTimeout(() => {
-            if (saveMessage === 'Saved') {
+            if (saveMessage === savedLabel) {
                 saveMessage = null;
             }
         }, 2000);
     } catch {
-        saveMessage = 'Failed to save';
+        saveMessage = t('Failed to save');
     } finally {
         isSaving = false;
         if (shouldRescheduleSave && !saveDebounceTimer) {
@@ -689,28 +691,28 @@ const editorContextJson = $derived(
 
 <div class="pierre-diff-viewer" data-testid="pierre-diff-viewer">
     {#if !showImageDiff && !isBinary}
-        <div class="diff-style-toggle-floating" role="group" aria-label="Diff style">
+        <div class="diff-style-toggle-floating" role="group" aria-label={t('Diff style')}>
             <button
                 type="button"
                 class="toggle-btn"
                 class:active={diffStyle === 'split'}
                 onclick={() => setDiffStyle('split')}
-                title="Side-by-side split diff"
+                title={t('Side-by-side split diff')}
                 data-testid="toggle-split-diff"
                 data-style="split"
             >
-                Split
+                {t('Split')}
             </button>
             <button
                 type="button"
                 class="toggle-btn"
                 class:active={diffStyle === 'unified'}
                 onclick={() => setDiffStyle('unified')}
-                title="Inline unified diff"
+                title={t('Inline unified diff')}
                 data-testid="toggle-unified-diff"
                 data-style="unified"
             >
-                Unified
+                {t('Unified')}
             </button>
             {#if isSvg}
                 <button
@@ -720,10 +722,10 @@ const editorContextJson = $derived(
                         cleanupInstances();
                         svgPreviewMode = true;
                     }}
-                    title="Preview rendered SVG diff"
+                    title={t('Preview rendered SVG diff')}
                     data-testid="toggle-svg-preview"
                 >
-                    Preview
+                    {t('Preview')}
                 </button>
             {/if}
         </div>
@@ -736,10 +738,10 @@ const editorContextJson = $derived(
                     type="button"
                     class="resolve-btn"
                     onclick={() => onOpenMergeEditor?.()}
-                    title="Open in 3-Way Merge Editor"
+                    title={t('Open in 3-Way Merge Editor')}
                     data-testid="diff-open-merge-editor-btn"
                 >
-                    <span>Open Merge Editor</span>
+                    <span>{t('Open Merge Editor')}</span>
                 </button>
             {/if}
             {#if onResolveConflict}
@@ -747,11 +749,11 @@ const editorContextJson = $derived(
                     type="button"
                     class="resolve-btn"
                     onclick={handleResolveConflict}
-                    title="Mark conflict as resolved"
+                    title={t('Mark conflict as resolved')}
                     data-testid="diff-resolve-conflict-btn"
                 >
                     <i class="codicon codicon-check" aria-hidden="true"></i>
-                    <span>Mark Resolved</span>
+                    <span>{t('Mark Resolved')}</span>
                 </button>
             {/if}
         </div>
@@ -773,10 +775,10 @@ const editorContextJson = $derived(
     {:else if isBinary}
         <div class="binary-card" data-testid="binary-diff-card" data-vscode-context={editorContextJson}>
             <i class="codicon codicon-file-binary binary-icon" aria-hidden="true"></i>
-            <h3>Binary file not shown</h3>
+            <h3>{t('Binary file not shown')}</h3>
             <p class="binary-filename">{filename}</p>
             <p class="binary-description">
-                The file cannot be displayed in the text diff viewer.
+                {t('The file cannot be displayed in the text diff viewer.')}
             </p>
         </div>
     {:else}

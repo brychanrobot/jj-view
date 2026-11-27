@@ -4,6 +4,7 @@
  */
 import type { SystemUpdateInfo } from '../../../src/core/host/host-system';
 import type { RemoteHostSystem } from '../../../src/core/host/remote-host-system';
+import { t } from '../../../src/core/l10n';
 import { Uri } from '../../../src/core/uri-utils';
 import { toError } from '../../../src/utils/error-utils';
 import type { WebHostEnvironment } from '../host/web-host-environment';
@@ -19,8 +20,16 @@ export interface UpdateCoordinatorDeps {
 
 export class UpdateCoordinator {
     private promptedUpdateVersion: string | undefined;
+    private readonly activeUpdateNotificationIds = new Set<string>();
 
     constructor(readonly deps: UpdateCoordinatorDeps) {}
+
+    private dismissActiveUpdateNotifications(): void {
+        for (const id of this.activeUpdateNotificationIds) {
+            this.deps.activeNotifications.dismiss(id);
+        }
+        this.activeUpdateNotificationIds.clear();
+    }
 
     handleUpdateInfo(info: SystemUpdateInfo, interactive: boolean): void {
         const { statusBarService, activeNotifications, webHostEnv } = this.deps;
@@ -37,24 +46,28 @@ export class UpdateCoordinator {
 
             if (interactive || this.promptedUpdateVersion !== info.latestVersion) {
                 this.promptedUpdateVersion = info.latestVersion;
-                for (const item of activeNotifications.items) {
-                    if (item.message.startsWith('JJ View v') && item.message.includes('is available')) {
-                        activeNotifications.dismiss(item.id);
-                    }
+                this.dismissActiveUpdateNotifications();
+                const updateAction = t('Update & Restart');
+                const releaseNotesAction = t('Release Notes');
+                const promptPromise = activeNotifications.showInformation(
+                    t('JJ View v{0} is available (current: v{1}).', info.latestVersion, info.currentVersion),
+                    updateAction,
+                    releaseNotesAction,
+                );
+                const latestId = activeNotifications.items.at(-1)?.id;
+                if (latestId) {
+                    this.activeUpdateNotificationIds.add(latestId);
                 }
-                void activeNotifications
-                    .showInformation(
-                        `JJ View v${info.latestVersion} is available (current: v${info.currentVersion}).`,
-                        'Update & Restart',
-                        'Release Notes',
-                    )
-                    .then((choice) => {
-                        if (choice === 'Update & Restart') {
-                            void this.performInstallUpdate();
-                        } else if (choice === 'Release Notes' && info.releaseUrl) {
-                            void webHostEnv?.nav.openExternal(Uri.parse(info.releaseUrl));
-                        }
-                    });
+                void promptPromise.then((choice) => {
+                    if (latestId) {
+                        this.activeUpdateNotificationIds.delete(latestId);
+                    }
+                    if (choice === updateAction) {
+                        void this.performInstallUpdate();
+                    } else if (choice === releaseNotesAction && info.releaseUrl) {
+                        void webHostEnv?.nav.openExternal(Uri.parse(info.releaseUrl));
+                    }
+                });
             }
             return;
         }
@@ -63,10 +76,10 @@ export class UpdateCoordinator {
         if (interactive) {
             if (!info.canSelfUpdate) {
                 void activeNotifications.showInformation(
-                    `JJ View is at v${info.currentVersion} (self-update is not enabled for development builds).`,
+                    t('JJ View is at v{0} (self-update is not enabled for development builds).', info.currentVersion),
                 );
             } else {
-                void activeNotifications.showInformation(`JJ View v${info.currentVersion} is up to date.`);
+                void activeNotifications.showInformation(t('JJ View v{0} is up to date.', info.currentVersion));
             }
         }
     }
@@ -82,7 +95,7 @@ export class UpdateCoordinator {
         } catch (err) {
             if (interactive) {
                 void this.deps.activeNotifications.showErrorMessage(
-                    `Failed to check for updates: ${toError(err).message}`,
+                    t('Failed to check for updates: {0}', toError(err).message),
                 );
             }
         }
@@ -98,21 +111,17 @@ export class UpdateCoordinator {
         if (currentUpdate?.updating) {
             return;
         }
-        for (const item of this.deps.activeNotifications.items) {
-            if (item.message.startsWith('JJ View v') && item.message.includes('is available')) {
-                this.deps.activeNotifications.dismiss(item.id);
-            }
-        }
+        this.dismissActiveUpdateNotifications();
         if (currentUpdate) {
             this.deps.statusBarService.setUpdateAvailable({
                 ...currentUpdate,
                 updating: true,
             });
         }
-        const targetLabel = currentUpdate ? `v${currentUpdate.latestVersion}` : 'latest release';
+        const targetLabel = currentUpdate ? `v${currentUpdate.latestVersion}` : t('latest release');
         try {
             const res = await this.deps.statusBarService.withProgress(
-                `Updating JJ View to ${targetLabel}...`,
+                t('Updating JJ View to {0}...', targetLabel),
                 async () => {
                     return await applyUpdate({
                         prerelease: currentUpdate?.prerelease,
@@ -121,8 +130,8 @@ export class UpdateCoordinator {
             );
             this.deps.statusBarService.setUpdateAvailable(undefined);
             const statusMsg = res.restarting
-                ? `Updated to v${res.updatedVersion}. Restarting daemon...`
-                : `Updated to v${res.updatedVersion}.`;
+                ? t('Updated to v{0}. Restarting daemon...', res.updatedVersion)
+                : t('Updated to v{0}.', res.updatedVersion);
             this.deps.statusBarService.setMessage(statusMsg, 10000);
         } catch (err) {
             if (currentUpdate) {
@@ -131,7 +140,7 @@ export class UpdateCoordinator {
                     updating: false,
                 });
             }
-            void this.deps.activeNotifications.showErrorMessage(`Self-update failed: ${toError(err).message}`);
+            void this.deps.activeNotifications.showErrorMessage(t('Self-update failed: {0}', toError(err).message));
         }
     }
 }

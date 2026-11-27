@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import type { JjResourceState } from '../../../src/core/scm-resource-state';
 import type { IContextKeyService } from '../menu/context-key-service';
 import type { MenuRegistry } from '../menu/menu-registry';
@@ -59,15 +60,15 @@ const isDeleted = $derived(resourceState.decorations?.strikeThrough ?? false);
 function getStatusBadge(): { letter: string; title: string; className: string } {
     const val = resourceState.contextValue || '';
     if (val.includes('allowOpenMergeEditor')) {
-        return { letter: '!', title: 'Conflicted', className: 'status-conflicted' };
+        return { letter: '!', title: t('Conflicted'), className: 'status-conflicted' };
     }
     if (isDeleted || resourceState.status === 'deleted') {
-        return { letter: 'D', title: 'Deleted', className: 'status-deleted' };
+        return { letter: 'D', title: t('Deleted'), className: 'status-deleted' };
     }
     if (resourceState.status === 'added') {
-        return { letter: 'A', title: 'Added', className: 'status-added' };
+        return { letter: 'A', title: t('Added'), className: 'status-added' };
     }
-    return { letter: 'M', title: 'Modified', className: 'status-modified' };
+    return { letter: 'M', title: t('Modified'), className: 'status-modified' };
 }
 
 const statusBadge = $derived(getStatusBadge());
@@ -123,7 +124,7 @@ function handleDblClick(): void {
     </div>
 
     <div class="resource-actions-container">
-        <div class="hover-actions" role="toolbar" aria-label="File Actions">
+        <div class="hover-actions" role="toolbar" aria-label={t('File Actions')}>
             {#each inlineActions as action (action.command)}
                 <button
                     type="button"

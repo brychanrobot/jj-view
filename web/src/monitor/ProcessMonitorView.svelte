@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import ProcessMonitorApp from '../../../src/core/webview/process-monitor/ProcessMonitorApp.svelte';
 import { initBridge } from '../../../src/core/webview/transport/bridge.svelte';
 import type { WebviewTransport } from '../../../src/core/webview/transport/types';
@@ -22,7 +23,7 @@ initBridge(transport);
     <header class="monitor-pane-header" data-testid="process-monitor-header">
         <div class="header-left">
             <i class="codicon codicon-pulse" aria-hidden="true"></i>
-            <span class="monitor-title">Process &amp; Performance Monitor</span>
+            <span class="monitor-title">{t('Process & Performance Monitor')}</span>
         </div>
         <div class="monitor-toolbar">
             {#if onClose}
@@ -30,8 +31,8 @@ initBridge(transport);
                     type="button"
                     class="icon-button close-button"
                     data-testid="process-monitor-close"
-                    title="Close"
-                    aria-label="Close"
+                    title={t('Close')}
+                    aria-label={t('Close')}
                     onclick={() => onClose()}
                 >
                     <i class="codicon codicon-close" aria-hidden="true"></i>

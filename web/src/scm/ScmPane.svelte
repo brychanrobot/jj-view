@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import type { HostPlatform } from '../../../src/core/host/host-system';
+import { t } from '../../../src/core/l10n';
 import { pathBasename } from '../../../src/core/path-utils';
 import type { ScmSnapshot } from '../../../src/core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../../src/core/scm-resource-state';
@@ -233,7 +234,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
     />
 
     {#if isMultiRepo && repositories}
-        <div class="scm-repositories-list" role="tree" aria-label="Source Control Repositories">
+        <div class="scm-repositories-list" role="tree" aria-label={t('Source Control Repositories')}>
             {#each repositories as entry (entry.workspaceRoot)}
                 {@const root = entry.workspaceRoot}
                 {@const snap = entry.snapshot}
@@ -297,15 +298,15 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
                                 <span
                                     class="repo-focused-indicator"
                                     data-testid="scm-repository-focused-badge"
-                                    title="Active in Commit Graph"
+                                    title={t('Active in Commit Graph')}
                                 >
-                                    Active
+                                    {t('Active')}
                                 </span>
                             {/if}
                         </div>
 
                         <div class="repo-header-actions">
-                            <div class="repo-toolbar" role="toolbar" aria-label={`Actions for ${displayLabel}`}>
+                            <div class="repo-toolbar" role="toolbar" aria-label={t('Actions for {0}', displayLabel)}>
                                 {#each repoActions as action (action.command)}
                                     <button
                                         type="button"
@@ -336,7 +337,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
                                 {/each}
                             </div>
                             {#if !expanded && totalChanges > 0}
-                                <span class="repo-count-badge" title={`${totalChanges} working copy changes`}>
+                                <span class="repo-count-badge" title={t('{0} working copy changes', totalChanges)}>
                                     {totalChanges}
                                 </span>
                             {/if}
@@ -368,7 +369,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
                                 {#if repoConflicts.length > 0}
                                     <ScmResourceGroup
                                         id="conflicts"
-                                        label="Merge Conflicts"
+                                        label={t('Merge Conflicts')}
                                         contextValue="jj.group.conflict"
                                         items={repoConflicts}
                                         workspaceRoot={root}
@@ -392,7 +393,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
 
                                 <ScmResourceGroup
                                     id="working-copy"
-                                    label={snap?.workingCopyLabel || 'Working Copy'}
+                                    label={snap?.workingCopyLabel || t('Working Copy')}
                                     contextValue={snap?.workingCopyContextValue || 'jj.group.workingCopy'}
                                     items={repoWorkingCopy}
                                     workspaceRoot={root}
@@ -483,11 +484,11 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
             }}
         />
 
-        <div class="scm-groups-list" role="tree" aria-label="Source Control Repositories">
+        <div class="scm-groups-list" role="tree" aria-label={t('Source Control Repositories')}>
             {#if conflictItems.length > 0}
                 <ScmResourceGroup
                     id="conflicts"
-                    label="Merge Conflicts"
+                    label={t('Merge Conflicts')}
                     contextValue="jj.group.conflict"
                     items={conflictItems}
                     {workspaceRoot}
@@ -502,7 +503,7 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
 
             <ScmResourceGroup
                 id="working-copy"
-                label={snapshot?.workingCopyLabel || 'Working Copy'}
+                label={snapshot?.workingCopyLabel || t('Working Copy')}
                 contextValue={snapshot?.workingCopyContextValue || 'jj.group.workingCopy'}
                 items={workingCopyItems}
                 {workspaceRoot}

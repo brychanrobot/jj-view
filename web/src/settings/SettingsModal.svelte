@@ -3,12 +3,22 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
-import { onDestroy, onMount } from 'svelte';
+import { onMount } from 'svelte';
 import type { HostConfig } from '../../../src/core/host/host-environment';
 import type { RemoteHostSystem } from '../../../src/core/host/remote-host-system';
+import { t } from '../../../src/core/l10n';
 import type { WebHostEnvironment } from '../host/web-host-environment';
 import { loadScopedSettings, resolveSettingDisplayInfo, saveScopedSetting } from './settings-helpers';
-import { ALL_SETTINGS, filterSettings, getCategories, type SettingDefinition } from './settings-schema';
+import {
+    ALL_SETTINGS,
+    filterSettings,
+    getCategories,
+    getLocalizedEnumDescription,
+    getLocalizedSettingCategory,
+    getLocalizedSettingDescription,
+    getLocalizedSettingTitle,
+    type SettingDefinition,
+} from './settings-schema';
 
 interface Props {
     hostSystem?: RemoteHostSystem | null;
@@ -105,11 +115,11 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
         <header class="modal-header">
             <div class="header-left">
                 <i class="codicon codicon-settings-gear header-icon" aria-hidden="true"></i>
-                <h2 id="settings-title" class="modal-title">Settings</h2>
+                <h2 id="settings-title" class="modal-title">{t('Settings')}</h2>
             </div>
 
             <!-- Scope Segmented Button -->
-            <div class="segmented-control" role="tablist" aria-label="Settings Scope">
+            <div class="segmented-control" role="tablist" aria-label={t('Settings Scope')}>
                 <button
                     type="button"
                     role="tab"
@@ -120,7 +130,7 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                     onclick={() => (activeScope = 'user')}
                 >
                     <i class="codicon codicon-account" aria-hidden="true"></i>
-                    <span>User</span>
+                    <span>{t('User')}</span>
                 </button>
                 <button
                     type="button"
@@ -132,7 +142,7 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                     onclick={() => (activeScope = 'workspace')}
                 >
                     <i class="codicon codicon-root-folder" aria-hidden="true"></i>
-                    <span>Workspace</span>
+                    <span>{t('Workspace')}</span>
                 </button>
             </div>
 
@@ -143,7 +153,7 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                     bind:this={searchInputEl}
                     type="text"
                     class="search-input"
-                    placeholder="Search settings..."
+                    placeholder={t('Search settings...')}
                     data-testid="settings-search-input"
                     bind:value={searchQuery}
                 />
@@ -151,8 +161,8 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                     <button
                         type="button"
                         class="clear-search-btn"
-                        title="Clear search"
-                        aria-label="Clear search"
+                        title={t('Clear search')}
+                        aria-label={t('Clear search')}
                         onclick={() => (searchQuery = '')}
                     >
                         <i class="codicon codicon-close" aria-hidden="true"></i>
@@ -164,8 +174,8 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
             <button
                 type="button"
                 class="close-button"
-                title="Close (Escape)"
-                aria-label="Close"
+                title={t('Close (Escape)')}
+                aria-label={t('Close')}
                 data-testid="settings-close-btn"
                 onclick={onClose}
             >
@@ -176,7 +186,7 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
         <!-- Modal Body: Sidebar Categories + Settings List -->
         <div class="modal-body">
             <!-- Category Sidebar -->
-            <nav class="category-sidebar" aria-label="Settings categories">
+            <nav class="category-sidebar" aria-label={t('Settings categories')}>
                 {#each categories as category}
                     <button
                         type="button"
@@ -185,7 +195,7 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                         data-testid={`category-btn-${category.toLowerCase().replace(/\s+/g, '-')}`}
                         onclick={() => (selectedCategory = category)}
                     >
-                        <span>{category}</span>
+                        <span>{getLocalizedSettingCategory(category)}</span>
                     </button>
                 {/each}
             </nav>
@@ -196,11 +206,11 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                     <i class="codicon codicon-info scope-banner-icon" aria-hidden="true"></i>
                     {#if activeScope === 'workspace'}
                         <span>
-                            <strong>Workspace Settings</strong> — Saved to <code>.jj-view/config.json</code> (takes precedence over <code>.vscode/settings.json</code> and User settings).
+                            <strong>{t('Workspace Settings')}</strong> — {t('Saved to {0} (takes precedence over {1} and User settings).', '.jj-view/config.json', '.vscode/settings.json')}
                         </span>
                     {:else}
                         <span>
-                            <strong>User Settings</strong> — Saved to <code>~/.config/jj-view/config.json</code> (takes precedence over VS Code <code>User/settings.json</code>).
+                            <strong>{t('User Settings')}</strong> — {t('Saved to {0} (takes precedence over VS Code {1}).', '~/.config/jj-view/config.json', 'User/settings.json')}
                         </span>
                     {/if}
                 </div>
@@ -208,12 +218,12 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                 {#if isLoading}
                     <div class="loading-state">
                         <i class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></i>
-                        <span>Loading settings...</span>
+                        <span>{t('Loading settings...')}</span>
                     </div>
                 {:else if filteredSettings.length === 0}
                     <div class="empty-state" data-testid="settings-empty-state">
                         <i class="codicon codicon-search" aria-hidden="true"></i>
-                        <p>No settings match "{searchQuery}"</p>
+                        <p>{t('No settings match "{0}"', searchQuery)}</p>
                     </div>
                 {:else}
                     <div class="settings-list">
@@ -230,9 +240,9 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                                 <div class="setting-header">
                                     <div class="setting-title-row">
                                         {#if isModified}
-                                            <span class="modified-dot" title="Modified in this scope" aria-label="Modified"></span>
+                                            <span class="modified-dot" title={t('Modified in this scope')} aria-label={t('Modified')}></span>
                                         {/if}
-                                        <h3 class="setting-title">{setting.title}</h3>
+                                        <h3 class="setting-title">{getLocalizedSettingTitle(setting)}</h3>
                                         <code class="setting-key">{setting.key}</code>
                                         {#each displayInfo.badges as badge}
                                             <span
@@ -249,17 +259,17 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                                         <button
                                             type="button"
                                             class="reset-btn"
-                                            title="Reset to default in this scope"
+                                            title={t('Reset to default in this scope')}
                                             data-testid={`reset-btn-${setting.key}`}
                                             onclick={() => handleReset(setting)}
                                         >
                                             <i class="codicon codicon-discard" aria-hidden="true"></i>
-                                            <span>Reset</span>
+                                            <span>{t('Reset')}</span>
                                         </button>
                                     {/if}
                                 </div>
 
-                                <p class="setting-description">{setting.description}</p>
+                                <p class="setting-description">{getLocalizedSettingDescription(setting)}</p>
 
                                 <div class="setting-control">
                                     {#if setting.enum && setting.enum.length > 0}
@@ -280,8 +290,9 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                                             }}
                                         >
                                             {#each setting.enum as opt, idx}
+                                                {@const enumDesc = getLocalizedEnumDescription(setting, idx)}
                                                 <option value={String(opt)}>
-                                                    {opt} {setting.enumDescriptions?.[idx] ? `(${setting.enumDescriptions[idx]})` : ''}
+                                                    {opt} {enumDesc ? `(${enumDesc})` : ''}
                                                 </option>
                                             {/each}
                                         </select>
@@ -294,7 +305,7 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
                                                 checked={Boolean(val)}
                                                 onchange={(e) => handleChange(setting, e.currentTarget.checked)}
                                             />
-                                            <span class="toggle-label">{val ? 'Enabled' : 'Disabled'}</span>
+                                            <span class="toggle-label">{val ? t('Enabled') : t('Disabled')}</span>
                                         </label>
                                     {:else if setting.type === 'number'}
                                         <input
@@ -564,15 +575,6 @@ async function handleReset(setting: SettingDefinition): Promise<void> {
 
 .scope-banner strong {
     color: var(--vscode-foreground);
-}
-
-.scope-banner code {
-    font-family: var(--vscode-editor-font-family, monospace);
-    font-size: 11px;
-    color: var(--vscode-foreground);
-    background: var(--vscode-input-background);
-    padding: 1px 5px;
-    border-radius: 3px;
 }
 
 .scope-banner-icon {

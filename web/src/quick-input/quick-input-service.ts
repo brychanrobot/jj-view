@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { t } from '../../../src/core/l10n';
 import type { InputBoxOptions, QuickInputSession, QuickPickItem, QuickPickOptions } from './quick-input-types';
 
 export interface CommandPaletteEntry {
@@ -286,8 +287,8 @@ export class QuickInputService {
         });
 
         const selected = await this.showQuickPick(items, {
-            title: 'Command Palette',
-            placeHolder: 'Type the name of a command to run...',
+            title: t('Command Palette'),
+            placeHolder: t('Type the name of a command to run...'),
         });
 
         if (!selected) {

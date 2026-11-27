@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import type { EditorChatContextSelection } from '../diff/chat-context-selection';
 import {
     type ConflictResolution,
@@ -41,9 +42,9 @@ let {
     baseContent,
     leftContent,
     rightContent,
-    leftLabel = 'Current (Left / Side 1)',
-    rightLabel = 'Incoming (Right / Side 2)',
-    baseLabel = 'Base (Common Ancestor)',
+    leftLabel = t('Current (Left / Side 1)'),
+    rightLabel = t('Incoming (Right / Side 2)'),
+    baseLabel = t('Base (Common Ancestor)'),
     onCompleteMerge,
     onSave,
     onDirtyChange,
@@ -284,47 +285,47 @@ function isRightAccepted(resolution: ConflictResolution): boolean {
 
 function formatLeftPrimaryActionLabel(hunk: MergeConflictHunk): string {
     if (isLeftAccepted(hunk.resolution)) {
-        return '✓ Left Accepted';
+        return t('✓ Left Accepted');
     }
     if (hunk.resolution === 'right') {
-        return 'Append Left';
+        return t('Append Left');
     }
-    return 'Accept Left';
+    return t('Accept Left');
 }
 
 function formatRightPrimaryActionLabel(hunk: MergeConflictHunk): string {
     if (isRightAccepted(hunk.resolution)) {
-        return '✓ Right Accepted';
+        return t('✓ Right Accepted');
     }
     if (hunk.resolution === 'left') {
-        return 'Append Right';
+        return t('Append Right');
     }
-    return 'Accept Right';
+    return t('Accept Right');
 }
 
 function formatCombinationLabel(hunk: MergeConflictHunk, firstSide: 'left' | 'right'): string {
     if (!hunk.isOrderRelevant) {
-        return 'Accept Combination';
+        return t('Accept Combination');
     }
-    return firstSide === 'left' ? 'Accept Combination (Left First)' : 'Accept Combination (Right First)';
+    return firstSide === 'left' ? t('Accept Combination (Left First)') : t('Accept Combination (Right First)');
 }
 
 function formatResolutionLabel(hunk: MergeConflictHunk): string {
     switch (hunk.resolution) {
         case 'left':
-            return 'Accepted Left';
+            return t('Accepted Left');
         case 'right':
-            return 'Accepted Right';
+            return t('Accepted Right');
         case 'both-left-first':
-            return hunk.isOrderRelevant ? 'Accepted Both (Left → Right)' : 'Accepted Combination';
+            return hunk.isOrderRelevant ? t('Accepted Both (Left → Right)') : t('Accepted Combination');
         case 'both-right-first':
-            return hunk.isOrderRelevant ? 'Accepted Both (Right → Left)' : 'Accepted Combination';
+            return hunk.isOrderRelevant ? t('Accepted Both (Right → Left)') : t('Accepted Combination');
         case 'base':
-            return 'No Changes Accepted (Handled)';
+            return t('No Changes Accepted (Handled)');
         case 'custom':
-            return 'Manual Resolution';
+            return t('Manual Resolution');
         case 'unhandled':
-            return 'No Changes Accepted';
+            return t('No Changes Accepted');
     }
 }
 
@@ -408,7 +409,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
     bind:this={viewRootEl}
     onkeydown={handleKeydown}
     role="region"
-    aria-label="3-Way Merge Editor"
+    aria-label={t('3-Way Merge Editor')}
 >
     <!-- Top 35px Header Toolbar -->
     <div class="merge-toolbar" data-testid="merge-toolbar">
@@ -419,15 +420,15 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                 class="merge-status-badge"
                 class:resolved={unhandledConflictCount === 0}
                 onclick={jumpToNextUnhandledConflict}
-                title="Click to jump to next unhandled conflict"
+                title={t('Click to jump to next unhandled conflict')}
                 data-testid="merge-conflict-counter"
             >
                 {#if unhandledConflictCount === 0}
-                    All conflicts resolved
+                    {t('All conflicts resolved')}
                 {:else if unhandledConflictCount === 1}
-                    1 conflict remaining
+                    {t('1 conflict remaining')}
                 {:else}
-                    {unhandledConflictCount} conflicts remaining
+                    {t('{0} conflicts remaining', unhandledConflictCount)}
                 {/if}
             </button>
             {#if autoMergedCount > 0}
@@ -436,10 +437,10 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                     class="merge-automerged-badge"
                     class:active={showNonConflicting}
                     onclick={() => (showNonConflicting = !showNonConflicting)}
-                    title="Toggle visibility of non-conflicting auto-merged changes"
+                    title={t('Toggle visibility of non-conflicting auto-merged changes')}
                     data-testid="merge-automerged-counter"
                 >
-                    {autoMergedCount} auto-merged
+                    {t('{0} auto-merged', autoMergedCount)}
                 </button>
             {/if}
         </div>
@@ -451,19 +452,19 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                         type="button"
                         class="toolbar-btn"
                         onclick={() => navigateConflict(-1)}
-                        title="Previous Conflict"
+                        title={t('Previous Conflict')}
                         data-testid="merge-prev-conflict"
                     >
-                        ↑ Prev
+                        {t('↑ Prev')}
                     </button>
                     <button
                         type="button"
                         class="toolbar-btn"
                         onclick={() => navigateConflict(1)}
-                        title="Next Conflict"
+                        title={t('Next Conflict')}
                         data-testid="merge-next-conflict"
                     >
-                        ↓ Next
+                        {t('↓ Next')}
                     </button>
                 </div>
 
@@ -472,19 +473,19 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                         type="button"
                         class="toolbar-btn"
                         onclick={() => handleAcceptAll('left')}
-                        title="Accept Left (Current) for all conflicts"
+                        title={t('Accept Left (Current) for all conflicts')}
                         data-testid="merge-accept-all-left"
                     >
-                        Accept All Left
+                        {t('Accept All Left')}
                     </button>
                     <button
                         type="button"
                         class="toolbar-btn"
                         onclick={() => handleAcceptAll('right')}
-                        title="Accept Right (Incoming) for all conflicts"
+                        title={t('Accept Right (Incoming) for all conflicts')}
                         data-testid="merge-accept-all-right"
                     >
-                        Accept All Right
+                        {t('Accept All Right')}
                     </button>
                 </div>
             {/if}
@@ -494,10 +495,10 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                 class="toolbar-btn"
                 class:active={showBase}
                 onclick={() => (showBase = !showBase)}
-                title="Toggle Base (Common Ancestor) column"
+                title={t('Toggle Base (Common Ancestor) column')}
                 data-testid="merge-toggle-base"
             >
-                Base
+                {t('Base')}
             </button>
 
             {#if onOpenTwoWayDiff}
@@ -505,10 +506,10 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                     type="button"
                     class="toolbar-btn"
                     onclick={onOpenTwoWayDiff}
-                    title="Switch to 2-Way Diff View"
+                    title={t('Switch to 2-Way Diff View')}
                     data-testid="merge-open-2way-diff"
                 >
-                    2-Way Diff
+                    {t('2-Way Diff')}
                 </button>
             {/if}
 
@@ -521,7 +522,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                     onclick={handleCompleteMerge}
                     data-testid="merge-complete-btn"
                 >
-                    {isCompleting ? 'Saving...' : 'Complete Merge'}
+                    {isCompleting ? t('Saving...') : t('Complete Merge')}
                 </button>
             {/if}
         </div>
@@ -588,7 +589,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                 class="expand-context-btn"
                                 onclick={() => toggleExpandContext(segment.id)}
                             >
-                                ⋯ Show {hiddenCount} unchanged lines ⋯
+                                ⋯ {t('Show {0} unchanged lines', hiddenCount)} ⋯
                             </button>
                         </div>
                         <div class="segment-row common-row" class:with-base={showBase}>
@@ -666,11 +667,17 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                             <div class="automerged-banner">
                                 <span class="automerged-label">
                                     {#if segment.origin === 'left'}
-                                        {segment.accepted ? '✓ Auto-merged change from Left' : '○ Ignored auto-merged change from Left'}
+                                        {segment.accepted
+                                            ? t('✓ Auto-merged change from Left')
+                                            : t('○ Ignored auto-merged change from Left')}
                                     {:else if segment.origin === 'right'}
-                                        {segment.accepted ? '✓ Auto-merged change from Right' : '○ Ignored auto-merged change from Right'}
+                                        {segment.accepted
+                                            ? t('✓ Auto-merged change from Right')
+                                            : t('○ Ignored auto-merged change from Right')}
                                     {:else}
-                                        {segment.accepted ? '✓ Auto-merged identical change from both sides' : '○ Ignored identical change'}
+                                        {segment.accepted
+                                            ? t('✓ Auto-merged identical change from both sides')
+                                            : t('○ Ignored identical change')}
                                     {/if}
                                 </span>
                                 <button
@@ -679,7 +686,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                     onclick={() => handleToggleAutoMerged(segment)}
                                     data-testid="merge-toggle-automerged-{segment.id}"
                                 >
-                                    {segment.accepted ? 'Revert to Base' : 'Accept Auto-Merge'}
+                                    {segment.accepted ? t('Revert to Base') : t('Accept Auto-Merge')}
                                 </button>
                             </div>
                         {/if}
@@ -689,7 +696,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                 class:automerged-active={segment.accepted && (segment.origin === 'left' || segment.origin === 'both-identical')}
                             >
                                 {#if segment.leftLines.length === 0}
-                                    <div class="empty-hunk-placeholder">(deleted / empty)</div>
+                                    <div class="empty-hunk-placeholder">{t('(deleted / empty)')}</div>
                                 {:else}
                                     {#each segment.leftLines as line, idx}
                                         {@const wordTokens = segment.leftWordDiff[idx]?.tokens}
@@ -700,8 +707,10 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                                     class="gutter-checkbox"
                                                     class:checked={segment.accepted}
                                                     onclick={() => handleToggleAutoMerged(segment)}
-                                                    title={segment.accepted ? 'Uncheck to revert auto-merged change' : 'Check to accept auto-merged change'}
-                                                    aria-label="Toggle auto-merged Left change"
+                                                    title={segment.accepted
+                                                        ? t('Uncheck to revert auto-merged change')
+                                                        : t('Check to accept auto-merged change')}
+                                                    aria-label={t('Toggle auto-merged Left change')}
                                                     aria-checked={segment.accepted}
                                                     role="checkbox"
                                                     data-testid="merge-automerged-checkbox-{segment.id}"
@@ -734,7 +743,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                             {#if showBase}
                                 <div class="side-cell base-cell">
                                     {#if segment.baseLines.length === 0}
-                                        <div class="empty-hunk-placeholder">(empty in base)</div>
+                                        <div class="empty-hunk-placeholder">{t('(empty in base)')}</div>
                                     {:else}
                                         {#each segment.baseLines as line, idx}
                                             <div class="code-line">
@@ -756,7 +765,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                 class:automerged-active={segment.accepted && (segment.origin === 'right' || segment.origin === 'both-identical')}
                             >
                                 {#if segment.rightLines.length === 0}
-                                    <div class="empty-hunk-placeholder">(deleted / empty)</div>
+                                    <div class="empty-hunk-placeholder">{t('(deleted / empty)')}</div>
                                 {:else}
                                     {#each segment.rightLines as line, idx}
                                         {@const wordTokens = segment.rightWordDiff[idx]?.tokens}
@@ -767,8 +776,10 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                                     class="gutter-checkbox"
                                                     class:checked={segment.accepted}
                                                     onclick={() => handleToggleAutoMerged(segment)}
-                                                    title={segment.accepted ? 'Uncheck to revert auto-merged change' : 'Check to accept auto-merged change'}
-                                                    aria-label="Toggle auto-merged Right change"
+                                                    title={segment.accepted
+                                                        ? t('Uncheck to revert auto-merged change')
+                                                        : t('Check to accept auto-merged change')}
+                                                    aria-label={t('Toggle auto-merged Right change')}
                                                     aria-checked={segment.accepted}
                                                     role="checkbox"
                                                     data-testid="merge-automerged-checkbox-right-{segment.id}"
@@ -814,7 +825,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                         <div class="conflict-side-headers" class:with-base={showBase}>
                             <div class="conflict-side-bar left-conflict-bar">
                                 <span class="conflict-hunk-label">
-                                    Conflict #{segment.index + 1} — Left
+                                    {t('Conflict #{0} — Left', segment.index + 1)}
                                 </span>
                                 <div class="conflict-side-btns">
                                     <button
@@ -837,7 +848,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                             e.stopPropagation();
                                             applyResolution(segment.id, 'both-left-first');
                                         }}
-                                        title="Combine changes from Left and Right (using token-level smart merge when non-overlapping)"
+                                        title={t('Combine changes from Left and Right (using token-level smart merge when non-overlapping)')}
                                         data-testid="merge-accept-both-left-{segment.index}"
                                     >
                                         {formatCombinationLabel(segment, 'left')}
@@ -850,23 +861,25 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                             e.stopPropagation();
                                             handleIgnoreSide(segment, 'left');
                                         }}
-                                        title="Mark Left changes as handled without accepting them (Ignore)"
+                                        title={t('Mark Left changes as handled without accepting them (Ignore)')}
                                         data-testid="merge-ignore-left-{segment.index}"
                                     >
-                                        {segment.leftHandled && !isLeftAccepted(segment.resolution) ? '✓ Ignored' : 'Ignore'}
+                                        {segment.leftHandled && !isLeftAccepted(segment.resolution)
+                                            ? t('✓ Ignored')
+                                            : t('Ignore')}
                                     </button>
                                 </div>
                             </div>
 
                             {#if showBase}
                                 <div class="conflict-side-bar base-conflict-bar">
-                                    <span class="conflict-hunk-label">Base</span>
+                                    <span class="conflict-hunk-label">{t('Base')}</span>
                                 </div>
                             {/if}
 
                             <div class="conflict-side-bar right-conflict-bar">
                                 <span class="conflict-hunk-label">
-                                    Conflict #{segment.index + 1} — Right
+                                    {t('Conflict #{0} — Right', segment.index + 1)}
                                 </span>
                                 <div class="conflict-side-btns">
                                     <button
@@ -892,7 +905,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                                 segment.isOrderRelevant ? 'both-right-first' : 'both-left-first',
                                             );
                                         }}
-                                        title="Combine changes from Right and Left (using token-level smart merge when non-overlapping)"
+                                        title={t('Combine changes from Right and Left (using token-level smart merge when non-overlapping)')}
                                         data-testid="merge-accept-both-right-{segment.index}"
                                     >
                                         {formatCombinationLabel(segment, 'right')}
@@ -905,10 +918,12 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                             e.stopPropagation();
                                             handleIgnoreSide(segment, 'right');
                                         }}
-                                        title="Mark Right changes as handled without accepting them (Ignore)"
+                                        title={t('Mark Right changes as handled without accepting them (Ignore)')}
                                         data-testid="merge-ignore-right-{segment.index}"
                                     >
-                                        {segment.rightHandled && !isRightAccepted(segment.resolution) ? '✓ Ignored' : 'Ignore'}
+                                        {segment.rightHandled && !isRightAccepted(segment.resolution)
+                                            ? t('✓ Ignored')
+                                            : t('Ignore')}
                                     </button>
                                 </div>
                             </div>
@@ -933,14 +948,14 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                                 e.stopPropagation();
                                                 toggleSideResolution(segment, 'left');
                                             }}
-                                            aria-label="Accept Left changes for conflict {segment.index + 1}"
+                                            aria-label={t('Accept Left changes for conflict {0}', segment.index + 1)}
                                             aria-checked={isLeftAccepted(segment.resolution)}
                                             role="checkbox"
                                             data-testid="merge-checkbox-left-{segment.index}"
                                         >
                                             {isLeftAccepted(segment.resolution) ? '✓' : segment.resolution === 'custom' ? '●' : ''}
                                         </button>
-                                        <span class="empty-hunk-placeholder">(deleted on Left)</span>
+                                        <span class="empty-hunk-placeholder">{t('(deleted on Left)')}</span>
                                     </div>
                                 {:else}
                                     {#each segment.leftLines as line, idx}
@@ -956,7 +971,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                                         e.stopPropagation();
                                                         toggleSideResolution(segment, 'left');
                                                     }}
-                                                    aria-label="Accept Left changes for conflict {segment.index + 1}"
+                                                    aria-label={t('Accept Left changes for conflict {0}', segment.index + 1)}
                                                     aria-checked={isLeftAccepted(segment.resolution)}
                                                     role="checkbox"
                                                     data-testid="merge-checkbox-left-{segment.index}"
@@ -996,7 +1011,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                     data-testid="merge-base-hunk-{segment.index}"
                                 >
                                     {#if segment.baseLines.length === 0}
-                                        <div class="empty-hunk-placeholder">(empty in Base)</div>
+                                        <div class="empty-hunk-placeholder">{t('(empty in Base)')}</div>
                                     {:else}
                                         {#each segment.baseLines as line, idx}
                                             <div class="code-line">
@@ -1031,14 +1046,14 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                                 e.stopPropagation();
                                                 toggleSideResolution(segment, 'right');
                                             }}
-                                            aria-label="Accept Right changes for conflict {segment.index + 1}"
+                                            aria-label={t('Accept Right changes for conflict {0}', segment.index + 1)}
                                             aria-checked={isRightAccepted(segment.resolution)}
                                             role="checkbox"
                                             data-testid="merge-checkbox-right-{segment.index}"
                                         >
                                             {isRightAccepted(segment.resolution) ? '✓' : segment.resolution === 'custom' ? '●' : ''}
                                         </button>
-                                        <span class="empty-hunk-placeholder">(deleted on Right)</span>
+                                        <span class="empty-hunk-placeholder">{t('(deleted on Right)')}</span>
                                     </div>
                                 {:else}
                                     {#each segment.rightLines as line, idx}
@@ -1054,7 +1069,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                                         e.stopPropagation();
                                                         toggleSideResolution(segment, 'right');
                                                     }}
-                                                    aria-label="Accept Right changes for conflict {segment.index + 1}"
+                                                    aria-label={t('Accept Right changes for conflict {0}', segment.index + 1)}
                                                     aria-checked={isRightAccepted(segment.resolution)}
                                                     role="checkbox"
                                                     data-testid="merge-checkbox-right-{segment.index}"
@@ -1098,12 +1113,12 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
     <div class="merge-result-section" data-testid="merge-pane-result">
         <div class="result-header">
             <div class="result-header-left">
-                <span class="result-title">Result (Merged Output)</span>
+                <span class="result-title">{t('Result (Merged Output)')}</span>
                 <span class="result-subtitle">
                     {#if isRawEditMode}
-                        Editing full result document ({resultPreviewText.split('\n').length} lines)
+                        {t('Editing full result document ({0} lines)', resultPreviewText.split('\n').length)}
                     {:else}
-                        {resultPreviewText.split('\n').length} lines
+                        {t('{0} lines', resultPreviewText.split('\n').length)}
                     {/if}
                 </span>
             </div>
@@ -1115,7 +1130,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                     onclick={toggleRawEditMode}
                     data-testid="merge-toggle-raw-edit"
                 >
-                    {isRawEditMode ? 'Structured Result View' : 'Edit Full Result'}
+                    {isRawEditMode ? t('Structured Result View') : t('Edit Full Result')}
                 </button>
             </div>
         </div>
@@ -1168,7 +1183,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                     class="result-conflict-status"
                                     data-testid="merge-result-status-{segment.index}"
                                 >
-                                    Conflict #{segment.index + 1}: {formatResolutionLabel(segment)}
+                                    {t('Conflict #{0}: {1}', segment.index + 1, formatResolutionLabel(segment))}
                                 </span>
                                 <div class="result-conflict-actions">
                                     <button
@@ -1178,7 +1193,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                         onclick={() => applyResolution(segment.id, 'left')}
                                         data-testid="merge-result-accept-left-{segment.index}"
                                     >
-                                        Accept Left
+                                        {t('Accept Left')}
                                     </button>
                                     <button
                                         type="button"
@@ -1187,7 +1202,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                         onclick={() => applyResolution(segment.id, 'right')}
                                         data-testid="merge-result-accept-right-{segment.index}"
                                     >
-                                        Accept Right
+                                        {t('Accept Right')}
                                     </button>
                                     <button
                                         type="button"
@@ -1196,7 +1211,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                         onclick={() => applyResolution(segment.id, 'both-left-first')}
                                         data-testid="merge-result-accept-both-left-{segment.index}"
                                     >
-                                        {segment.isOrderRelevant ? 'Both (L→R)' : 'Accept Combination'}
+                                        {segment.isOrderRelevant ? t('Both (L→R)') : t('Accept Combination')}
                                     </button>
                                     {#if segment.isOrderRelevant}
                                         <button
@@ -1206,7 +1221,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                             onclick={() => applyResolution(segment.id, 'both-right-first')}
                                             data-testid="merge-result-accept-both-right-{segment.index}"
                                         >
-                                            Both (R→L)
+                                            {t('Both (R→L)')}
                                         </button>
                                     {/if}
                                     {#if segment.resolution === 'unhandled' || segment.resolution === 'base'}
@@ -1215,10 +1230,10 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                             class="hunk-action-btn secondary"
                                             class:accepted={segment.handled}
                                             onclick={() => handleToggleHandled(segment)}
-                                            title="Mark conflict as handled while keeping Base lines"
+                                            title={t('Mark conflict as handled while keeping Base lines')}
                                             data-testid="merge-result-toggle-handled-{segment.index}"
                                         >
-                                            {segment.handled ? '✓ Handled' : 'Mark as Handled'}
+                                            {segment.handled ? t('✓ Handled') : t('Mark as Handled')}
                                         </button>
                                     {/if}
                                     {#if segment.resolution !== 'unhandled' || segment.handled}
@@ -1228,7 +1243,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                             onclick={() => applyResolution(segment.id, 'unhandled')}
                                             data-testid="merge-result-reset-{segment.index}"
                                         >
-                                            Reset to Base
+                                            {t('Reset to Base')}
                                         </button>
                                     {/if}
                                 </div>
@@ -1248,7 +1263,7 @@ export function getChatContextSelection(): EditorChatContextSelection | null {
                                         oninput={(e) =>
                                             handleCustomHunkInput(segment, (e.currentTarget as HTMLTextAreaElement).value)}
                                         spellcheck="false"
-                                        placeholder="(empty resolution — type custom lines or click Accept Left / Right / Combination)"
+                                        placeholder={t('(empty resolution — type custom lines or click Accept Left / Right / Combination)')}
                                         data-start-line={segment.resultRange.startLine}
                                         data-testid="merge-hunk-editor-{segment.index}"
                                     ></textarea>

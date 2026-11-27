@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import type { JjResourceState } from '../../../src/core/scm-resource-state';
 import { Uri } from '../../../src/core/uri-utils';
 import type { IContextKeyService } from '../menu/context-key-service';
@@ -117,7 +118,7 @@ const groupVsCodeContext = $derived(
         </div>
 
         <div class="group-actions-row">
-            <div class="group-hover-actions" role="toolbar" aria-label="Group Actions">
+            <div class="group-hover-actions" role="toolbar" aria-label={t('Group Actions')}>
                 {#each groupActions as action (action.command)}
                     <button
                         type="button"
@@ -139,7 +140,7 @@ const groupVsCodeContext = $derived(
                 {/each}
             </div>
 
-            <span class="count-badge" title={`${items.length} files`}>
+            <span class="count-badge" title={items.length === 1 ? t('{0} file', items.length) : t('{0} files', items.length)}>
                 {items.length}
             </span>
         </div>

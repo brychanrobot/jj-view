@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import { formatByteSize, getDataUrlByteLength, toImageDataUrl } from './binary-detection';
 
 export type ImageDiffMode = '2-up' | 'swipe' | 'onion' | 'difference';
@@ -62,21 +63,21 @@ const effectiveMode = $derived<ImageDiffMode>(canCompare ? mode : '2-up');
 
 const statusBadgeLabel = $derived.by((): string => {
     if (singleFile) {
-        return 'Preview';
+        return t('Preview');
     }
     if (fileStatus === 'added' || (!hasOriginal && hasModified)) {
-        return 'Added';
+        return t('Added');
     }
     if (fileStatus === 'deleted' || (hasOriginal && !hasModified)) {
-        return 'Deleted';
+        return t('Deleted');
     }
     if (fileStatus === 'renamed') {
-        return 'Renamed';
+        return t('Renamed');
     }
     if (fileStatus === 'copied') {
-        return 'Copied';
+        return t('Copied');
     }
-    return 'Modified';
+    return t('Modified');
 });
 
 const statusBadgeKind = $derived.by((): 'added' | 'deleted' | 'modified' => {
@@ -315,7 +316,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                 <span
                     class="meta-delta-badge delta-{byteDeltaSummary.kind}"
                     data-testid="image-diff-byte-delta"
-                    title="File size change"
+                    title={t('File size change')}
                 >
                     {byteDeltaSummary.text}
                 </span>
@@ -325,7 +326,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
         <div class="toolbar-right">
             {#if effectiveMode === 'swipe'}
                 <label class="inline-slider-control" data-testid="image-diff-swipe-control">
-                    <span class="slider-label">Split</span>
+                    <span class="slider-label">{t('Split')}</span>
                     <input
                         type="range"
                         min="0"
@@ -333,13 +334,13 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         bind:value={swipePercent}
                         class="toolbar-range-input"
                         data-testid="image-diff-swipe-slider"
-                        aria-label="Swipe split percentage"
+                        aria-label={t('Swipe split percentage')}
                     />
                     <span class="slider-value">{swipePercent}%</span>
                 </label>
             {:else if effectiveMode === 'onion'}
                 <label class="inline-slider-control" data-testid="image-diff-onion-control">
-                    <span class="slider-label">Opacity</span>
+                    <span class="slider-label">{t('Opacity')}</span>
                     <input
                         type="range"
                         min="0"
@@ -347,29 +348,29 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         bind:value={onionOpacity}
                         class="toolbar-range-input"
                         data-testid="image-diff-opacity-slider"
-                        aria-label="Onion skin opacity"
+                        aria-label={t('Onion skin opacity')}
                     />
                     <span class="slider-value">{onionOpacity}%</span>
                 </label>
             {/if}
 
-            <div class="segmented-group" role="group" aria-label="Zoom controls">
+            <div class="segmented-group" role="group" aria-label={t('Zoom controls')}>
                 <button
                     type="button"
                     class="seg-btn"
                     class:active={zoomMode === 'fit'}
                     onclick={setFitZoom}
-                    title="Fit image to container"
+                    title={t('Fit image to container')}
                     data-testid="image-diff-zoom-fit"
                 >
-                    Fit
+                    {t('Fit')}
                 </button>
                 <button
                     type="button"
                     class="seg-btn"
                     class:active={zoomMode === 'custom' && zoomPercent === 100}
                     onclick={setActualSizeZoom}
-                    title="Actual pixel size (100%)"
+                    title={t('Actual pixel size (100%)')}
                     data-testid="image-diff-zoom-actual"
                 >
                     1:1
@@ -378,21 +379,21 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                     type="button"
                     class="seg-btn icon-only"
                     onclick={() => stepZoom(-1)}
-                    title="Zoom out"
-                    aria-label="Zoom out"
+                    title={t('Zoom out')}
+                    aria-label={t('Zoom out')}
                     data-testid="image-diff-zoom-out"
                 >
                     <i class="codicon codicon-zoom-out" aria-hidden="true"></i>
                 </button>
                 <span class="zoom-readout" data-testid="image-diff-zoom-readout">
-                    {zoomMode === 'fit' ? 'Fit' : `${zoomPercent}%`}
+                    {zoomMode === 'fit' ? t('Fit') : `${zoomPercent}%`}
                 </span>
                 <button
                     type="button"
                     class="seg-btn icon-only"
                     onclick={() => stepZoom(1)}
-                    title="Zoom in"
-                    aria-label="Zoom in"
+                    title={t('Zoom in')}
+                    aria-label={t('Zoom in')}
                     data-testid="image-diff-zoom-in"
                 >
                     <i class="codicon codicon-zoom-in" aria-hidden="true"></i>
@@ -403,15 +404,15 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                 type="button"
                 class="backdrop-btn"
                 onclick={cycleBackdrop}
-                title="Cycle canvas background (Checkerboard / Dark / Light)"
+                title={t('Cycle canvas background (Checkerboard / Dark / Light)')}
                 data-testid="image-diff-bg-toggle"
             >
                 <i class="codicon codicon-color-mode" aria-hidden="true"></i>
-                <span class="backdrop-label">{backdrop === 'checkerboard' ? 'Grid' : backdrop === 'dark' ? 'Dark' : 'Light'}</span>
+                <span class="backdrop-label">{backdrop === 'checkerboard' ? t('Grid') : backdrop === 'dark' ? t('Dark') : t('Light')}</span>
             </button>
 
             {#if canCompare}
-                <div class="segmented-group" role="group" aria-label="Image comparison mode">
+                <div class="segmented-group" role="group" aria-label={t('Image comparison mode')}>
                     <button
                         type="button"
                         class="seg-btn"
@@ -419,10 +420,10 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         onclick={() => {
                             mode = '2-up';
                         }}
-                        title="Side-by-side 2-up comparison"
+                        title={t('Side-by-side 2-up comparison')}
                         data-testid="image-diff-mode-2up"
                     >
-                        2-Up
+                        {t('2-Up')}
                     </button>
                     <button
                         type="button"
@@ -431,10 +432,10 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         onclick={() => {
                             mode = 'swipe';
                         }}
-                        title="Interactive swipe slider comparison"
+                        title={t('Interactive swipe slider comparison')}
                         data-testid="image-diff-mode-swipe"
                     >
-                        Swipe
+                        {t('Swipe')}
                     </button>
                     <button
                         type="button"
@@ -443,10 +444,10 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         onclick={() => {
                             mode = 'onion';
                         }}
-                        title="Onion skin opacity blend"
+                        title={t('Onion skin opacity blend')}
                         data-testid="image-diff-mode-onion"
                     >
-                        Onion
+                        {t('Onion')}
                     </button>
                     <button
                         type="button"
@@ -455,10 +456,10 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         onclick={() => {
                             mode = 'difference';
                         }}
-                        title="Pixel difference highlight"
+                        title={t('Pixel difference highlight')}
                         data-testid="image-diff-mode-difference"
                     >
-                        Diff
+                        {t('Diff')}
                     </button>
                 </div>
             {/if}
@@ -468,11 +469,11 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                     type="button"
                     class="backdrop-btn"
                     onclick={onSwitchToCode}
-                    title="Switch to source code diff"
+                    title={t('Switch to source code diff')}
                     data-testid="image-diff-switch-to-code"
                 >
                     <i class="codicon codicon-code" aria-hidden="true"></i>
-                    <span>Code</span>
+                    <span>{t('Code')}</span>
                 </button>
             {/if}
         </div>
@@ -484,7 +485,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                 {#if hasOriginal}
                     <section class="image-pane pane-before" data-testid="image-pane-before">
                         <header class="pane-header">
-                            <span class="pane-side-badge side-before">Before</span>
+                            <span class="pane-side-badge side-before">{t('Before')}</span>
                             <div class="pane-meta" data-testid="image-meta-before">
                                 {#if originalDimensions}
                                     <span>{originalDimensions.width} × {originalDimensions.height} px</span>
@@ -497,12 +498,12 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                             {#if originalLoadError}
                                 <div class="image-load-error" data-testid="image-error-before">
                                     <i class="codicon codicon-warning" aria-hidden="true"></i>
-                                    <span>Unable to decode image preview ({formatByteSize(originalBytes)})</span>
+                                    <span>{t('Unable to decode image preview ({0})', formatByteSize(originalBytes))}</span>
                                 </div>
                             {:else}
                                 <img
                                     src={originalSrc}
-                                    alt={`Before: ${cleanFilename}`}
+                                    alt={t('Before: {0}', cleanFilename)}
                                     class="diff-image"
                                     class:pixelated={isPixelated}
                                     style={computeScaledStyle(originalDimensions)}
@@ -527,7 +528,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                     >
                         <header class="pane-header">
                             <span class="pane-side-badge" class:side-after={!singleFile}>
-                                {singleFile ? cleanFilename : 'After'}
+                                {singleFile ? cleanFilename : t('After')}
                             </span>
                             <div class="pane-meta" data-testid="image-meta-after">
                                 {#if modifiedDimensions}
@@ -541,12 +542,12 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                             {#if modifiedLoadError}
                                 <div class="image-load-error" data-testid="image-error-after">
                                     <i class="codicon codicon-warning" aria-hidden="true"></i>
-                                    <span>Unable to decode image preview ({formatByteSize(modifiedBytes)})</span>
+                                    <span>{t('Unable to decode image preview ({0})', formatByteSize(modifiedBytes))}</span>
                                 </div>
                             {:else}
                                 <img
                                     src={modifiedSrc}
-                                    alt={singleFile ? cleanFilename : `After: ${cleanFilename}`}
+                                    alt={singleFile ? cleanFilename : t('After: {0}', cleanFilename)}
                                     class="diff-image"
                                     class:pixelated={isPixelated}
                                     style={computeScaledStyle(modifiedDimensions)}
@@ -566,11 +567,15 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
             <div class="overlay-mode-wrapper" data-testid="image-diff-swipe-view">
                 <div class="overlay-header">
                     <span class="pane-side-badge side-before">
-                        Before ({originalDimensions ? `${originalDimensions.width}×${originalDimensions.height} px, ` : ''}{formatByteSize(originalBytes)})
+                        {originalDimensions
+                            ? t('Before ({0}×{1} px, {2})', originalDimensions.width, originalDimensions.height, formatByteSize(originalBytes))
+                            : t('Before ({0})', formatByteSize(originalBytes))}
                     </span>
-                    <span class="overlay-instruction">Drag handle or use Left/Right arrows to compare</span>
+                    <span class="overlay-instruction">{t('Drag handle or use Left/Right arrows to compare')}</span>
                     <span class="pane-side-badge side-after">
-                        After ({modifiedDimensions ? `${modifiedDimensions.width}×${modifiedDimensions.height} px, ` : ''}{formatByteSize(modifiedBytes)})
+                        {modifiedDimensions
+                            ? t('After ({0}×{1} px, {2})', modifiedDimensions.width, modifiedDimensions.height, formatByteSize(modifiedBytes))
+                            : t('After ({0})', formatByteSize(modifiedBytes))}
                     </span>
                 </div>
                 <div class="overlay-canvas-viewport backdrop-{backdrop}">
@@ -584,7 +589,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         style:height={overlayStageHeight ? `${overlayStageHeight}px` : undefined}
                         role="slider"
                         tabindex="0"
-                        aria-label="Image swipe comparison divider"
+                        aria-label={t('Image swipe comparison divider')}
                         aria-valuemin={0}
                         aria-valuemax={100}
                         aria-valuenow={swipePercent}
@@ -597,7 +602,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                     >
                         <img
                             src={modifiedSrc}
-                            alt={`After: ${cleanFilename}`}
+                            alt={t('After: {0}', cleanFilename)}
                             class="overlay-img overlay-after-base"
                             class:pixelated={isPixelated}
                             onload={handleModifiedLoad}
@@ -606,7 +611,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         />
                         <img
                             src={originalSrc}
-                            alt={`Before: ${cleanFilename}`}
+                            alt={t('Before: {0}', cleanFilename)}
                             class="overlay-img overlay-before-clipped"
                             class:pixelated={isPixelated}
                             style:clip-path={`inset(0 ${100 - swipePercent}% 0 0)`}
@@ -629,9 +634,9 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
         {:else if effectiveMode === 'onion'}
             <div class="overlay-mode-wrapper" data-testid="image-diff-onion-view">
                 <div class="overlay-header">
-                    <span class="pane-side-badge side-before">Before (0%)</span>
-                    <span class="overlay-instruction">Blending After at {onionOpacity}% opacity</span>
-                    <span class="pane-side-badge side-after">After (100%)</span>
+                    <span class="pane-side-badge side-before">{t('Before (0%)')}</span>
+                    <span class="overlay-instruction">{t('Blending After at {0}% opacity', onionOpacity)}</span>
+                    <span class="pane-side-badge side-after">{t('After (100%)')}</span>
                 </div>
                 <div class="overlay-canvas-viewport backdrop-{backdrop}">
                     <div
@@ -643,7 +648,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                     >
                         <img
                             src={originalSrc}
-                            alt={`Before: ${cleanFilename}`}
+                            alt={t('Before: {0}', cleanFilename)}
                             class="overlay-img overlay-base"
                             class:pixelated={isPixelated}
                             onload={handleOriginalLoad}
@@ -652,7 +657,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         />
                         <img
                             src={modifiedSrc}
-                            alt={`After: ${cleanFilename}`}
+                            alt={t('After: {0}', cleanFilename)}
                             class="overlay-img overlay-top"
                             class:pixelated={isPixelated}
                             style:opacity={onionOpacity / 100}
@@ -666,11 +671,11 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
         {:else if effectiveMode === 'difference'}
             <div class="overlay-mode-wrapper" data-testid="image-diff-difference-view">
                 <div class="overlay-header">
-                    <span class="pane-side-badge side-before">Before</span>
+                    <span class="pane-side-badge side-before">{t('Before')}</span>
                     <span class="overlay-instruction">
-                        Identical pixels appear dark; changed pixels are highlighted
+                        {t('Identical pixels appear dark; changed pixels are highlighted')}
                     </span>
-                    <span class="pane-side-badge side-after">After</span>
+                    <span class="pane-side-badge side-after">{t('After')}</span>
                 </div>
                 <div class="overlay-canvas-viewport backdrop-dark">
                     <div
@@ -682,7 +687,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                     >
                         <img
                             src={originalSrc}
-                            alt={`Before: ${cleanFilename}`}
+                            alt={t('Before: {0}', cleanFilename)}
                             class="overlay-img overlay-base"
                             class:pixelated={isPixelated}
                             onload={handleOriginalLoad}
@@ -691,7 +696,7 @@ function computeScaledStyle(dims: ImageDimensions | null): string | undefined {
                         />
                         <img
                             src={modifiedSrc}
-                            alt={`After: ${cleanFilename}`}
+                            alt={t('After: {0}', cleanFilename)}
                             class="overlay-img overlay-top blend-difference"
                             class:pixelated={isPixelated}
                             onload={handleModifiedLoad}

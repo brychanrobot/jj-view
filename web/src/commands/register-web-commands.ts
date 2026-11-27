@@ -88,6 +88,7 @@ import { resolveRepository } from '../../../src/core/host/ui-helpers';
 import type { JjProcessTracker } from '../../../src/core/jj-process-tracker';
 import type { JjRepository } from '../../../src/core/jj-repository';
 import type { JjRepositoryManager } from '../../../src/core/jj-repository-manager';
+import { t } from '../../../src/core/l10n';
 import type { ScmModel } from '../../../src/core/scm-model';
 import type { LoggerChannel } from '../../../src/utils/output-channel';
 import { createAbandonPayload } from './payloads/abandon.payload';
@@ -203,7 +204,7 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
             const repo = getActiveRepo(args);
             if (!repo) {
                 logger.error(`[Command Error] No active repository for command: ${commandId}`);
-                await hostEnvironment.ui.showErrorMessage(`No active repository for command: ${commandId}`);
+                await hostEnvironment.ui.showErrorMessage(t('No active repository for command: {0}', commandId));
                 return;
             }
             repositoryManager.setFocusedRepository?.(repo);
@@ -227,7 +228,7 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
             const repo = getActiveRepo(args);
             if (!repo) {
                 logger.error(`[Command Error] No active repository for command: ${commandId}`);
-                await hostEnvironment.ui.showErrorMessage(`No active repository for command: ${commandId}`);
+                await hostEnvironment.ui.showErrorMessage(t('No active repository for command: {0}', commandId));
                 return;
             }
             repositoryManager.setFocusedRepository?.(repo);
@@ -474,12 +475,12 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
         const repo = getActiveRepo();
         const activeProvider = repo?.codeForge.activeProvider;
         if (!activeProvider) {
-            await hostEnvironment.ui.showErrorMessage('No active code forge provider detected.');
+            await hostEnvironment.ui.showErrorMessage(t('No active code forge provider detected.'));
             return;
         }
         if (!activeProvider.isAuthManageable) {
             await hostEnvironment.ui.showInformation(
-                `Authentication management is not supported for ${activeProvider.displayName}.`,
+                t('Authentication management is not supported for {0}.', activeProvider.displayName),
             );
             return;
         }
@@ -491,13 +492,17 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
         if (authManager && !(await activeProvider.hasAuth?.())) {
             items.push({
                 label: isSkipped
-                    ? '$(pass) Enable Authentication Prompts'
-                    : '$(circle-slash) Disable Authentication Prompts',
-                description: `Currently ${isSkipped ? 'disabled (skipped)' : 'enabled'} for ${activeProvider.displayName}`,
+                    ? `$(pass) ${t('Enable Authentication Prompts')}`
+                    : `$(circle-slash) ${t('Disable Authentication Prompts')}`,
+                description: isSkipped
+                    ? t('Currently disabled (skipped) for {0}', activeProvider.displayName)
+                    : t('Currently enabled for {0}', activeProvider.displayName),
                 execute: async () => {
                     await authManager.setAuthSkipped(providerId, !isSkipped);
                     void hostEnvironment.ui.showInformation(
-                        `Authentication prompts for ${activeProvider.displayName} have been ${!isSkipped ? 'disabled' : 'enabled'}.`,
+                        !isSkipped
+                            ? t('Authentication prompts for {0} have been disabled.', activeProvider.displayName)
+                            : t('Authentication prompts for {0} have been enabled.', activeProvider.displayName),
                     );
                     repo?.codeForge.forceRefresh();
                 },
@@ -515,18 +520,18 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
 
         if (authManager) {
             items.push({
-                label: '$(refresh) Reset All Preferences',
-                description: 'Reset auth preferences for all code forge providers',
+                label: `$(refresh) ${t('Reset All Preferences')}`,
+                description: t('Reset auth preferences for all code forge providers'),
                 execute: async () => {
                     await authManager.resetAllChoices();
-                    void hostEnvironment.ui.showInformation('Authentication preferences have been reset.');
+                    void hostEnvironment.ui.showInformation(t('Authentication preferences have been reset.'));
                     repo?.codeForge.forceRefresh();
                 },
             });
         }
 
         const choice = await hostEnvironment.ui.showQuickPick(items, {
-            placeHolder: `Manage Authentication for ${activeProvider.displayName}`,
+            placeHolder: t('Manage Authentication for {0}', activeProvider.displayName),
         });
 
         if (!choice) {

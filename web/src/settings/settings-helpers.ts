@@ -5,6 +5,7 @@
 
 import type { HostConfig } from '../../../src/core/host/host-environment';
 import type { RemoteHostSystem } from '../../../src/core/host/remote-host-system';
+import { t } from '../../../src/core/l10n';
 import type { SettingDefinition } from './settings-schema';
 
 export type SettingsScope = 'user' | 'workspace';
@@ -80,27 +81,30 @@ export function resolveSettingDisplayInfo(
                 label: '.jj-view/config.json',
                 tooltip:
                     vscodeWsVal !== undefined
-                        ? 'Configured in standalone workspace config (.jj-view/config.json), overriding .vscode/settings.json'
-                        : 'Configured in standalone workspace config (.jj-view/config.json)',
+                        ? t(
+                              'Configured in standalone workspace config (.jj-view/config.json), overriding .vscode/settings.json',
+                          )
+                        : t('Configured in standalone workspace config (.jj-view/config.json)'),
                 kind: 'standalone',
             });
         } else if (vscodeWsVal !== undefined) {
             badges.push({
-                label: 'From .vscode/settings.json',
-                tooltip:
+                label: t('From .vscode/settings.json'),
+                tooltip: t(
                     'Inherited from VS Code workspace settings (.vscode/settings.json). Saving here writes to .jj-view/config.json.',
+                ),
                 kind: 'vscode',
             });
         } else if (userVal !== undefined) {
             badges.push({
-                label: 'From User (~/.config/jj-view)',
-                tooltip: 'Inherited from standalone user config (~/.config/jj-view/config.json)',
+                label: t('From User (~/.config/jj-view)'),
+                tooltip: t('Inherited from standalone user config (~/.config/jj-view/config.json)'),
                 kind: 'inherited',
             });
         } else if (vscodeUserVal !== undefined) {
             badges.push({
-                label: 'From VS Code User',
-                tooltip: 'Inherited from VS Code user settings (~/.config/Code/User/settings.json)',
+                label: t('From VS Code User'),
+                tooltip: t('Inherited from VS Code user settings (~/.config/Code/User/settings.json)'),
                 kind: 'inherited',
             });
         }
@@ -127,29 +131,32 @@ export function resolveSettingDisplayInfo(
             label: '~/.config/jj-view/config.json',
             tooltip:
                 vscodeUserVal !== undefined
-                    ? 'Configured in standalone user config (~/.config/jj-view/config.json), overriding VS Code User settings'
-                    : 'Configured in standalone user config (~/.config/jj-view/config.json)',
+                    ? t(
+                          'Configured in standalone user config (~/.config/jj-view/config.json), overriding VS Code User settings',
+                      )
+                    : t('Configured in standalone user config (~/.config/jj-view/config.json)'),
             kind: 'standalone',
         });
     } else if (vscodeUserVal !== undefined) {
         badges.push({
-            label: 'From VS Code User Settings',
-            tooltip:
+            label: t('From VS Code User Settings'),
+            tooltip: t(
                 'Inherited from VS Code user settings (~/.config/Code/User/settings.json). Saving here writes to ~/.config/jj-view/config.json.',
+            ),
             kind: 'vscode',
         });
     }
 
     if (wsVal !== undefined) {
         badges.push({
-            label: 'Overridden in .jj-view/config.json',
-            tooltip: `Overridden in this workspace by .jj-view/config.json (${String(wsVal)})`,
+            label: t('Overridden in .jj-view/config.json'),
+            tooltip: t('Overridden in this workspace by .jj-view/config.json ({0})', String(wsVal)),
             kind: 'overridden',
         });
     } else if (vscodeWsVal !== undefined) {
         badges.push({
-            label: 'Overridden in .vscode/settings.json',
-            tooltip: `Overridden in this workspace by .vscode/settings.json (${String(vscodeWsVal)})`,
+            label: t('Overridden in .vscode/settings.json'),
+            tooltip: t('Overridden in this workspace by .vscode/settings.json ({0})', String(vscodeWsVal)),
             kind: 'overridden',
         });
     }

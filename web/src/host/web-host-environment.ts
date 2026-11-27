@@ -33,6 +33,7 @@ import type {
 } from '../../../src/core/host/host-environment';
 import type { FuzzyFileMatch } from '../../../src/core/host/host-system';
 import type { RemoteHostSystem } from '../../../src/core/host/remote-host-system';
+import { t } from '../../../src/core/l10n';
 import { isWindowsPlatform, pathBasename } from '../../../src/core/path-utils';
 import type { Uri } from '../../../src/core/uri-utils';
 import { Uri as UriImpl } from '../../../src/core/uri-utils';
@@ -164,7 +165,7 @@ export class WebHostUi implements HostUi {
             return items[0];
         }
         const text = items.map((it, idx) => `${idx + 1}. ${it.label}`).join('\n');
-        const res = window.prompt(`${options?.title || options?.placeHolder || 'Choose'}:\n${text}`, '1');
+        const res = window.prompt(`${options?.title || options?.placeHolder || t('Choose')}:\n${text}`, '1');
         if (!res) {
             return undefined;
         }
@@ -216,7 +217,7 @@ export class WebHostUi implements HostUi {
             return await this.notificationService.showErrorMessage(message, ...actions);
         }
         if (typeof window !== 'undefined') {
-            window.alert(`Error: ${message}`);
+            window.alert(t('Error: {0}', message));
         }
         return undefined;
     }

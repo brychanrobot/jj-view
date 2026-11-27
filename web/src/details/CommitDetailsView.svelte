@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import CommitDetailsApp from '../../../src/core/webview/commit-details/CommitDetailsApp.svelte';
 import { initBridge } from '../../../src/core/webview/transport/bridge.svelte';
 import type { WebviewTransport } from '../../../src/core/webview/transport/types';
@@ -20,13 +21,13 @@ initBridge(transport);
 
 <div class="commit-details-view" data-testid="commit-details-view">
     <header class="details-header" data-testid="details-header">
-        <span class="details-title">Commit Details</span>
+        <span class="details-title">{t('Commit Details')}</span>
         <div class="details-toolbar">
             <button
                 type="button"
                 class="icon-button close-button"
                 data-testid="commit-details-close"
-                title="Close"
+                title={t('Close')}
                 onclick={() => onClose?.()}
             >
                 <i class="codicon codicon-close" aria-hidden="true"></i>

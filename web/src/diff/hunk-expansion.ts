@@ -8,6 +8,7 @@
 // Progressive AST +Block + Middle-Button Monotonic Expand-Only Drag
 
 import { type ExpansionDirections, FileDiff, type FileDiffMetadata } from '@pierre/diffs';
+import { t } from '../../../src/core/l10n';
 import {
     type AstBlockTarget,
     type AstBlockTargets,
@@ -847,7 +848,9 @@ export class HunkExpansionController {
         el.className = `seam-drag-edge ${edge}-edge`;
         el.setAttribute('data-edge', edge);
         el.title =
-            edge === 'top' ? 'Drag down to expand lines above the fold' : 'Drag up to expand lines below the fold';
+            edge === 'top'
+                ? t('Drag down to expand lines above the fold')
+                : t('Drag up to expand lines below the fold');
         return el;
     }
 
@@ -931,7 +934,7 @@ export class HunkExpansionController {
             stepBtn.setAttribute('data-role', 'step-down');
             stepBtn.setAttribute('data-expand-button', '');
             stepBtn.setAttribute('data-expand-up', '');
-            stepBtn.title = `Expand +${Math.min(10, remaining)} lines above the fold`;
+            stepBtn.title = t('Expand +{0} lines above the fold', Math.min(10, remaining));
             stepBtn.appendChild(createSvgIcon('arrowDown'));
             const stepText = document.createElement('span');
             stepText.textContent = '+10';
@@ -955,11 +958,11 @@ export class HunkExpansionController {
         middleBtn.setAttribute('data-role', 'expand-all');
         middleBtn.setAttribute('data-expand-button', '');
         middleBtn.setAttribute('data-expand-all-button', '');
-        middleBtn.title = `Click to expand all ${remaining} lines, or drag down/up to peel`;
+        middleBtn.title = t('Click to expand all {0} lines, or drag down/up to peel', remaining);
         middleBtn.appendChild(createSvgIcon('gripDots'));
         middleBtn.appendChild(createSvgIcon('unfold'));
         const middleText = document.createElement('span');
-        middleText.textContent = `+${remaining} lines`;
+        middleText.textContent = remaining === 1 ? t('+{0} line', remaining) : t('+{0} lines', remaining);
         middleBtn.appendChild(middleText);
         cluster.appendChild(middleBtn);
 
@@ -976,7 +979,7 @@ export class HunkExpansionController {
             stepBtn.setAttribute('data-role', 'step-up');
             stepBtn.setAttribute('data-expand-button', '');
             stepBtn.setAttribute('data-expand-down', '');
-            stepBtn.title = `Expand +${Math.min(10, remaining)} lines below the fold`;
+            stepBtn.title = t('Expand +{0} lines below the fold', Math.min(10, remaining));
             stepBtn.appendChild(createSvgIcon('arrowUp'));
             const stepText = document.createElement('span');
             stepText.textContent = '+10';
@@ -1010,12 +1013,12 @@ export class HunkExpansionController {
         astBtn.setAttribute('data-role', direction === 'below' ? 'ast-down' : 'ast-up');
         astBtn.title =
             direction === 'below'
-                ? 'Progressive +Block (hover for AST path, click to expand to end of block)'
-                : 'Progressive +Block (hover for AST path, click to expand to start of block)';
+                ? t('Progressive +Block (hover for AST path, click to expand to end of block)')
+                : t('Progressive +Block (hover for AST path, click to expand to start of block)');
         astBtn.appendChild(createSvgIcon('braces'));
 
         const astLabel = document.createElement('span');
-        astLabel.append('+Block (');
+        astLabel.append(`${t('+Block')} (`);
         const token = document.createElement('span');
         token.className = 'ast-fn-token';
         token.textContent = target.block.name;
@@ -1031,10 +1034,13 @@ export class HunkExpansionController {
         header.className = 'ast-tooltip-header';
         const h1 = document.createElement('span');
         h1.className = 'tt-badge';
-        h1.textContent = `${direction === 'below' ? 'BLOCK_BELOW' : 'BLOCK_ABOVE'} (ref L${target.refLine} → L${target.targetLine})`;
+        h1.textContent =
+            direction === 'below'
+                ? t('BLOCK_BELOW (ref L{0} → L{1})', target.refLine, target.targetLine)
+                : t('BLOCK_ABOVE (ref L{0} → L{1})', target.refLine, target.targetLine);
         const h2 = document.createElement('span');
         h2.className = 'tt-badge';
-        h2.textContent = `+${target.count} lines`;
+        h2.textContent = target.count === 1 ? t('+{0} line', target.count) : t('+{0} lines', target.count);
         header.append(h1, h2);
 
         const pathDiv = document.createElement('div');

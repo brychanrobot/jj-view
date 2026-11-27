@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import type { Snippet } from 'svelte';
+import { t } from '../../../src/core/l10n';
 
 /**
  * Two-pane splitter. Controlled: the parent owns `size` (and `collapsed`) and
@@ -165,7 +166,7 @@ function handleKeyDown(e: KeyboardEvent): void {
         data-testid="split-handle"
         role="separator"
         tabindex="0"
-        aria-label="Resize panels"
+        aria-label={t('Resize panels')}
         aria-orientation={direction}
         aria-valuenow={renderedSize}
         aria-valuemin={minSize}

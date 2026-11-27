@@ -2,6 +2,7 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import { t } from '../../../src/core/l10n';
 import type { WebHostEnvironment } from '../host/web-host-environment';
 import type { ContextKeyService } from '../menu/context-key-service';
 import { DEFAULT_PACKAGE_JSON_CONTRIBUTES } from '../menu/default-menus';
@@ -16,6 +17,7 @@ export interface CommandPaletteOptions {
     activeStatusBar: StatusBarService;
     openQuickOpen: () => void | Promise<void>;
     openThemePicker: () => void | Promise<void>;
+    openLanguagePicker?: () => void | Promise<void>;
     performCheckForUpdates: (interactive: boolean) => Promise<void>;
     performInstallUpdate: () => Promise<void>;
     webHostEnv?: WebHostEnvironment;
@@ -28,6 +30,7 @@ export function openCommandPalette(options: CommandPaletteOptions): void {
         activeStatusBar,
         openQuickOpen,
         openThemePicker,
+        openLanguagePicker,
         performCheckForUpdates,
         performInstallUpdate,
         webHostEnv,
@@ -70,32 +73,38 @@ export function openCommandPalette(options: CommandPaletteOptions): void {
     const builtIns: CommandPaletteEntry[] = [
         {
             id: 'workbench.action.quickOpen',
-            title: 'Go to File...',
-            category: 'File',
+            title: t('Go to File...'),
+            category: t('File'),
             iconClass: 'codicon codicon-go-to-file',
         },
         {
             id: 'workbench.action.openSettings',
-            title: 'Open Settings',
-            category: 'Preferences',
+            title: t('Open Settings'),
+            category: t('Preferences'),
             iconClass: 'codicon codicon-settings-gear',
         },
         {
             id: 'workbench.action.selectTheme',
-            title: 'Color Theme',
-            category: 'Preferences',
+            title: t('Color Theme'),
+            category: t('Preferences'),
             iconClass: 'codicon codicon-color-mode',
         },
         {
+            id: 'jj-view.selectLanguage',
+            title: t('Configure Display Language'),
+            category: t('Preferences'),
+            iconClass: 'codicon codicon-globe',
+        },
+        {
             id: 'jj-view.showOutput',
-            title: 'Show Output Log',
-            category: 'View',
+            title: t('Show Output Log'),
+            category: t('View'),
             iconClass: 'codicon codicon-output',
         },
         {
             id: 'jj-view.checkForUpdates',
-            title: 'Check for Updates',
-            category: 'Help',
+            title: t('Check for Updates'),
+            category: t('Help'),
             iconClass: 'codicon codicon-cloud-download',
         },
     ];
@@ -104,8 +113,8 @@ export function openCommandPalette(options: CommandPaletteOptions): void {
     if (availableUpdate) {
         builtIns.push({
             id: 'jj-view.installUpdate',
-            title: `Update to v${availableUpdate.latestVersion}`,
-            category: 'Help',
+            title: t('Update to v{0}', availableUpdate.latestVersion),
+            category: t('Help'),
             iconClass: 'codicon codicon-cloud-download',
         });
     }
@@ -124,6 +133,10 @@ export function openCommandPalette(options: CommandPaletteOptions): void {
         }
         if (cmdId === 'workbench.action.selectTheme') {
             await openThemePicker();
+            return;
+        }
+        if (cmdId === 'jj-view.selectLanguage' && openLanguagePicker) {
+            await openLanguagePicker();
             return;
         }
         if (webHostEnv) {

@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import type { NotificationItem } from './notification-types';
 
 interface Props {
@@ -47,7 +48,7 @@ const iconClass = $derived.by(() => {
                 type="button"
                 class="toast-close-btn"
                 data-testid="notification-close-btn"
-                aria-label="Close notification"
+                aria-label={t('Close notification')}
                 onclick={() => onDismiss()}
             >
                 <i class="codicon codicon-close" aria-hidden="true"></i>

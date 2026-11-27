@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import LogApp from '../../../src/core/webview/log/LogApp.svelte';
 import { initBridge } from '../../../src/core/webview/transport/bridge.svelte';
 import type { WebviewTransport } from '../../../src/core/webview/transport/types';
@@ -141,16 +142,16 @@ function handleHeaderClick(e: MouseEvent): void {
                 class="log-title-button"
                 data-testid="log-collapse-toggle"
                 aria-expanded={!collapsed}
-                aria-label={collapsed ? 'Expand log' : 'Collapse log'}
+                aria-label={collapsed ? t('Expand log') : t('Collapse log')}
             >
                 <i class={`codicon ${collapsed ? 'codicon-chevron-right' : 'codicon-chevron-down'}`} aria-hidden="true"
                 ></i>
-                <span class="log-title">JJ LOG</span>
+                <span class="log-title">{t('JJ LOG')}</span>
             </button>
         {:else}
-            <span class="log-title">JJ LOG</span>
+            <span class="log-title">{t('JJ LOG')}</span>
         {/if}
-        <div class="log-toolbar" role="toolbar" aria-label="Log Actions">
+        <div class="log-toolbar" role="toolbar" aria-label={t('Log Actions')}>
             {#each actions as action (action.command)}
                 <button
                     type="button"
