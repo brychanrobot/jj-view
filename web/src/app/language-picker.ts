@@ -5,7 +5,7 @@
 
 import { getLocale, normalizeLocale, t } from '../../../src/core/l10n';
 import type { WebHostEnvironment } from '../host/web-host-environment';
-import { LANGUAGE_SETTING_KEY, LOCALE_OPTIONS } from '../l10n/locale-loader';
+import { getLocalizedLanguagePreferenceLabel, LANGUAGE_SETTING_KEY, LOCALE_OPTIONS } from '../l10n/locale-loader';
 import type { QuickInputService } from '../quick-input/quick-input-service';
 
 /**
@@ -21,12 +21,7 @@ export async function openLanguagePicker(
     const currentEffective = getLocale();
 
     const items = LOCALE_OPTIONS.map((opt) => {
-        const localizedName =
-            opt.value === 'auto'
-                ? t('Auto (Browser Language)')
-                : opt.value === 'en'
-                  ? t('English')
-                  : t('Simplified Chinese');
+        const localizedName = getLocalizedLanguagePreferenceLabel(opt.value);
         const isCurrent = normalizedConfigured === opt.value;
         return {
             id: opt.value,

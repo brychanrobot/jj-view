@@ -4,9 +4,16 @@
  */
 
 import defaultNlsJson from '../../../package.nls.json';
-import { configureL10n, type L10nBundle, normalizeLocale, resolveSupportedLocale, tNls } from '../../../src/core/l10n';
+import {
+    configureL10n,
+    type L10nBundle,
+    normalizeLocale,
+    resolveSupportedLocale,
+    t,
+    tNls,
+} from '../../../src/core/l10n';
 
-export const SUPPORTED_LOCALES = ['en', 'zh-cn'] as const;
+export const SUPPORTED_LOCALES = ['en', 'zh-cn', 'zh-tw', 'ja', 'ko', 'de', 'es', 'fr', 'pt-br'] as const;
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 export type LanguagePreference = 'auto' | SupportedLocale;
 
@@ -19,6 +26,13 @@ export const LOCALE_OPTIONS: ReadonlyArray<{
     { value: 'auto', nativeLabel: 'Auto (Browser Language)' },
     { value: 'en', nativeLabel: 'English (en)' },
     { value: 'zh-cn', nativeLabel: '简体中文 (zh-cn)' },
+    { value: 'zh-tw', nativeLabel: '繁體中文 (zh-tw)' },
+    { value: 'ja', nativeLabel: '日本語 (ja)' },
+    { value: 'ko', nativeLabel: '한국어 (ko)' },
+    { value: 'de', nativeLabel: 'Deutsch (de)' },
+    { value: 'es', nativeLabel: 'Español (es)' },
+    { value: 'fr', nativeLabel: 'Français (fr)' },
+    { value: 'pt-br', nativeLabel: 'Português (Brasil) (pt-br)' },
 ];
 
 export interface ResolveWebLocaleOptions {
@@ -73,21 +87,97 @@ export function getBrowserLanguages(): readonly string[] {
 }
 
 async function loadLocaleBundles(locale: SupportedLocale): Promise<{ bundle: L10nBundle; nlsBundle: L10nBundle }> {
-    if (locale === 'zh-cn') {
-        const [l10nMod, nlsMod] = await Promise.all([
-            import('../../../l10n/bundle.l10n.zh-cn.json'),
-            import('../../../package.nls.zh-cn.json'),
-        ]);
-        return {
-            bundle: l10nMod.default,
-            nlsBundle: nlsMod.default,
-        };
+    switch (locale) {
+        case 'zh-cn': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.zh-cn.json'),
+                import('../../../package.nls.zh-cn.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'zh-tw': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.zh-tw.json'),
+                import('../../../package.nls.zh-tw.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'ja': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.ja.json'),
+                import('../../../package.nls.ja.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'ko': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.ko.json'),
+                import('../../../package.nls.ko.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'de': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.de.json'),
+                import('../../../package.nls.de.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'es': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.es.json'),
+                import('../../../package.nls.es.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'fr': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.fr.json'),
+                import('../../../package.nls.fr.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'pt-br': {
+            const [l10nMod, nlsMod] = await Promise.all([
+                import('../../../l10n/bundle.l10n.pt-br.json'),
+                import('../../../package.nls.pt-br.json'),
+            ]);
+            return { bundle: l10nMod.default, nlsBundle: nlsMod.default };
+        }
+        case 'en':
+            return {
+                bundle: {},
+                nlsBundle: defaultNlsJson,
+            };
     }
+}
 
-    return {
-        bundle: {},
-        nlsBundle: defaultNlsJson,
-    };
+/**
+ * Returns the localized display name for a user-selectable language preference.
+ */
+export function getLocalizedLanguagePreferenceLabel(preference: LanguagePreference): string {
+    switch (preference) {
+        case 'auto':
+            return t('Auto (Browser Language)');
+        case 'en':
+            return t('English');
+        case 'zh-cn':
+            return t('Simplified Chinese');
+        case 'zh-tw':
+            return t('Traditional Chinese');
+        case 'ja':
+            return t('Japanese');
+        case 'ko':
+            return t('Korean');
+        case 'de':
+            return t('German');
+        case 'es':
+            return t('Spanish');
+        case 'fr':
+            return t('French');
+        case 'pt-br':
+            return t('Portuguese (Brazil)');
+    }
 }
 
 /**

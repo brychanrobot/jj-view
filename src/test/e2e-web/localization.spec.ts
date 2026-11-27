@@ -36,8 +36,11 @@ test.describe('Standalone Web Localization (i18n)', () => {
 
         await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('zh-cn');
         await expect(page.locator('[data-testid="scm-header"] .scm-title')).toContainText('源代码管理');
+        await expect(page.locator('[data-testid="scm-header"] .scm-title')).not.toContainText('SOURCE CONTROL');
         await expect(page.locator('[data-testid="log-header"] .log-title')).toContainText('JJ 日志');
         await expect(page.locator('[data-testid="status-connection"]')).toContainText('主机已连接');
+        await expect(page.locator('[data-testid="status-connection"]')).not.toContainText('Host Connected');
+        await expect(page.locator('[data-testid="scm-pane"]')).not.toContainText('Working Copy');
 
         // Command Palette localized built-in + manifest command titles
         await page.keyboard.press('Control+Shift+P');
@@ -48,6 +51,15 @@ test.describe('Standalone Web Localization (i18n)', () => {
         await expect(page.locator('[data-testid="quick-pick-item-jj-view.selectLanguage"]')).toContainText(
             '配置显示语言',
         );
+
+        // Open Language Picker and verify no English 'Auto (Browser Language)' leak
+        await page.locator('[data-testid="quick-pick-item-jj-view.selectLanguage"]').click();
+        const autoItem = page.locator('[data-testid="quick-pick-item-auto"]');
+        await expect(autoItem).toBeVisible();
+        await expect(autoItem).toContainText('自动（浏览器语言）');
+        await expect(autoItem).toContainText('当前: zh-cn');
+        await expect(autoItem).not.toContainText('Auto (Browser Language)');
+
         await page.keyboard.press('Escape');
         await expect(widget).toHaveCount(0);
 
@@ -111,7 +123,16 @@ test.describe('Standalone Web Localization (i18n)', () => {
                 await page.keyboard.press('Escape');
                 await expect(modal).toHaveCount(0);
                 await page.locator('[data-testid="scm-resource-item"]').first().click();
-                await expect(page.locator('[data-testid="pierre-diff-viewer"]')).toBeVisible();
+                const diffViewer = page.locator('[data-testid="pierre-diff-viewer"]');
+                await expect(diffViewer).toBeVisible();
+                await expect
+                    .poll(async () =>
+                        diffViewer.evaluate((el) => {
+                            const host = el.querySelector('diffs-container');
+                            return host?.shadowRoot?.textContent?.includes('greeting') ?? false;
+                        }),
+                    )
+                    .toBe(true);
                 await page.screenshot({ path: darkPngPath });
                 await captureFrame();
 
@@ -156,6 +177,50 @@ test.describe('Standalone Web Localization (i18n)', () => {
         await expect(modal.locator('#settings-title')).toHaveText('Settings');
         await expect(page.locator('[data-testid="scm-header"] .scm-title')).toContainText('SOURCE CONTROL');
         await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('en');
+
+        expect(pageErrors).toEqual([]);
+    });
+
+    test('renders German (?lang=de) and Japanese (?lang=ja) cleanly without layout clipping or page errors', async ({
+        page,
+        server,
+        testRepo,
+    }) => {
+        testRepo.writeFile('sample.ts', 'export const answer = 42;\n');
+        const pageErrors: Error[] = [];
+        page.on('pageerror', (err) => collectUnexpectedPageError(err, pageErrors));
+
+        // Verify German (typically verbose European UI labels) and capture dark screenshot
+        await page.goto(withQueryParam(server.serverUrl, 'lang', 'de'));
+        await waitForScmReady(page);
+        await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('de');
+        await expect(page.locator('[data-testid="scm-header"] .scm-title')).toContainText('QUELLCODEVERWALTUNG');
+        await expect(page.locator('[data-testid="status-connection"]')).toContainText('Host verbunden');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+        await page.locator('[data-testid="scm-resource-item"]').first().click();
+        const diffViewer = page.locator('[data-testid="pierre-diff-viewer"]');
+        await expect(diffViewer).toBeVisible();
+        await expect
+            .poll(async () =>
+                diffViewer.evaluate((el) => {
+                    const host = el.querySelector('diffs-container');
+                    return host?.shadowRoot?.textContent?.includes('answer') ?? false;
+                }),
+            )
+            .toBe(true);
+
+        const deDarkPath = path.join(ARTIFACT_DIR, 'l10n-de-dark.png');
+        await page.screenshot({ path: deDarkPath });
+        expect(fs.existsSync(deDarkPath)).toBe(true);
+
+        // Verify Japanese
+        await page.goto(withQueryParam(server.serverUrl, 'lang', 'ja'));
+        await waitForScmReady(page);
+        await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('ja');
+        await expect(page.locator('[data-testid="scm-header"] .scm-title')).toContainText('ソース管理');
+        await expect(page.locator('[data-testid="status-connection"]')).toContainText('ホスト接続済み');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
         expect(pageErrors).toEqual([]);
     });
