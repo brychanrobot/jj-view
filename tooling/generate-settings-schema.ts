@@ -68,12 +68,31 @@ function normalizeType(type?: string | string[]): 'string' | 'number' | 'boolean
     return 'string';
 }
 
+function resolveNlsEntry(raw: string | undefined, nls: Record<string, string>): { text: string; key?: string } {
+    if (!raw) {
+        return { text: '' };
+    }
+    const match = raw.match(/^%([^%]+)%$/);
+    if (!match) {
+        return { text: raw };
+    }
+    const key = match[1];
+    if (!Object.hasOwn(nls, key)) {
+        throw new Error(`Missing NLS key "${key}" referenced in package.json`);
+    }
+    return { text: nls[key], key };
+}
+
 function main(): void {
     const rootDir = process.cwd();
     const packageJsonPath = path.join(rootDir, 'package.json');
+    const packageNlsPath = path.join(rootDir, 'package.nls.json');
     const outputPath = path.join(rootDir, 'web', 'src', 'settings', 'package-settings.generated.ts');
 
     const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as PackageJson;
+    const nls = fs.existsSync(packageNlsPath)
+        ? (JSON.parse(fs.readFileSync(packageNlsPath, 'utf8')) as Record<string, string>)
+        : {};
     const props = pkg.contributes?.configuration?.properties ?? {};
 
     const definitions = Object.entries(props).map(([fullKey, schema]) => {
@@ -81,18 +100,32 @@ function main(): void {
         const title = deriveTitle(key);
         const category = deriveCategory(key);
         const type = normalizeType(schema.type);
-        const description = schema.description ?? '';
+        const resolvedDescription = resolveNlsEntry(schema.description, nls);
         const defaultValue = schema.default ?? (type === 'boolean' ? false : type === 'number' ? 0 : '');
+
+        let resolvedEnumDescriptions: string[] | undefined;
+        let enumDescriptionKeys: Array<string | undefined> | undefined;
+        if (schema.enumDescriptions) {
+            resolvedEnumDescriptions = [];
+            enumDescriptionKeys = [];
+            for (const rawEnumDesc of schema.enumDescriptions) {
+                const resolved = resolveNlsEntry(rawEnumDesc, nls);
+                resolvedEnumDescriptions.push(resolved.text);
+                enumDescriptionKeys.push(resolved.key);
+            }
+        }
 
         return {
             key,
             title,
-            description,
+            description: resolvedDescription.text,
+            ...(resolvedDescription.key ? { descriptionKey: resolvedDescription.key } : {}),
             category,
             type,
             default: defaultValue,
             enum: schema.enum,
-            enumDescriptions: schema.enumDescriptions,
+            enumDescriptions: resolvedEnumDescriptions,
+            ...(enumDescriptionKeys?.some((k) => k !== undefined) ? { enumDescriptionKeys } : {}),
         };
     });
 
@@ -108,11 +141,13 @@ export interface SettingDefinition {
     readonly key: string;
     readonly title: string;
     readonly description: string;
+    readonly descriptionKey?: string;
     readonly category: string;
     readonly type: 'string' | 'number' | 'boolean' | 'array';
     readonly default: unknown;
     readonly enum?: readonly (string | number | boolean)[];
     readonly enumDescriptions?: readonly string[];
+    readonly enumDescriptionKeys?: readonly (string | null | undefined)[];
 }
 
 export const PACKAGE_SETTINGS: readonly SettingDefinition[] = ${JSON.stringify(definitions, null, 4)} as const;

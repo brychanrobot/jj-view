@@ -10,11 +10,13 @@ export interface SettingDefinition {
     readonly key: string;
     readonly title: string;
     readonly description: string;
+    readonly descriptionKey?: string;
     readonly category: string;
     readonly type: 'string' | 'number' | 'boolean' | 'array';
     readonly default: unknown;
     readonly enum?: readonly (string | number | boolean)[];
     readonly enumDescriptions?: readonly string[];
+    readonly enumDescriptionKeys?: readonly (string | null | undefined)[];
 }
 
 export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
@@ -22,6 +24,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'refreshDebounceMillis',
         title: 'Refresh Debounce Millis',
         description: 'Base debounce time (ms) for SCM refresh based on file events.',
+        descriptionKey: 'config.refreshDebounceMillis.description',
         category: 'General',
         type: 'number',
         default: 100,
@@ -30,6 +33,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'readTimeoutSeconds',
         title: 'Read Timeout Seconds',
         description: 'Timeout in seconds for read operations executed by the jj service.',
+        descriptionKey: 'config.readTimeoutSeconds.description',
         category: 'General',
         type: 'number',
         default: 120,
@@ -38,6 +42,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'showProcessMonitorPanel',
         title: 'Show Process Monitor Panel',
         description: 'Controls whether the JJ Process Monitor diagnostic view is displayed in the bottom panel.',
+        descriptionKey: 'config.showProcessMonitorPanel.description',
         category: 'General',
         type: 'boolean',
         default: false,
@@ -46,6 +51,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'refreshDebounceMaxMultiplier',
         title: 'Refresh Debounce Max Multiplier',
         description: 'Maximum multiplier for the debounce timeout when events continue to occur.',
+        descriptionKey: 'config.refreshDebounceMaxMultiplier.description',
         category: 'General',
         type: 'number',
         default: 4,
@@ -54,6 +60,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'fileWatcherMode',
         title: 'File Watcher Mode',
         description: 'Controls how the extension detects external file changes.',
+        descriptionKey: 'config.fileWatcherMode.description',
         category: 'General',
         type: 'string',
         default: 'polling',
@@ -62,12 +69,17 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
             'Use periodic status checks (default).',
             'Use a file watcher (parcel-watcher) for efficient updates (only on changes).',
         ],
+        enumDescriptionKeys: [
+            'config.fileWatcherMode.enumDescriptions.polling',
+            'config.fileWatcherMode.enumDescriptions.watch',
+        ],
     },
     {
         key: 'codeForge.provider',
         title: 'Code Forge Provider',
         description:
             'Force the active Code Forge provider to a specific service. If not set, it is auto-detected from git remotes.',
+        descriptionKey: 'config.codeForge.provider.description',
         category: 'General',
         type: 'string',
         default: '',
@@ -78,6 +90,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Code Forge Adapter Command',
         description:
             'Path to an external CLI executable implementing the jj-view CodeForge adapter protocol (detect, statuses, upload, get-file-content, list-comments, reply-comment, resolve-comment).',
+        descriptionKey: 'config.codeForge.adapterCommand.description',
         category: 'General',
         type: 'string',
         default: '',
@@ -87,6 +100,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Code Forge Enable Comments',
         description:
             'Controls whether code forge review comments (GitHub, GitLab, Gerrit) are fetched and displayed in the editor and Comments panel.',
+        descriptionKey: 'config.codeForge.enableComments.description',
         category: 'General',
         type: 'boolean',
         default: true,
@@ -96,6 +110,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Code Forge Poll Interval Seconds',
         description:
             'How often (in seconds) to re-fetch pull request, merge request and review status from the code forge (GitHub, GitLab or Gerrit) while the window is focused. Set to 0 to disable background polling. Positive values below 10 are treated as 10.',
+        descriptionKey: 'config.codeForge.pollIntervalSeconds.description',
         category: 'Performance',
         type: 'number',
         default: 60,
@@ -105,6 +120,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Code Forge Min Refresh Interval Seconds',
         description:
             "Minimum time (in seconds) between code forge status fetches that are prompted by local repository changes or the window regaining focus, such as file edits and jj operations. Changes that arrive inside the window are fetched once, when it ends. Raise this to reduce API usage, for example to stay under GitHub's rate limit. Background polling, uploads and manual refreshes are not throttled. 0 disables throttling.",
+        descriptionKey: 'config.codeForge.minRefreshIntervalSeconds.description',
         category: 'Performance',
         type: 'number',
         default: 0,
@@ -114,6 +130,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Gerrit Host',
         description:
             'Gerrit host URL (e.g., https://gerrit-review.googlesource.com). If not set, extension attempts to detect it from .gitreview or git remotes.',
+        descriptionKey: 'config.gerrit.host.description',
         category: 'General',
         type: 'string',
         default: '',
@@ -122,6 +139,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'gerrit.project',
         title: 'Gerrit Project',
         description: 'Gerrit project name. If not set, extension attempts to detect it from git remotes.',
+        descriptionKey: 'config.gerrit.project.description',
         category: 'General',
         type: 'string',
         default: '',
@@ -131,6 +149,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Gitlab Host',
         description:
             'GitLab host URL (e.g., https://gitlab.com). If not set, extension attempts to detect it from git remotes.',
+        descriptionKey: 'config.gitlab.host.description',
         category: 'General',
         type: 'string',
         default: '',
@@ -140,6 +159,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Always Upload Stack',
         description:
             "Always upload changes as stacked pull requests or merge requests. When enabled, the extra 'Upload Stack' context menu item is hidden and all upload actions upload the full stack.",
+        descriptionKey: 'config.alwaysUploadStack.description',
         category: 'General',
         type: 'boolean',
         default: false,
@@ -149,6 +169,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Upload Command',
         description:
             "Custom command to run for upload. Example: 'git push'. The command will be prefixed with 'jj' and suffixed with '-r <revision>' or repeated '-r'/'-c' arguments for stacked uploads.",
+        descriptionKey: 'config.uploadCommand.description',
         category: 'General',
         type: 'string',
         default: '',
@@ -157,6 +178,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'syncCommand',
         title: 'Sync Command',
         description: "Command to run for sync (prefixed with 'jj'). Defaults to 'git fetch'. Example: 'sync -a'.",
+        descriptionKey: 'config.syncCommand.description',
         category: 'General',
         type: 'string',
         default: 'git fetch',
@@ -166,6 +188,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Min Change Id Length',
         description:
             'Minimum number of characters to display for change IDs. This affects the unique prefix calculation and UI truncation.',
+        descriptionKey: 'config.minChangeIdLength.description',
         category: 'Log Graph',
         type: 'number',
         default: 1,
@@ -174,6 +197,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'maxMutableAncestors',
         title: 'Max Mutable Ancestors',
         description: 'Maximum number of mutable ancestors to display in the SCM view.',
+        descriptionKey: 'config.maxMutableAncestors.description',
         category: 'General',
         type: 'number',
         default: 10,
@@ -182,6 +206,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'logTheme',
         title: 'Log Theme',
         description: 'Color theme for the graph lanes in the JJ Log view.',
+        descriptionKey: 'config.logTheme.description',
         category: 'Log Graph',
         type: 'string',
         default: 'default',
@@ -204,6 +229,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'graphLabelAlignment',
         title: 'Graph Label Alignment',
         description: 'Controls the horizontal alignment of commit messages in the log view.',
+        descriptionKey: 'config.graphLabelAlignment.description',
         category: 'Log Graph',
         type: 'string',
         default: 'aligned',
@@ -212,11 +238,16 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
             'Keep commit messages aligned in a single column.',
             'Place commit messages immediately to the right of their node.',
         ],
+        enumDescriptionKeys: [
+            'config.graphLabelAlignment.enumDescriptions.aligned',
+            'config.graphLabelAlignment.enumDescriptions.compact',
+        ],
     },
     {
         key: 'commit.titleWidthRuler',
         title: 'Commit Title Width Ruler',
         description: 'Width at which to display a ruler in the commit details description editor for the title line.',
+        descriptionKey: 'config.commit.titleWidthRuler.description',
         category: 'Commit Editor',
         type: 'number',
         default: 50,
@@ -225,6 +256,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'commit.bodyWidthRuler',
         title: 'Commit Body Width Ruler',
         description: 'Width at which to display a ruler in the commit details description editor for the body.',
+        descriptionKey: 'config.commit.bodyWidthRuler.description',
         category: 'Commit Editor',
         type: 'number',
         default: 72,
@@ -233,6 +265,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'commit.formatDescriptionOnSave',
         title: 'Commit Format Description On Save',
         description: 'Automatically format and wrap the commit description body when saving.',
+        descriptionKey: 'config.commit.formatDescriptionOnSave.description',
         category: 'Commit Editor',
         type: 'boolean',
         default: false,
@@ -241,6 +274,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'suppressGitColocationWarning',
         title: 'Suppress Git Colocation Warning',
         description: 'Suppress the warning to disable the built-in Git extension in colocated repositories.',
+        descriptionKey: 'config.suppressGitColocationWarning.description',
         category: 'General',
         type: 'boolean',
         default: false,
@@ -250,6 +284,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Binary Path',
         description:
             "Optional absolute path to the 'jj' binary. If empty, the extension will search for it in your PATH.",
+        descriptionKey: 'config.binaryPath.description',
         category: 'General',
         type: 'string',
         default: '',
@@ -259,6 +294,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Workspaces Location',
         description:
             'Directory where new workspaces are created. Relative paths are resolved against the main repository root.',
+        descriptionKey: 'config.workspacesLocation.description',
         category: 'Repositories',
         type: 'string',
         default: '.workspaces',
@@ -268,6 +304,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Open Diff On Click',
         description:
             'Controls whether the diff editor should be opened when clicking a change. Otherwise the regular editor will be opened.',
+        descriptionKey: 'config.openDiffOnClick.description',
         category: 'Diff Viewer',
         type: 'boolean',
         default: true,
@@ -277,6 +314,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Editable Mutable Diffs',
         description:
             'Open diffs for mutable non-working-copy commits as editable by default. When disabled, diffs open read-only and can be toggled to editable.',
+        descriptionKey: 'config.editableMutableDiffs.description',
         category: 'Diff Viewer',
         type: 'boolean',
         default: true,
@@ -286,6 +324,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         title: 'Auto Repository Detection',
         description:
             'Controls whether to automatically detect jj repositories. true: Scans workspace folders and all subfolders recursively; false: Only checks workspace roots; subFolders: Scans immediate subfolders; openEditors: Only registers on-demand when files are opened.',
+        descriptionKey: 'config.autoRepositoryDetection.description',
         category: 'Repositories',
         type: 'boolean',
         default: true,
@@ -295,6 +334,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'scanRepositories',
         title: 'Scan Repositories',
         description: 'List of absolute or workspace-relative directory paths to explicitly scan for jj repositories.',
+        descriptionKey: 'config.scanRepositories.description',
         category: 'Repositories',
         type: 'array',
         default: [],
@@ -303,6 +343,7 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         key: 'ignoredRepositories',
         title: 'Ignored Repositories',
         description: 'List of absolute directory paths of jj repositories that should be explicitly ignored.',
+        descriptionKey: 'config.ignoredRepositories.description',
         category: 'Repositories',
         type: 'array',
         default: [],

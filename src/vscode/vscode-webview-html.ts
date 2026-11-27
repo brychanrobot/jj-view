@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs';
 import type * as vscode from 'vscode';
+import { getL10nSnapshot, type L10nBundle, normalizeLocale } from '../core/l10n';
 import { Uri } from '../core/uri-utils';
 import { LruCache } from '../utils/lru-cache';
 
@@ -59,10 +60,16 @@ export interface WebviewHtmlOptions {
     title: string;
     initialData?: unknown;
     initialHtml?: string;
+    locale?: string;
+    l10nBundle?: L10nBundle;
+}
+
+function escapeHtmlAttr(value: string): string {
+    return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 export function safeJsonStringify(data: unknown): string {
-    return JSON.stringify(data).replace(/[<>/&\u2028\u2029]/g, (char) => {
+    return (JSON.stringify(data) ?? 'null').replace(/[<>/&\u2028\u2029]/g, (char) => {
         switch (char) {
             case '<':
                 return '\\u003c';
@@ -103,13 +110,20 @@ export function getWebviewHtml(options: WebviewHtmlOptions): string {
     const inlinedCompanionCss = readCachedCss(companionCssPath);
 
     const nonce = getNonce();
+    const l10nSnapshot = getL10nSnapshot();
+    const activeLocale = (options.locale ? normalizeLocale(options.locale) : '') || l10nSnapshot.locale;
+    const activeBundle = options.l10nBundle ?? l10nSnapshot.bundle;
+    const l10nScript =
+        Object.keys(activeBundle).length > 0
+            ? `<script type="application/json" id="__JJ_VIEW_L10N__" nonce="${nonce}">${safeJsonStringify(activeBundle)}</script>`
+            : '';
     const initialStateScript =
         initialData !== undefined
             ? `<script type="application/json" id="__INITIAL_STATE__" nonce="${nonce}">${safeJsonStringify(initialData)}</script>`
             : '';
 
     return `<!DOCTYPE html>
-        <html lang="en">
+        <html lang="${escapeHtmlAttr(activeLocale)}">
         <head>
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -138,10 +152,11 @@ export function getWebviewHtml(options: WebviewHtmlOptions): string {
                 ${inlinedThemesCss}
                 ${inlinedCompanionCss}
             </style>
-            <title>${title}</title>
+            <title>${escapeHtmlAttr(title)}</title>
         </head>
         <body>
             <div id="root">${initialHtml ?? ''}</div>
+            ${l10nScript}
             ${initialStateScript}
             <script nonce="${nonce}" src="${scriptUri}" defer></script>
         </body>

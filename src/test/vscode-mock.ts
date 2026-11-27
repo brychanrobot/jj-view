@@ -264,11 +264,46 @@ export function createVscodeMock(overrides: Record<string, unknown> = {}): Recor
             ) {}
         },
         env: {
+            language: 'en',
             openExternal: vi.fn(),
             clipboard: {
                 writeText: vi.fn().mockResolvedValue(undefined),
                 readText: vi.fn().mockResolvedValue(''),
             },
+        },
+        l10n: {
+            bundle: undefined,
+            uri: undefined,
+            t: vi.fn().mockImplementation(
+                (
+                    messageOrOptions:
+                        | string
+                        | {
+                              message: string;
+                              args?: Array<string | number | boolean> | Record<string, string | number | boolean>;
+                              comment?: string | string[];
+                          },
+                    ...args: Array<string | number | boolean | Record<string, string | number | boolean>>
+                ) => {
+                    const rawMessage =
+                        typeof messageOrOptions === 'string' ? messageOrOptions : messageOrOptions.message;
+                    const rawArgs =
+                        typeof messageOrOptions === 'string'
+                            ? args.length === 1 && typeof args[0] === 'object' && args[0] !== null
+                                ? args[0]
+                                : (args as Array<string | number | boolean>)
+                            : (messageOrOptions.args ?? []);
+                    if (Array.isArray(rawArgs)) {
+                        return rawMessage.replace(/\{(\d+)\}/g, (match, idxStr: string) => {
+                            const idx = Number(idxStr);
+                            return idx >= 0 && idx < rawArgs.length ? String(rawArgs[idx]) : match;
+                        });
+                    }
+                    return rawMessage.replace(/\{([^}]+)\}/g, (match, key: string) => {
+                        return Object.hasOwn(rawArgs, key) ? String(rawArgs[key]) : match;
+                    });
+                },
+            ),
         },
         window: {
             get activeTextEditor() {
