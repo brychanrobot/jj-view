@@ -12,6 +12,7 @@ import { showJjError } from './host/ui-helpers';
 import type { JjRepository } from './jj-repository';
 import type { JjRepositoryManager } from './jj-repository-manager';
 import type { CodeForgeChangeInfo, JjBookmark, JjLogEntry } from './jj-types';
+import { t } from './l10n';
 import { normalizeRepoSeparators, pathIsAbsolute, pathJoin, pathRelative } from './path-utils';
 
 export * from './comments-types';
@@ -601,8 +602,8 @@ export class CommentsManager implements Disposable {
         if (!targetThread) {
             await showJjError(
                 this.host.ui,
-                new Error(`Comment thread not found: ${threadId}`),
-                'Failed to send reply',
+                new Error(t('Comment thread not found: {0}', threadId)),
+                t('Failed to send reply'),
                 repo?.jj,
                 this.repositoryManager.outputChannel,
             );
@@ -622,12 +623,12 @@ export class CommentsManager implements Disposable {
         };
 
         try {
-            await this.host.ui.withProgress('Sending reply...', executeReply);
+            await this.host.ui.withProgress(t('Sending reply...'), executeReply);
         } catch (err: unknown) {
             await showJjError(
                 this.host.ui,
                 err,
-                'Failed to send reply',
+                t('Failed to send reply'),
                 repo?.jj,
                 this.repositoryManager.outputChannel,
             );
@@ -655,8 +656,8 @@ export class CommentsManager implements Disposable {
         if (!targetThread) {
             await showJjError(
                 this.host.ui,
-                new Error(`Comment thread not found: ${threadId}`),
-                'Failed to toggle resolve',
+                new Error(t('Comment thread not found: {0}', threadId)),
+                t('Failed to toggle resolve'),
                 repo?.jj,
                 this.repositoryManager.outputChannel,
             );
@@ -675,12 +676,15 @@ export class CommentsManager implements Disposable {
         };
 
         try {
-            await this.host.ui.withProgress(resolved ? 'Resolving thread...' : 'Unresolving thread...', executeToggle);
+            await this.host.ui.withProgress(
+                resolved ? t('Resolving thread...') : t('Unresolving thread...'),
+                executeToggle,
+            );
         } catch (err: unknown) {
             await showJjError(
                 this.host.ui,
                 err,
-                'Failed to toggle resolve',
+                t('Failed to toggle resolve'),
                 repo?.jj,
                 this.repositoryManager.outputChannel,
             );
@@ -706,8 +710,9 @@ export class CommentsManager implements Disposable {
         });
 
         const info = this.activeChangeInfo;
-        const changeLabel = info ? ` for ${info.displayLabel}` : '';
-        let result = `### Unresolved Comments${changeLabel}\n\n`;
+        let result = info
+            ? `### ${t('Unresolved Comments for {0}', info.displayLabel)}\n\n`
+            : `### ${t('Unresolved Comments')}\n\n`;
 
         const platform = this.host.system?.platform;
         for (const thread of sorted) {
@@ -720,7 +725,7 @@ export class CommentsManager implements Disposable {
                       : thread.filePath;
                 relativePath = root ? pathRelative(root, fullPath, platform) : thread.filePath;
             }
-            const displayPath = relativePath || thread.filePath || 'Change-level';
+            const displayPath = relativePath || thread.filePath || t('Change-level');
 
             if (thread.line !== undefined && thread.line > 0) {
                 result += `- **${displayPath}:${thread.line}**\n`;
@@ -729,7 +734,7 @@ export class CommentsManager implements Disposable {
             }
 
             for (const comment of thread.comments) {
-                const author = comment.author?.name || 'Unknown';
+                const author = comment.author?.name || t('Unknown');
                 const body = comment.body ?? '';
                 const indentedBody = body
                     .split(/\r?\n/)
@@ -746,7 +751,7 @@ export class CommentsManager implements Disposable {
         const repo = this.repositoryManager.focusedRepository;
         const text = this.formatUnresolvedComments(repo?.rootUri.fsPath);
         if (!text) {
-            await this.host.ui.showInformation('No unresolved comments for the active change.');
+            await this.host.ui.showInformation(t('No unresolved comments for the active change.'));
             return;
         }
 
@@ -754,12 +759,12 @@ export class CommentsManager implements Disposable {
 
         try {
             await this.host.nav.copyToClipboard(text);
-            await this.host.ui.showInformation(`Copied ${unresolvedCount} unresolved comment(s) to clipboard.`);
+            await this.host.ui.showInformation(t('Copied {0} unresolved comment(s) to clipboard.', unresolvedCount));
         } catch (error: unknown) {
             await showJjError(
                 this.host.ui,
                 error,
-                'Failed to copy comments to clipboard',
+                t('Failed to copy comments to clipboard'),
                 repo?.jj,
                 this.repositoryManager.outputChannel,
             );

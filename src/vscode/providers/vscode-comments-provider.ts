@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { CodeForgeComment, CodeForgeCommentThread } from '../../core/code-forge-provider';
 import type { CommentsManager } from '../../core/comments-manager';
+import { t } from '../../core/l10n';
 import { Uri } from '../../core/uri-utils';
 
 function resolveThreadUri(filePath: string, activeRepoPath: string): Uri {
@@ -22,7 +23,7 @@ export class VsCodeCommentsProvider implements vscode.Disposable {
     private readonly disposables: vscode.Disposable[] = [];
 
     constructor(private readonly commentsManager: CommentsManager) {
-        this.commentController = vscode.comments.createCommentController('jj-view.comments', 'JJ Comments');
+        this.commentController = vscode.comments.createCommentController('jj-view.comments', t('JJ Comments'));
         this.disposables.push(this.commentController);
 
         this.commentController.commentingRangeProvider = {
@@ -56,10 +57,10 @@ export class VsCodeCommentsProvider implements vscode.Disposable {
         return {
             body: new vscode.MarkdownString(c.body),
             author: {
-                name: c.author?.name || 'Unknown',
+                name: c.author?.name || t('Unknown'),
                 iconPath: avatarUri,
             },
-            label: c.isDraft ? 'Draft' : undefined,
+            label: c.isDraft ? t('Draft') : undefined,
             mode: vscode.CommentMode.Preview,
         };
     }

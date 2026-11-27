@@ -32,6 +32,7 @@ import { type Event, EventEmitter } from './host/events';
 import type { HostEnvironment } from './host/host-environment';
 import type { JjService } from './jj-service';
 import type { CodeForgeChangeInfo } from './jj-types';
+import { t } from './l10n';
 
 export const GitHubPrNodeSchema = z.object({
     id: z.string(),
@@ -1531,7 +1532,7 @@ export class GitHubProvider implements CodeForgeProvider {
                 comments.push({
                     id: c.id,
                     author: {
-                        name: c.author?.login || 'Unknown',
+                        name: c.author?.login || t('Unknown'),
                         username: c.author?.login,
                         avatarUrl: c.author?.avatarUrl,
                     },
@@ -1560,7 +1561,7 @@ export class GitHubProvider implements CodeForgeProvider {
     ): Promise<CodeForgeComment> {
         const credential = await this.getSessionCredential();
         if (!credential) {
-            throw new Error('Not authenticated');
+            throw new Error(t('Not authenticated'));
         }
 
         const query =
@@ -1612,7 +1613,7 @@ export class GitHubProvider implements CodeForgeProvider {
         });
 
         if (!response.ok) {
-            throw new Error(`Failed to post reply: ${response.statusText}`);
+            throw new Error(t('Failed to post reply: {0}', response.statusText));
         }
 
         const json = (await response.json()) as GitHubReplyResponseGql;
@@ -1622,13 +1623,13 @@ export class GitHubProvider implements CodeForgeProvider {
 
         const comment = json.data?.addPullRequestReviewThreadReply?.comment;
         if (!comment) {
-            throw new Error('Failed to create reply: No comment returned');
+            throw new Error(t('Failed to create reply: No comment returned'));
         }
 
         return {
             id: comment.id,
             author: {
-                name: comment.author?.login || 'Unknown',
+                name: comment.author?.login || t('Unknown'),
                 username: comment.author?.login,
                 avatarUrl: comment.author?.avatarUrl,
             },
@@ -1644,7 +1645,7 @@ export class GitHubProvider implements CodeForgeProvider {
     ): Promise<void> {
         const credential = await this.getSessionCredential();
         if (!credential) {
-            throw new Error('Not authenticated');
+            throw new Error(t('Not authenticated'));
         }
 
         const query = resolved
@@ -1675,7 +1676,7 @@ export class GitHubProvider implements CodeForgeProvider {
         });
 
         if (!response.ok) {
-            throw new Error(`Failed to toggle resolve: ${response.statusText}`);
+            throw new Error(t('Failed to toggle resolve: {0}', response.statusText));
         }
 
         const json = await response.json();
@@ -1712,11 +1713,11 @@ export class GitHubProvider implements CodeForgeProvider {
             scopes: ['repo'],
             envTokenKey: 'JJ_VIEW_GITHUB_TOKEN',
             secretTokenKey: 'github_token',
-            promptMessage: 'GitHub authentication is required to fetch PR status.',
-            signInLabel: 'Sign In (OAuth)',
+            promptMessage: t('GitHub authentication is required to fetch PR status.'),
+            signInLabel: t('Sign In (OAuth)'),
             prompt: true,
             alternativeChoice: {
-                label: 'Enter PAT',
+                label: t('Enter PAT'),
                 execute: () => this.promptForPat(),
             },
         });
@@ -1727,7 +1728,7 @@ export class GitHubProvider implements CodeForgeProvider {
             providerId: this.id,
             displayName: this.displayName,
             secretTokenKey: 'github_token',
-            prompt: "Enter your GitHub Personal Access Token (PAT). Requires 'repo' scope.",
+            prompt: t("Enter your GitHub Personal Access Token (PAT). Requires 'repo' scope."),
             placeHolder: 'ghp_...',
             clearCache: () => this.clearCache(),
         });

@@ -8,6 +8,7 @@ import { showJjError } from '../host/ui-helpers';
 import type { JjRepository } from '../jj-repository';
 import type { JjService } from '../jj-service';
 import type { JjLogEntry } from '../jj-types';
+import { t } from '../l10n';
 import type { UploadPayload } from './upload';
 
 export interface ResolvedStackedUploadCommand {
@@ -102,7 +103,7 @@ export async function resolveStackedUploadCommand(
     if (activeProvider?.uploadModel === 'revision') {
         const forgeName = activeProvider.displayName || 'Gerrit';
         throw new Error(
-            `Stacked uploads are not supported for ${forgeName} repositories. Use standard upload instead.`,
+            t('Stacked uploads are not supported for {0} repositories. Use standard upload instead.', forgeName),
         );
     }
 
@@ -119,12 +120,12 @@ export async function resolveStackedUploadCommand(
             ? preResolvedStackCommits
             : await resolveStackCommits(repo.jj, targetRevision);
     if (stackCommits.length === 0) {
-        throw new Error('No mutable commits found in stack to upload.');
+        throw new Error(t('No mutable commits found in stack to upload.'));
     }
 
     if (!isLinearCommitChain(stackCommits)) {
         throw new Error(
-            'Stacked upload requires a linear sequence of commits. Merges or branched commits are not supported.',
+            t('Stacked upload requires a linear sequence of commits. Merges or branched commits are not supported.'),
         );
     }
 
@@ -155,7 +156,7 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
     if (activeProvider?.uploadModel === 'revision') {
         const forgeName = activeProvider.displayName || 'Gerrit';
         await ui.showWarning(
-            `Stacked uploads are not supported for ${forgeName} repositories. Use standard upload instead.`,
+            t('Stacked uploads are not supported for {0} repositories. Use standard upload instead.', forgeName),
         );
         return;
     }
@@ -168,7 +169,7 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
     try {
         resolved = await resolveStackedUploadCommand(repo, revision, customCommand, payload?.stackCommits);
         if (!resolved.subcommand) {
-            throw new Error('Invalid upload command configuration.');
+            throw new Error(t('Invalid upload command configuration.'));
         }
 
         const prepareStackedChanges = repo.codeForge.activeProvider?.prepareStackedChanges?.bind(
@@ -178,7 +179,7 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
             const initialStackNodes = toStackCommitNodes(resolved.stackCommits);
             if (initialStackNodes.length > 1) {
                 try {
-                    await ui.withProgress('Preparing stack on remote...', () =>
+                    await ui.withProgress(t('Preparing stack on remote...'), () =>
                         prepareStackedChanges(initialStackNodes),
                     );
                 } catch (prepErr: unknown) {
@@ -188,14 +189,14 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
             }
         }
 
-        const title = `Uploading stack (${resolved.stackCommits.length} commits)...`;
+        const title = t('Uploading stack ({0} commits)...', resolved.stackCommits.length);
         await ui.withProgress(title, () => repo.jj.upload(undefined, resolved.subcommand, ...resolved.commandArgs));
     } catch (e: unknown) {
-        const CONFIGURE = 'Configure Upload...';
-        const extraActions = hasCustomCommand ? [] : [CONFIGURE];
-        const selection = await showJjError(ui, e, 'Upload failed', repo.jj, ctx.log, extraActions);
+        const configureAction = t('Configure Upload...');
+        const extraActions = hasCustomCommand ? [] : [configureAction];
+        const selection = await showJjError(ui, e, t('Upload failed'), repo.jj, ctx.log, extraActions);
 
-        if (selection === CONFIGURE) {
+        if (selection === configureAction) {
             await nav.openSettings('jj-view.uploadCommand');
         }
         return;
@@ -206,7 +207,7 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
 
     const syncStackedChanges = repo.codeForge.activeProvider?.syncStackedChanges?.bind(repo.codeForge.activeProvider);
     if (!syncStackedChanges) {
-        await ui.showInformation('Upload successful');
+        await ui.showInformation(t('Upload successful'));
         return;
     }
 
@@ -215,31 +216,31 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
         const stackNodes = toStackCommitNodes(updatedCommits);
 
         if (stackNodes.length > 0) {
-            const syncResult = await ui.withProgress('Synchronizing pull requests...', () =>
+            const syncResult = await ui.withProgress(t('Synchronizing pull requests...'), () =>
                 syncStackedChanges(stackNodes),
             );
 
             const parts: string[] = [];
             if (syncResult.created.length > 0) {
                 const createdDetails = syncResult.created.map((p) => `#${p.prNumber}`).join(', ');
-                parts.push(`Created: ${createdDetails}`);
+                parts.push(t('Created: {0}', createdDetails));
             }
             if (syncResult.retargeted.length > 0) {
                 const retargetedDetails = syncResult.retargeted.map((p) => `#${p.prNumber}`).join(', ');
-                parts.push(`Retargeted: ${retargetedDetails}`);
+                parts.push(t('Retargeted: {0}', retargetedDetails));
             }
 
             if (parts.length > 0) {
-                await ui.showInformation(`Upload successful. ${parts.join('; ')}`);
+                await ui.showInformation(t('Upload successful. {0}', parts.join('; ')));
                 return;
             }
         }
     } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         ctx.log?.error(`[uploadStack] Pull request synchronization failed: ${msg}`);
-        await ui.showWarning(`Upload succeeded, but pull request synchronization failed: ${msg}`);
+        await ui.showWarning(t('Upload succeeded, but pull request synchronization failed: {0}', msg));
         return;
     }
 
-    await ui.showInformation('Upload successful');
+    await ui.showInformation(t('Upload successful'));
 }

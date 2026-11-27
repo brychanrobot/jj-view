@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { maybeFormatDescriptionOnSave } from './command-utils';
 
 export interface DescribePromptPayload {
@@ -16,8 +17,8 @@ export async function describePromptCommand(ctx: CommandContext, payload?: Descr
         const defaultValue = payload?.initialValue || (await jj.getDescription('@'));
 
         const input = await ctx.host.ui.showInputBox({
-            prompt: 'Set description',
-            placeHolder: 'Description of the changes...',
+            prompt: t('Set description'),
+            placeHolder: t('Description of the changes...'),
             value: defaultValue,
         });
 
@@ -26,9 +27,9 @@ export async function describePromptCommand(ctx: CommandContext, payload?: Descr
         }
 
         const description = await maybeFormatDescriptionOnSave(input, ctx);
-        await ctx.host.ui.withProgress('Setting description...', () => jj.describe(description));
+        await ctx.host.ui.withProgress(t('Setting description...'), () => jj.describe(description));
         await ctx.repo.refresh({ reason: 'after describe' });
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Error setting description', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Error setting description'), ctx.repo.jj, ctx.log);
     }
 }

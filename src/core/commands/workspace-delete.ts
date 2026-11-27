@@ -6,6 +6,7 @@ import { isNodeErrorWithCode } from '../../utils/error-utils';
 import type { CommandContext } from '../host/command-context';
 import type { HostPlatform } from '../host/host-system';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { isFilesystemRootPath, pathIsAbsolute, pathJoin, pathRelative, toFsComparisonKey } from '../path-utils';
 import { getErrorMessage } from './command-utils';
 import { formatWorkspaceLabel, type ResolvedWorkspace, resolveWorkspace } from './workspace-utils';
@@ -20,7 +21,7 @@ export async function workspaceDeleteCommand(ctx: CommandContext, payload?: Work
     try {
         workspace = await resolveWorkspace(ctx, payload?.workspaceName);
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Failed to resolve workspace', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to resolve workspace'), ctx.repo.jj, ctx.log);
         return;
     }
     if (!workspace) {
@@ -28,19 +29,22 @@ export async function workspaceDeleteCommand(ctx: CommandContext, payload?: Work
     }
 
     const workspaceLabel = formatWorkspaceLabel(workspace);
-    const YES = 'Yes, Delete Workspace';
-    const warningMessage = `Are you sure you want to forget AND delete the directory for ${workspaceLabel}? This action cannot be undone.`;
+    const confirmAction = t('Yes, Delete Workspace');
+    const warningMessage = t(
+        'Are you sure you want to forget AND delete the directory for {0}? This action cannot be undone.',
+        workspaceLabel,
+    );
     const result = ctx.host.ui.showModalWarning
-        ? await ctx.host.ui.showModalWarning(warningMessage, YES)
-        : await ctx.host.ui.showWarning(warningMessage, YES);
+        ? await ctx.host.ui.showModalWarning(warningMessage, confirmAction)
+        : await ctx.host.ui.showWarning(warningMessage, confirmAction);
 
-    if (result !== YES) {
+    if (result !== confirmAction) {
         return;
     }
 
     let shouldRefreshOnError = false;
     try {
-        await ctx.host.ui.withProgress(`Deleting ${workspaceLabel}...`, async () => {
+        await ctx.host.ui.withProgress(t('Deleting {0}...', workspaceLabel), async () => {
             if (ctx.host.system?.deleteWorkspace) {
                 try {
                     await ctx.host.system.deleteWorkspace(jj.workspaceRoot, workspace.name);
@@ -59,10 +63,10 @@ export async function workspaceDeleteCommand(ctx: CommandContext, payload?: Work
                 dirPath = await jj.getWorkspaceRoot(workspace.name);
             } catch (err: unknown) {
                 const detail = getErrorMessage(err);
-                throw new Error(`Could not find workspace directory (${detail})`);
+                throw new Error(t('Could not find workspace directory ({0})', detail));
             }
             if (!dirPath) {
-                throw new Error('Could not find workspace directory');
+                throw new Error(t('Could not find workspace directory'));
             }
 
             const { dirExists } = await assertSafeWorkspaceDirectory(ctx, dirPath);
@@ -79,7 +83,7 @@ export async function workspaceDeleteCommand(ctx: CommandContext, payload?: Work
             await jj.clearCache().catch(() => {});
             await ctx.repo.refresh().catch(() => {});
         }
-        await showJjError(ctx.host.ui, e, `Failed to delete ${workspaceLabel}`, ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to delete {0}', workspaceLabel), ctx.repo.jj, ctx.log);
     }
 }
 
@@ -101,7 +105,7 @@ async function assertSafeWorkspaceDirectory(ctx: CommandContext, dirPath: string
     const activeCanonical = hostFs ? await hostFs.realpath(activeRoot).catch(() => activeRoot) : activeRoot;
 
     if (isFilesystemRootPath(dirPath, platform) || isFilesystemRootPath(dirCanonical, platform)) {
-        throw new Error('Cannot remove filesystem root');
+        throw new Error(t('Cannot remove filesystem root'));
     }
 
     if (
@@ -110,7 +114,7 @@ async function assertSafeWorkspaceDirectory(ctx: CommandContext, dirPath: string
         isSameOrAncestor(dirPath, activeCanonical, platform) ||
         isSameOrAncestor(dirCanonical, activeRoot, platform)
     ) {
-        throw new Error('Cannot delete the active workspace directory or a parent containing it');
+        throw new Error(t('Cannot delete the active workspace directory or a parent containing it'));
     }
 
     if (!hostFs) {
@@ -120,7 +124,7 @@ async function assertSafeWorkspaceDirectory(ctx: CommandContext, dirPath: string
     try {
         const stat = await hostFs.lstat(dirPath);
         if (stat.isSymbolicLink() || !stat.isDirectory()) {
-            throw new Error('Refusing to delete non-directory workspace path');
+            throw new Error(t('Refusing to delete non-directory workspace path'));
         }
     } catch (err: unknown) {
         if (isNodeErrorWithCode(err, 'ENOENT')) {
@@ -132,7 +136,7 @@ async function assertSafeWorkspaceDirectory(ctx: CommandContext, dirPath: string
     try {
         const mainRepoStat = await hostFs.lstat(pathJoin([dirPath, '.jj', 'repo'], platform));
         if (mainRepoStat.isDirectory()) {
-            throw new Error('Cannot delete the main repository workspace directory containing .jj/repo');
+            throw new Error(t('Cannot delete the main repository workspace directory containing .jj/repo'));
         }
     } catch (err: unknown) {
         if (!isNodeErrorWithCode(err, 'ENOENT')) {
@@ -143,11 +147,11 @@ async function assertSafeWorkspaceDirectory(ctx: CommandContext, dirPath: string
     try {
         const jjStat = await hostFs.lstat(pathJoin([dirPath, '.jj'], platform));
         if (!jjStat.isDirectory()) {
-            throw new Error('Refusing to delete directory without .jj metadata');
+            throw new Error(t('Refusing to delete directory without .jj metadata'));
         }
     } catch (err: unknown) {
         if (isNodeErrorWithCode(err, 'ENOENT')) {
-            throw new Error('Refusing to delete directory without .jj metadata');
+            throw new Error(t('Refusing to delete directory without .jj metadata'));
         }
         throw err;
     }
@@ -166,7 +170,7 @@ async function rmRecursive(ctx: CommandContext, dirPath: string): Promise<void> 
             let timeoutId: ReturnType<typeof setTimeout> | undefined;
             const rmPromise = hostFs.rm(dirPath, { recursive: true, force: true });
             const timeoutPromise = new Promise<never>((_, reject) => {
-                timeoutId = setTimeout(() => reject(new Error('Directory removal timed out after 5000ms')), 5000);
+                timeoutId = setTimeout(() => reject(new Error(t('Directory removal timed out after 5000ms'))), 5000);
             });
             await Promise.race([rmPromise, timeoutPromise]).finally(() => {
                 if (timeoutId) {
@@ -191,5 +195,5 @@ async function rmRecursive(ctx: CommandContext, dirPath: string): Promise<void> 
     if (fsError) {
         throw fsError;
     }
-    throw new Error('Host system does not support filesystem or process execution');
+    throw new Error(t('Host system does not support filesystem or process execution'));
 }

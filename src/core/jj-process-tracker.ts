@@ -5,6 +5,7 @@
 
 import { type Disposable, type Event, EventEmitter } from './host/events';
 import type { TrackableProcess } from './host/host-system';
+import { t } from './l10n';
 
 export type JjProcessStatus = 'running' | 'completed' | 'failed' | 'timed_out' | 'cancelled';
 
@@ -179,7 +180,7 @@ export class JjProcessTracker implements Disposable {
             } catch {}
         }
 
-        this.onFinishProcess(opId, 'cancelled', new Error('Cancelled by user'));
+        this.onFinishProcess(opId, 'cancelled', new Error(t('Cancelled by user')));
         return true;
     }
 
@@ -194,7 +195,7 @@ export class JjProcessTracker implements Disposable {
             this.onFinishProcess(
                 task.id,
                 'cancelled',
-                new Error('Cancelled by user'),
+                new Error(t('Cancelled by user')),
                 undefined,
                 undefined,
                 undefined,
@@ -273,7 +274,7 @@ function truncateOutput(text?: string, maxLen = 100_000): string | undefined {
     if (!text) {
         return undefined;
     }
-    return text.length > maxLen ? `${text.substring(0, maxLen)}\n... [truncated]` : text;
+    return text.length > maxLen ? `${text.substring(0, maxLen)}\n${t('... [truncated]')}` : text;
 }
 
 function formatProcessErrorMessage(

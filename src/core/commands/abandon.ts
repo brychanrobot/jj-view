@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { RevisionQuery } from './command-utils';
 
 export interface AbandonPayload {
@@ -15,7 +16,7 @@ export async function abandonCommand(ctx: CommandContext, payload?: AbandonPaylo
 
     if (revisions.length === 0) {
         const input = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-            placeHolder: 'Select revision to abandon',
+            placeHolder: t('Select revision to abandon'),
             revisionQuery: RevisionQuery.mutable(),
             repoRoot: ctx.repo.rootUri,
             nav: ctx.host.nav,
@@ -30,10 +31,10 @@ export async function abandonCommand(ctx: CommandContext, payload?: AbandonPaylo
     }
 
     try {
-        await ctx.host.ui.withProgress('Abandoning...', () => ctx.repo.jj.abandon(revisions));
+        await ctx.host.ui.withProgress(t('Abandoning...'), () => ctx.repo.jj.abandon(revisions));
         await ctx.repo.refresh({ reason: 'abandon' });
-        await ctx.host.ui.showInformation(`Abandoned ${revisions.length} change(s).`);
+        await ctx.host.ui.showInformation(t('Abandoned {0} change(s).', revisions.length));
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Failed to abandon', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to abandon'), ctx.repo.jj, ctx.log);
     }
 }

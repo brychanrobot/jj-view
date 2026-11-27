@@ -12,6 +12,7 @@ import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
 import type { JjService } from '../../core/jj-service';
 import type { JjStatusEntry } from '../../core/jj-types';
+import { t } from '../../core/l10n';
 import { ScmModel, type ScmSnapshot } from '../../core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../core/scm-resource-state';
 import { getRepoRelativePath, type Uri } from '../../core/uri-utils';
@@ -81,7 +82,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
         const folderName = path.basename(workspaceRoot);
         this._sourceControl = vscode.scm.createSourceControl(
             `jj-${workspaceRoot}`,
-            `Jujutsu (${folderName})`,
+            t('Jujutsu ({0})', folderName),
             repo.rootUri,
         );
         const decorationModel = new JjDecorationModel(this.jj, workspaceRoot);
@@ -97,17 +98,20 @@ export class VsCodeScmProvider implements vscode.Disposable {
             this.outputChannel,
         );
 
-        this._conflictGroup = this._sourceControl.createResourceGroup(ScmContextValue.ConflictGroup, 'Merge Conflicts');
+        this._conflictGroup = this._sourceControl.createResourceGroup(
+            ScmContextValue.ConflictGroup,
+            t('Merge Conflicts'),
+        );
         this._conflictGroup.hideWhenEmpty = true;
         this._workingCopyGroup = this._sourceControl.createResourceGroup(
             ScmContextValue.WorkingCopyGroup,
-            'Working Copy',
+            t('Working Copy'),
         );
         this._workingCopyGroup.hideWhenEmpty = false;
 
         this._sourceControl.quickDiffProvider = this;
-        this._sourceControl.inputBox.placeholder = 'Describe your changes...';
-        this._sourceControl.acceptInputCommand = { command: 'jj-view.commit', title: 'Commit (Ctrl+Enter)' };
+        this._sourceControl.inputBox.placeholder = t('Describe your changes...');
+        this._sourceControl.acceptInputCommand = { command: 'jj-view.commit', title: t('Commit (Ctrl+Enter)') };
 
         this.disposables.push(this._sourceControl);
         this.disposables.push(this._conflictGroup);

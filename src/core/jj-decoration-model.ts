@@ -7,6 +7,7 @@ import { type Disposable, type Event, EventEmitter } from './host/events';
 import type { HostFs, HostPlatform } from './host/host-system';
 import type { JjService } from './jj-service';
 import type { JjStatusEntry } from './jj-types';
+import { t } from './l10n';
 import {
     isFilesystemRootPath,
     isWindowsPlatform,
@@ -123,7 +124,7 @@ export class JjDecorationModel implements Disposable {
 
     private createIgnoredDecoration(): JjDecoration {
         return {
-            tooltip: 'Ignored',
+            tooltip: t('Ignored'),
             colorKey: 'gitDecoration.ignoredResourceForeground',
         };
     }
@@ -134,7 +135,7 @@ export class JjDecorationModel implements Disposable {
         if (conflicted) {
             return {
                 badge: '!',
-                tooltip: 'Conflicted',
+                tooltip: t('Conflicted'),
                 colorKey: 'jj.conflicted',
             };
         }
@@ -143,31 +144,31 @@ export class JjDecorationModel implements Disposable {
             case 'added':
                 return {
                     badge: 'A',
-                    tooltip: 'Added',
+                    tooltip: t('Added'),
                     colorKey: 'gitDecoration.addedResourceForeground',
                 };
             case 'modified':
                 return {
                     badge: 'M',
-                    tooltip: 'Modified',
+                    tooltip: t('Modified'),
                     colorKey: 'gitDecoration.modifiedResourceForeground',
                 };
             case 'deleted':
                 return {
                     badge: 'D',
-                    tooltip: 'Deleted',
+                    tooltip: t('Deleted'),
                     colorKey: 'gitDecoration.deletedResourceForeground',
                 };
             case 'renamed':
                 return {
                     badge: 'R',
-                    tooltip: 'Renamed',
+                    tooltip: t('Renamed'),
                     colorKey: 'gitDecoration.modifiedResourceForeground',
                 };
             case 'copied':
                 return {
                     badge: 'C',
-                    tooltip: 'Copied',
+                    tooltip: t('Copied'),
                     colorKey: 'gitDecoration.addedResourceForeground',
                 };
             default:

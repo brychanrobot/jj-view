@@ -5,6 +5,7 @@
 import type { HostPlatform } from './host/host-system';
 import { ScmContextValue } from './jj-context-keys';
 import type { JjStatusEntry } from './jj-types';
+import { t } from './l10n';
 import { normalizeRepoSeparators } from './path-utils';
 import { createDiffUris, isWorkingCopyRevision, toFileUri, type Uri } from './uri-utils';
 
@@ -55,11 +56,11 @@ export function createJjResourceState(
     const openDiffOnClick = options.openDiffOnClick ?? true;
     const isDeleted = entry.status === 'deleted';
 
-    const diffTitle = `${canonicalPath} (${isCurrentWorkingCopy ? 'Working Copy' : revision})`;
+    const diffTitle = `${canonicalPath} (${isCurrentWorkingCopy ? t('Working Copy') : revision})`;
 
     const diffCommand: ResourceCommand = {
         command: 'vscode.diff',
-        title: 'Open Changes',
+        title: t('Open Changes'),
         arguments: [leftUri, rightUri, diffTitle],
     };
 
@@ -67,14 +68,14 @@ export function createJjResourceState(
         entry.conflicted && options.inConflictGroup
             ? {
                   command: 'jj-view.openMergeEditor',
-                  title: 'Open 3-Way Merge',
+                  title: t('Open 3-Way Merge'),
                   arguments: [{ resourceUri }],
               }
             : openDiffOnClick || isDeleted
               ? diffCommand
               : {
                     command: 'vscode.open',
-                    title: 'Open File',
+                    title: t('Open File'),
                     arguments: [toFileUri(resourceUri, options.platform)],
                 };
 

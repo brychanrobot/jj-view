@@ -4,6 +4,7 @@
  */
 import * as cp from 'node:child_process';
 import * as path from 'node:path';
+import { t } from '../core/l10n';
 
 /**
  * Resolves the path to the 'jj' binary by verifying it through 'jj --version'.
@@ -25,12 +26,12 @@ export async function resolveJjBinary(preferredPath?: string, workspaceRoot?: st
               : undefined;
 
         if (!absolutePath) {
-            throw new Error(`Could not resolve relative path: ${preferredPath}`);
+            throw new Error(t('Could not resolve relative path: {0}', preferredPath));
         }
 
         const version = await getJjVersion(absolutePath);
         if (!version) {
-            throw new Error(`'${preferredPath}' is not a valid 'jj' binary (could not get version).`);
+            throw new Error(t("'{0}' is not a valid 'jj' binary (could not get version).", preferredPath));
         }
         return absolutePath;
     }

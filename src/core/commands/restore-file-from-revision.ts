@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { promptForRevision, showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { pathBasename, pathJoin } from '../path-utils';
 import type { Uri } from '../uri-utils';
 import { RevisionQuery, resolveWorkspaceRelativePath } from './command-utils';
@@ -25,8 +26,8 @@ export async function restoreFileFromRevisionCommand(
         if (!fileUri || fileUri.scheme !== 'file' || !fileUri.fsPath) {
             await showJjError(
                 ctx.host.ui,
-                new Error('No workspace file selected to restore.'),
-                'Restore File Error',
+                new Error(t('No workspace file selected to restore.')),
+                t('Restore File Error'),
                 ctx.repo.jj,
                 ctx.log,
             );
@@ -43,8 +44,8 @@ export async function restoreFileFromRevisionCommand(
         if (relPath === undefined) {
             await showJjError(
                 ctx.host.ui,
-                new Error('Selected file is outside the repository workspace.'),
-                'Restore File Error',
+                new Error(t('Selected file is outside the repository workspace.')),
+                t('Restore File Error'),
                 ctx.repo.jj,
                 ctx.log,
             );
@@ -65,8 +66,8 @@ export async function restoreFileFromRevisionCommand(
         if (isDirectory) {
             await showJjError(
                 ctx.host.ui,
-                new Error('Cannot restore a directory. Please select a workspace file.'),
-                'Restore File Error',
+                new Error(t('Cannot restore a directory. Please select a workspace file.')),
+                t('Restore File Error'),
                 ctx.repo.jj,
                 ctx.log,
             );
@@ -77,8 +78,8 @@ export async function restoreFileFromRevisionCommand(
         let revision = payload?.revision?.trim() || undefined;
         if (!revision) {
             revision = await promptForRevision(ctx.host.ui, ctx.repo.jj, {
-                placeHolder: `Select a revision to restore ${fileName} from`,
-                emptyPrompt: `Restore ${fileName} from revision`,
+                placeHolder: t('Select a revision to restore {0} from', fileName),
+                emptyPrompt: t('Restore {0} from revision', fileName),
                 revisionQuery: RevisionQuery.visible(),
                 repoRoot: ctx.repo.rootUri,
                 nav: ctx.host.nav,
@@ -92,21 +93,21 @@ export async function restoreFileFromRevisionCommand(
 
         const matches = await ctx.repo.jj.getLog({ revision: targetRevision, limit: 2, omitChanges: true });
         if (matches.length === 0) {
-            throw new Error(`No revision found for: ${targetRevision}`);
+            throw new Error(t('No revision found for: {0}', targetRevision));
         }
         if (matches.length > 1) {
             throw new Error(
-                `Revision expression "${targetRevision}" matched multiple revisions; specify a single revision.`,
+                t('Revision expression "{0}" matched multiple revisions; specify a single revision.', targetRevision),
             );
         }
         const resolvedCommitId = matches[0].commit_id;
 
-        await ctx.host.ui.withProgress(`Restoring ${fileName} from ${targetRevision}...`, async () => {
+        await ctx.host.ui.withProgress(t('Restoring {0} from {1}...', fileName, targetRevision), async () => {
             await ctx.host.documents.saveIfDirty(fileUri);
             await ctx.repo.jj.restore([relPath], { from: resolvedCommitId, exact: true });
         });
         await ctx.repo.refresh({ reason: 'restoreFileFrom' });
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to restore file from revision', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to restore file from revision'), ctx.repo.jj, ctx.log);
     }
 }

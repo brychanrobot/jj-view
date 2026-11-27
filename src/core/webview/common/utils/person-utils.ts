@@ -2,6 +2,7 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import { getLocale, t } from '../../../l10n';
 import { getRelativeTimeString } from './time-utils';
 
 export interface PersonInfoProps {
@@ -25,10 +26,10 @@ export function getPersonDisplayStrings(person: {
     const hasName = !!person.name && person.name !== '•';
     const hasEmail = !!person.email;
 
-    const nameToDisplay = hasName ? person.name : hasEmail ? person.email : '(no name set)';
-    const emailToDisplay = hasEmail ? person.email : '(no email set)';
+    const nameToDisplay = hasName ? person.name : hasEmail ? person.email : t('(no name set)');
+    const emailToDisplay = hasEmail ? person.email : t('(no email set)');
 
-    const fullTime = new Date(person.timestamp).toLocaleString();
+    const fullTime = new Date(person.timestamp).toLocaleString(getLocale());
     let relTime = person.timestamp;
     try {
         relTime = getRelativeTimeString(person.timestamp);

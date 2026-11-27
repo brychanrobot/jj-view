@@ -7,6 +7,7 @@ import { formatCommitDescription } from '../../utils/format-utils';
 import { extractRemoteLineRange } from '../../utils/remote-url-utils';
 import type { HostFs, HostPlatform } from '../host/host-system';
 import { ScmContextValue } from '../jj-context-keys';
+import { t } from '../l10n';
 import { isWindowsStylePath, pathNormalize, pathRelative } from '../path-utils';
 import type { JjResourceState } from '../scm-resource-state';
 import {
@@ -245,8 +246,9 @@ export function extractSplitFilesPayload(
             return {
                 paths: [],
                 revision: Array.from(distinctRevisions)[0],
-                validationError:
+                validationError: t(
                     'Cannot split files selected across multiple revisions. Select files from a single change.',
+                ),
             };
         }
 
@@ -374,7 +376,7 @@ export function resolveRevisionFromArgsOrScm(args: unknown[], ancestors?: readon
         const index = /^\d+$/.test(rawIndex) ? Number.parseInt(rawIndex, 10) : -1;
         const ancestor = index >= 0 ? ancestors?.[index] : undefined;
         if (!ancestor) {
-            throw new Error(`Could not resolve revision for resource group ${parentGroup.id}`);
+            throw new Error(t('Could not resolve revision for resource group {0}', parentGroup.id));
         }
         return ancestor.entry.change_id;
     }

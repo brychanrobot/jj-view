@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { t } from '../../../l10n';
+
 export interface PressedKeysState {
     r: boolean;
     shift: boolean;
@@ -43,11 +45,21 @@ export interface DragActionModifier {
 
 export const REBASE_BRANCH_MODIFIER: DragActionModifier = {
     id: 'rebase-branch',
-    label: 'Rebase Branch',
-    shortLabel: 'Rebase Branch',
-    description: 'Rebase branch (source & descendants)',
-    badgeText: 'Rebase branch here',
-    shortcutHint: 'Default',
+    get label() {
+        return t('Rebase Branch');
+    },
+    get shortLabel() {
+        return t('Rebase Branch');
+    },
+    get description() {
+        return t('Rebase branch (source & descendants)');
+    },
+    get badgeText() {
+        return t('Rebase branch here');
+    },
+    get shortcutHint() {
+        return t('Default');
+    },
     accentColor: 'var(--vscode-charts-blue)',
     priority: 0,
     includesDescendants: true,
@@ -60,10 +72,18 @@ export const REBASE_BRANCH_MODIFIER: DragActionModifier = {
 
 export const REBASE_REVISION_MODIFIER: DragActionModifier = {
     id: 'rebase-revision',
-    label: 'Rebase Revision Only',
-    shortLabel: 'Rebase Rev',
-    description: 'Rebase revision only',
-    badgeText: 'Rebase revision here',
+    get label() {
+        return t('Rebase Revision Only');
+    },
+    get shortLabel() {
+        return t('Rebase Rev');
+    },
+    get description() {
+        return t('Rebase revision only');
+    },
+    get badgeText() {
+        return t('Rebase revision here');
+    },
     shortcutHint: 'R',
     accentColor: 'var(--vscode-charts-orange)',
     priority: 10,
@@ -76,10 +96,18 @@ export const REBASE_REVISION_MODIFIER: DragActionModifier = {
 
 export const SQUASH_INTO_MODIFIER: DragActionModifier = {
     id: 'squash-into',
-    label: 'Squash Into Target',
-    shortLabel: 'Squash Into',
-    description: 'Squash source commit into target',
-    badgeText: 'Squash into target here',
+    get label() {
+        return t('Squash Into Target');
+    },
+    get shortLabel() {
+        return t('Squash Into');
+    },
+    get description() {
+        return t('Squash source commit into target');
+    },
+    get badgeText() {
+        return t('Squash into target here');
+    },
     shortcutHint: 'S',
     accentColor: 'var(--vscode-charts-purple)',
     priority: 10,
@@ -92,10 +120,18 @@ export const SQUASH_INTO_MODIFIER: DragActionModifier = {
 
 export const SQUASH_ONTO_MODIFIER: DragActionModifier = {
     id: 'squash-onto',
-    label: 'Squash Onto Target',
-    shortLabel: 'Squash Onto',
-    description: 'Squash source onto target (new commit on top of target)',
-    badgeText: 'Squash onto target here',
+    get label() {
+        return t('Squash Onto Target');
+    },
+    get shortLabel() {
+        return t('Squash Onto');
+    },
+    get description() {
+        return t('Squash source onto target (new commit on top of target)');
+    },
+    get badgeText() {
+        return t('Squash onto target here');
+    },
     shortcutHint: 'Shift + S',
     accentColor: 'var(--vscode-charts-magenta)',
     priority: 20,
@@ -108,10 +144,18 @@ export const SQUASH_ONTO_MODIFIER: DragActionModifier = {
 
 export const DUPLICATE_MODIFIER: DragActionModifier = {
     id: 'duplicate',
-    label: 'Duplicate Onto Target',
-    shortLabel: 'Duplicate',
-    description: 'Duplicate source commit on top of target',
-    badgeText: 'Duplicate onto target here',
+    get label() {
+        return t('Duplicate Onto Target');
+    },
+    get shortLabel() {
+        return t('Duplicate');
+    },
+    get description() {
+        return t('Duplicate source commit on top of target');
+    },
+    get badgeText() {
+        return t('Duplicate onto target here');
+    },
     shortcutHint: 'D',
     accentColor: 'var(--vscode-charts-green)',
     priority: 10,
@@ -124,10 +168,18 @@ export const DUPLICATE_MODIFIER: DragActionModifier = {
 
 export const MERGE_MODIFIER: DragActionModifier = {
     id: 'merge',
-    label: 'Merge Revisions',
-    shortLabel: 'Merge',
-    description: 'Create new revision merging source & target',
-    badgeText: 'Merge with target here',
+    get label() {
+        return t('Merge Revisions');
+    },
+    get shortLabel() {
+        return t('Merge');
+    },
+    get description() {
+        return t('Create new revision merging source & target');
+    },
+    get badgeText() {
+        return t('Merge with target here');
+    },
     shortcutHint: 'M',
     accentColor: 'var(--vscode-charts-yellow)',
     priority: 10,
@@ -140,10 +192,18 @@ export const MERGE_MODIFIER: DragActionModifier = {
 
 export const INSERT_AFTER_REVISION_MODIFIER: DragActionModifier = {
     id: 'insert-after-revision',
-    label: 'Insert Revision After',
-    shortLabel: 'Insert After',
-    description: 'Insert revision after target (target descendants rebased onto source)',
-    badgeText: 'Insert revision after here',
+    get label() {
+        return t('Insert Revision After');
+    },
+    get shortLabel() {
+        return t('Insert After');
+    },
+    get description() {
+        return t('Insert revision after target (target descendants rebased onto source)');
+    },
+    get badgeText() {
+        return t('Insert revision after here');
+    },
     shortcutHint: 'A',
     accentColor: 'var(--vscode-charts-orange)',
     priority: 10,
@@ -161,10 +221,18 @@ export const INSERT_AFTER_REVISION_MODIFIER: DragActionModifier = {
 
 export const INSERT_AFTER_BRANCH_MODIFIER: DragActionModifier = {
     id: 'insert-after-branch',
-    label: 'Insert Branch After',
-    shortLabel: 'Insert Branch After',
-    description: 'Insert branch after target (target descendants rebased onto source)',
-    badgeText: 'Insert branch after here',
+    get label() {
+        return t('Insert Branch After');
+    },
+    get shortLabel() {
+        return t('Insert Branch After');
+    },
+    get description() {
+        return t('Insert branch after target (target descendants rebased onto source)');
+    },
+    get badgeText() {
+        return t('Insert branch after here');
+    },
     shortcutHint: 'Shift + A',
     accentColor: 'var(--vscode-charts-blue)',
     priority: 20,
@@ -183,10 +251,18 @@ export const INSERT_AFTER_BRANCH_MODIFIER: DragActionModifier = {
 
 export const INSERT_BEFORE_REVISION_MODIFIER: DragActionModifier = {
     id: 'insert-before-revision',
-    label: 'Insert Revision Before',
-    shortLabel: 'Insert Before',
-    description: 'Insert revision before target (source inserted between target and its parents)',
-    badgeText: 'Insert revision before here',
+    get label() {
+        return t('Insert Revision Before');
+    },
+    get shortLabel() {
+        return t('Insert Before');
+    },
+    get description() {
+        return t('Insert revision before target (source inserted between target and its parents)');
+    },
+    get badgeText() {
+        return t('Insert revision before here');
+    },
     shortcutHint: 'B',
     accentColor: 'var(--vscode-charts-orange)',
     priority: 10,
@@ -204,10 +280,18 @@ export const INSERT_BEFORE_REVISION_MODIFIER: DragActionModifier = {
 
 export const INSERT_BEFORE_BRANCH_MODIFIER: DragActionModifier = {
     id: 'insert-before-branch',
-    label: 'Insert Branch Before',
-    shortLabel: 'Insert Branch Before',
-    description: 'Insert branch before target (source inserted between target and its parents)',
-    badgeText: 'Insert branch before here',
+    get label() {
+        return t('Insert Branch Before');
+    },
+    get shortLabel() {
+        return t('Insert Branch Before');
+    },
+    get description() {
+        return t('Insert branch before target (source inserted between target and its parents)');
+    },
+    get badgeText() {
+        return t('Insert branch before here');
+    },
     shortcutHint: 'Shift + B',
     accentColor: 'var(--vscode-charts-blue)',
     priority: 20,

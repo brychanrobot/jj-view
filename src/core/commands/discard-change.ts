@@ -5,6 +5,7 @@
 
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { getOriginalResourceUri, Uri } from '../uri-utils';
 
 import { isLineChangeArray, type LineChange } from './command-utils';
@@ -39,7 +40,7 @@ export async function discardChangeCommand(ctx: CommandContext, payload?: Discar
     try {
         const originalUri = getOriginalResourceUri(ctx.repo.rootUri.fsPath, uri);
         if (!originalUri || !Uri.isUri(originalUri)) {
-            throw new Error('Could not determine original resource');
+            throw new Error(t('Could not determine original resource'));
         }
 
         let originalTextStr = '';
@@ -60,6 +61,6 @@ export async function discardChangeCommand(ctx: CommandContext, payload?: Discar
             originalTextStr,
         );
     } catch (e: unknown) {
-        await showJjError(ctx.host.ui, e, 'Failed to discard change', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, e, t('Failed to discard change'), ctx.repo.jj, ctx.log);
     }
 }

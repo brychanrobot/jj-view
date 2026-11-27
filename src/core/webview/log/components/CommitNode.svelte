@@ -6,6 +6,7 @@
 import { isRootCommit } from '../../../../utils/jj-utils';
 import type { ActionPayload, CommitAction } from '../../../host/ipc/log-view-schemas';
 import type { JjLogEntry } from '../../../jj-types';
+import { t } from '../../../l10n';
 import { BookmarkPill, IconButton, TagPill, WorkspacePill } from '../../common/components';
 import type { DragManager } from '../drag-manager.svelte';
 import { formatCommitTooltip } from '../utils/commit-tooltip';
@@ -49,6 +50,22 @@ const isConflict = $derived(commit.conflict);
 const isEmpty = $derived(commit.is_empty);
 const codeForgeChange = $derived(commit.codeForgeChange);
 
+function formatCommentButtonTitle(unresolved: number, drafts: number): string {
+    if (drafts <= 0) {
+        return unresolved === 1
+            ? t('{0} Unresolved Comment (Click to view)', unresolved)
+            : t('{0} Unresolved Comments (Click to view)', unresolved);
+    }
+    if (unresolved === 1) {
+        return drafts === 1
+            ? t('{0} Unresolved Comment ({1} draft note) (Click to view)', unresolved, drafts)
+            : t('{0} Unresolved Comment ({1} draft notes) (Click to view)', unresolved, drafts);
+    }
+    return drafts === 1
+        ? t('{0} Unresolved Comments ({1} draft note) (Click to view)', unresolved, drafts)
+        : t('{0} Unresolved Comments ({1} draft notes) (Click to view)', unresolved, drafts);
+}
+
 const commentButtonState = $derived.by(() => {
     if (!codeForgeChange) {
         return undefined;
@@ -67,17 +84,22 @@ const commentButtonState = $derived.by(() => {
         return {
             icon: 'codicon-edit',
             badge: `${totalDrafts}`,
-            title: `${totalDrafts} Draft Comment${totalDrafts === 1 ? '' : 's'} (Click to view)`,
+            title:
+                totalDrafts === 1
+                    ? t('{0} Draft Comment (Click to view)', totalDrafts)
+                    : t('{0} Draft Comments (Click to view)', totalDrafts),
             allDrafted: true,
         };
     }
 
     if (addressed >= unresolved) {
-        const addressedText = unresolved === 1 ? 'Addressed in draft' : 'All addressed in draft';
         return {
             icon: 'codicon-comment-discussion',
             badge: `${unresolved} ✎`,
-            title: `${unresolved} Unresolved Comment${unresolved === 1 ? '' : 's'} (${addressedText}) (Click to view)`,
+            title:
+                unresolved === 1
+                    ? t('{0} Unresolved Comment (Addressed in draft) (Click to view)', unresolved)
+                    : t('{0} Unresolved Comments (All addressed in draft) (Click to view)', unresolved),
             allDrafted: true,
         };
     }
@@ -86,16 +108,18 @@ const commentButtonState = $derived.by(() => {
         return {
             icon: 'codicon-comment-discussion',
             badge: `${unresolved} (${addressed}✎)`,
-            title: `${unresolved} Unresolved Comment${unresolved === 1 ? '' : 's'} (${addressed} addressed in draft) (Click to view)`,
+            title:
+                unresolved === 1
+                    ? t('{0} Unresolved Comment ({1} addressed in draft) (Click to view)', unresolved, addressed)
+                    : t('{0} Unresolved Comments ({1} addressed in draft) (Click to view)', unresolved, addressed),
             allDrafted: false,
         };
     }
 
-    const draftNoteText = drafts > 0 ? ` (${drafts} draft note${drafts === 1 ? '' : 's'})` : '';
     return {
         icon: 'codicon-comment-discussion',
         badge: `${unresolved}`,
-        title: `${unresolved} Unresolved Comment${unresolved === 1 ? '' : 's'}${draftNoteText} (Click to view)`,
+        title: formatCommentButtonTitle(unresolved, drafts),
         allDrafted: false,
     };
 });
@@ -161,9 +185,9 @@ const descriptionFull = $derived.by(() => {
     if (isRoot) {
         return 'root()';
     }
-    let desc = commit.description.trim() || '(no description)';
+    const desc = commit.description.trim() || t('(no description)');
     if (isEmpty) {
-        desc = `(empty) ${desc}`;
+        return `${t('(empty)')} ${desc}`;
     }
     return desc;
 });
@@ -285,7 +309,7 @@ const hasActiveBookmarkAlready = $derived(
             >
                 {#if visibleActions.newChild}
                     <IconButton
-                        title="New Child"
+                        title={t('New Child')}
                         icon="codicon-plus"
                         onClick={(e) => {
                             e.stopPropagation();
@@ -294,14 +318,14 @@ const hasActiveBookmarkAlready = $derived(
                         contextData={{
                             webviewSection: 'commitAction',
                             'jj.actionId': 'newChild',
-                            actionTitle: 'New Child',
+                            actionTitle: t('New Child'),
                         }}
                     />
                 {/if}
 
                 {#if visibleActions.edit}
                     <IconButton
-                        title="Edit Commit"
+                        title={t('Edit Commit')}
                         icon="codicon-edit"
                         onClick={(e) => {
                             e.stopPropagation();
@@ -310,14 +334,14 @@ const hasActiveBookmarkAlready = $derived(
                         contextData={{
                             webviewSection: 'commitAction',
                             'jj.actionId': 'edit',
-                            actionTitle: 'Edit',
+                            actionTitle: t('Edit'),
                         }}
                     />
                 {/if}
 
                 {#if visibleActions.squash}
                     <IconButton
-                        title="Squash"
+                        title={t('Squash')}
                         icon="codicon-arrow-down"
                         onClick={(e) => {
                             e.stopPropagation();
@@ -326,14 +350,14 @@ const hasActiveBookmarkAlready = $derived(
                         contextData={{
                             webviewSection: 'commitAction',
                             'jj.actionId': 'squash',
-                            actionTitle: 'Squash',
+                            actionTitle: t('Squash'),
                         }}
                     />
                 {/if}
 
                 {#if visibleActions.abandon}
                     <IconButton
-                        title="Abandon"
+                        title={t('Abandon')}
                         icon="codicon-trash"
                         onClick={(e) => {
                             e.stopPropagation();
@@ -342,7 +366,7 @@ const hasActiveBookmarkAlready = $derived(
                         contextData={{
                             webviewSection: 'commitAction',
                             'jj.actionId': 'abandon',
-                            actionTitle: 'Abandon',
+                            actionTitle: t('Abandon'),
                         }}
                     />
                 {/if}
@@ -368,7 +392,7 @@ const hasActiveBookmarkAlready = $derived(
                 style:font-style={fontStyle}
             >
                 {#if commit.is_divergent}
-                    <span class="divergent-label">(divergent) </span>
+                    <span class="divergent-label">{t('(divergent)')} </span>
                 {/if}
                 {descriptionFirstLine}
             </span>
@@ -398,7 +422,7 @@ const hasActiveBookmarkAlready = $derived(
                         class="drop-badge"
                         style:background-color={dragManager.activeModifier?.accentColor || 'var(--vscode-charts-blue)'}
                     >
-                        {dragManager.activeModifier?.badgeText || 'Drop here'}
+                        {dragManager.activeModifier?.badgeText || t('Drop here')}
                     </span>
                 {/if}
             </span>
@@ -417,7 +441,7 @@ const hasActiveBookmarkAlready = $derived(
                             ? 'var(--vscode-descriptionForeground)'
                             : 'var(--vscode-gitDecoration-ignoredResourceForeground)'}
                     >
-                        {codeForgeChange.status}
+                        {codeForgeChange.status === 'MERGED' ? t('MERGED') : t('ABANDONED')}
                     </span>
                 {/if}
 
@@ -444,10 +468,10 @@ const hasActiveBookmarkAlready = $derived(
                     {#if !commit.codeForgeNeedsUpload}
                         <div
                             title={codeForgeChange.parentSynced === false
-                                ? 'Parent mismatch (Local parent differs from remote)'
+                                ? t('Parent mismatch (Local parent differs from remote)')
                                 : codeForgeChange.synced
-                                  ? 'Synced (content matches remote)'
-                                  : 'Up to date with remote'}
+                                  ? t('Synced (content matches remote)')
+                                  : t('Up to date with remote')}
                             class="sync-icon-container"
                         >
                             <span class="codicon codicon-cloud"></span>
@@ -465,8 +489,8 @@ const hasActiveBookmarkAlready = $derived(
                                         e.stopPropagation();
                                     }
                                 }}
-                                title={`Compare local changes with uploaded revision (${codeForgeChange.displayLabel})`}
-                                aria-label={`Compare local changes with uploaded revision (${codeForgeChange.displayLabel})`}
+                                title={t('Compare local changes with uploaded revision ({0})', codeForgeChange.displayLabel)}
+                                aria-label={t('Compare local changes with uploaded revision ({0})', codeForgeChange.displayLabel)}
                                 class="compare-uploaded-button"
                             >
                                 <span class="codicon codicon-git-compare" aria-hidden="true"></span>
@@ -484,9 +508,9 @@ const hasActiveBookmarkAlready = $derived(
                                 }
                             }}
                             title={codeForgeChange.parentSynced === false
-                                ? 'Parent mismatch (Click to push update)'
-                                : 'Local changes need upload (Click to push)'}
-                            aria-label={`Upload changes to ${codeForgeChange.providerName}`}
+                                ? t('Parent mismatch (Click to push update)')
+                                : t('Local changes need upload (Click to push)')}
+                            aria-label={t('Upload changes to {0}', codeForgeChange.providerName)}
                             class="upload-button"
                         >
                             <span class="codicon codicon-cloud-upload"></span>
@@ -522,7 +546,7 @@ const hasActiveBookmarkAlready = $derived(
 
                 <!-- Submittable -->
                 {#if codeForgeChange.submittable && codeForgeChange.status === 'NEW'}
-                    <span title="Ready to Submit" class="submittable-icon">
+                    <span title={t('Ready to Submit')} class="submittable-icon">
                         <span class="codicon codicon-check"></span>
                     </span>
                 {/if}

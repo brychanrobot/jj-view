@@ -6,6 +6,7 @@
 import * as vscode from 'vscode';
 import { type JjEditFsService, parseEditUri } from '../../core/jj-edit-fs-service';
 import type { JjRepository } from '../../core/jj-repository';
+import { t } from '../../core/l10n';
 import { Uri } from '../../core/uri-utils';
 import { getErrorMessage } from '../../utils/error-utils';
 
@@ -82,19 +83,19 @@ export class VsCodeEditFsProvider implements vscode.FileSystemProvider, vscode.D
     }
 
     readDirectory(): [string, vscode.FileType][] {
-        throw vscode.FileSystemError.NoPermissions('jj-edit is file-only');
+        throw vscode.FileSystemError.NoPermissions(t('jj-edit is file-only'));
     }
 
     createDirectory(): void {
-        throw vscode.FileSystemError.NoPermissions('jj-edit is file-only');
+        throw vscode.FileSystemError.NoPermissions(t('jj-edit is file-only'));
     }
 
     delete(): void {
-        throw vscode.FileSystemError.NoPermissions('jj-edit does not support delete');
+        throw vscode.FileSystemError.NoPermissions(t('jj-edit does not support delete'));
     }
 
     rename(): void {
-        throw vscode.FileSystemError.NoPermissions('jj-edit does not support rename');
+        throw vscode.FileSystemError.NoPermissions(t('jj-edit does not support rename'));
     }
 
     dispose(): void {

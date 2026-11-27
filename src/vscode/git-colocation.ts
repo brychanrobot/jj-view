@@ -5,6 +5,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { JjService } from '../core/jj-service';
+import { t } from '../core/l10n';
 import { getJjViewConfig, getWorkspaceConfig, updateJjViewConfig } from './config-utils';
 
 let hasRun = false;
@@ -47,10 +48,12 @@ export async function checkGitColocation(jj: JjService): Promise<void> {
         return;
     }
 
-    const disableAction = 'Disable Git Extension';
-    const ignoreAction = "Don't Show Again";
+    const disableAction = t('Disable Git Extension');
+    const ignoreAction = t("Don't Show Again");
     const result = await vscode.window.showInformationMessage(
-        'Colocated Jujutsu and Git repository detected. We recommend disabling the built-in Git extension to avoid conflicting source control views.',
+        t(
+            'Colocated Jujutsu and Git repository detected. We recommend disabling the built-in Git extension to avoid conflicting source control views.',
+        ),
         disableAction,
         ignoreAction,
     );

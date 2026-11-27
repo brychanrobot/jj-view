@@ -7,6 +7,7 @@ import type { LoggerChannel } from '../utils/output-channel';
 import type { AuthManageItem } from './code-forge-provider';
 import { type Disposable, type Event, EventEmitter } from './host/events';
 import type { HostEnvironment, HostHttpAuth, HostSecrets } from './host/host-environment';
+import { t } from './l10n';
 
 /**
  * A credential a forge provider passes to `host.http.fetch` as `auth`. Tokens
@@ -283,8 +284,8 @@ export class CodeForgeAuthManager implements Disposable {
         },
     ): Promise<void> {
         const supportsOAuth = this.host.auth.supportsOAuth !== false;
-        const signInLabel = options.signInLabel ?? 'Sign In';
-        const skipLabel = "Don't Sign In (Skip)";
+        const signInLabel = options.signInLabel ?? t('Sign In');
+        const skipLabel = t("Don't Sign In (Skip)");
         const choices: string[] = [];
         if (supportsOAuth) {
             choices.push(signInLabel);
@@ -364,7 +365,7 @@ export class CodeForgeAuthManager implements Disposable {
                 const providerName =
                     options.extensionInstaller?.providerName ||
                     providerId.charAt(0).toUpperCase() + providerId.slice(1);
-                void this.host.ui.showInformation(`Successfully authenticated with ${providerName}.`);
+                void this.host.ui.showInformation(t('Successfully authenticated with {0}.', providerName));
                 options.clearCache();
                 this._onDidAuthenticate.fire(providerId);
             }
@@ -392,16 +393,24 @@ export class CodeForgeAuthManager implements Disposable {
         }
 
         const { providerName, extensionName, extensionId } = extensionInstaller;
-        const installAction = `Install ${providerName} Extension`;
-        const patAction = alternativeChoice ? alternativeChoice.label : 'Enter PAT';
+        const installAction = t('Install {0} Extension', providerName);
+        const patAction = alternativeChoice ? alternativeChoice.label : t('Enter PAT');
         const choices = [installAction];
         if (alternativeChoice) {
             choices.push(patAction);
         }
 
         const message = alternativeChoice
-            ? `${providerName} authentication provider is not available. Please install the official '${extensionName}' extension or configure a Personal Access Token (PAT).`
-            : `${providerName} authentication provider is not available. Please install the official '${extensionName}' extension.`;
+            ? t(
+                  "{0} authentication provider is not available. Please install the official '{1}' extension or configure a Personal Access Token (PAT).",
+                  providerName,
+                  extensionName,
+              )
+            : t(
+                  "{0} authentication provider is not available. Please install the official '{1}' extension.",
+                  providerName,
+                  extensionName,
+              );
 
         const choice = await this.host.ui.showErrorMessage(message, ...choices);
         if (choice === installAction) {
@@ -435,7 +444,7 @@ export class CodeForgeAuthManager implements Disposable {
         if (isUnregistered && options?.extensionInstaller) {
             return this.promptInstallOrPat(options.extensionInstaller, options.alternativeChoice);
         } else {
-            void this.host.ui.showErrorMessage(`Authentication failed for ${providerId}: ${error}`);
+            void this.host.ui.showErrorMessage(t('Authentication failed for {0}: {1}', providerId, String(error)));
         }
         return undefined;
     }
@@ -474,17 +483,17 @@ export class CodeForgeAuthManager implements Disposable {
 
         if (supportsOAuth) {
             items.push({
-                label: hasOAuth ? '$(sign-in) Sign In Again (OAuth)' : '$(sign-in) Sign In (OAuth)',
+                label: hasOAuth ? `$(sign-in) ${t('Sign In Again (OAuth)')}` : `$(sign-in) ${t('Sign In (OAuth)')}`,
                 description: hasOAuth
-                    ? `Authenticate again or switch ${options.displayName} accounts`
-                    : `Authenticate with ${options.displayName} using OAuth`,
+                    ? t('Authenticate again or switch {0} accounts', options.displayName)
+                    : t('Authenticate with {0} using OAuth', options.displayName),
                 execute: async () => {
                     await this.performOAuthSignIn(providerId, options.scopes, {
                         hasOAuth,
                         clearCache: options.clearCache,
                         extensionInstaller: options.extensionInstaller,
                         alternativeChoice: {
-                            label: 'Enter PAT',
+                            label: t('Enter PAT'),
                             execute: options.promptForPat,
                         },
                     });
@@ -493,10 +502,12 @@ export class CodeForgeAuthManager implements Disposable {
         }
 
         items.push({
-            label: hasPat ? '$(key) Update Personal Access Token (PAT)' : '$(key) Enter Personal Access Token (PAT)',
+            label: hasPat
+                ? `$(key) ${t('Update Personal Access Token (PAT)')}`
+                : `$(key) ${t('Enter Personal Access Token (PAT)')}`,
             description: hasPat
-                ? 'Update configured Personal Access Token'
-                : `Configure a personal access token for ${options.displayName}`,
+                ? t('Update configured Personal Access Token')
+                : t('Configure a personal access token for {0}', options.displayName),
             execute: async () => {
                 await options.promptForPat();
             },
@@ -504,18 +515,18 @@ export class CodeForgeAuthManager implements Disposable {
 
         if (hasPat) {
             items.push({
-                label: '$(trash) Clear Personal Access Token (PAT)',
-                description: 'Delete the configured Personal Access Token',
+                label: `$(trash) ${t('Clear Personal Access Token (PAT)')}`,
+                description: t('Delete the configured Personal Access Token'),
                 execute: async () => {
                     try {
                         await this.secrets.delete(options.secretTokenKey);
                         void this.host.ui.showInformation(
-                            `Successfully cleared stored ${options.displayName} Personal Access Token.`,
+                            t('Successfully cleared stored {0} Personal Access Token.', options.displayName),
                         );
                         options.clearCache();
                     } catch (e) {
                         void this.host.ui.showErrorMessage(
-                            `Failed to clear ${options.displayName} Personal Access Token: ${e}`,
+                            t('Failed to clear {0} Personal Access Token: {1}', options.displayName, String(e)),
                         );
                     }
                 },

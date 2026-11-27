@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { maybeFormatDescriptionOnSave } from './command-utils';
 
 export interface CommitPromptPayload {
@@ -16,8 +17,8 @@ export async function commitPromptCommand(ctx: CommandContext, payload?: CommitP
         const defaultValue = payload?.initialValue || (await jj.getDescription('@'));
 
         const input = await ctx.host.ui.showInputBox({
-            prompt: 'Commit message',
-            placeHolder: 'Description of the change...',
+            prompt: t('Commit message'),
+            placeHolder: t('Description of the change...'),
             value: defaultValue,
         });
 
@@ -26,9 +27,9 @@ export async function commitPromptCommand(ctx: CommandContext, payload?: CommitP
         }
 
         const message = await maybeFormatDescriptionOnSave(input, ctx);
-        await ctx.host.ui.withProgress('Committing...', () => jj.commit(message));
+        await ctx.host.ui.withProgress(t('Committing...'), () => jj.commit(message));
         await ctx.repo.refresh({ reason: 'after commit' });
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Error committing change', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Error committing change'), ctx.repo.jj, ctx.log);
     }
 }

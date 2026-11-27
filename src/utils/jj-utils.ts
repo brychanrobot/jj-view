@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { t } from '../core/l10n';
+
 /**
  * Converts a JJ Change-Id (reverse hex, k-z) to standard Hex (0-f).
  * JJ uses 'z' for 0, 'y' for 1, ..., 'k' for 15.
@@ -60,7 +62,7 @@ export function formatCommitTitle(
     const displayLen = Math.max(minLen, commit.change_id_shortest?.length || 0);
     const shortId = commit.change_id.substring(0, displayLen);
     const offsetSuffix = commit.is_divergent ? `⧸${commit.change_id_offset}` : '';
-    return `Commit: ${shortId}${offsetSuffix}`;
+    return t('Commit: {0}', `${shortId}${offsetSuffix}`);
 }
 
 /**

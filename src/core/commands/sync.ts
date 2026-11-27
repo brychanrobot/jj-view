@@ -4,6 +4,7 @@
  */
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export interface ResolvedSyncCommand {
     subcommand: string;
@@ -28,18 +29,18 @@ export async function syncCommand(ctx: CommandContext): Promise<void> {
     try {
         const { subcommand, commandArgs } = resolveSyncCommand(customCommand);
 
-        await ui.withProgress('Syncing...', () => repo.jj.sync(subcommand, ...commandArgs));
+        await ui.withProgress(t('Syncing...'), () => repo.jj.sync(subcommand, ...commandArgs));
 
         await repo.refresh({ reason: 'sync' });
         repo.codeForge?.requestRefreshWithBackoffs?.();
 
-        await ui.showInformation('Sync successful');
+        await ui.showInformation(t('Sync successful'));
     } catch (e: unknown) {
-        const CONFIGURE = 'Configure Sync...';
-        const extraActions = hasCustomCommand ? [] : [CONFIGURE];
-        const selection = await showJjError(ui, e, 'Sync failed', repo.jj, ctx.log, extraActions);
+        const configureAction = t('Configure Sync...');
+        const extraActions = hasCustomCommand ? [] : [configureAction];
+        const selection = await showJjError(ui, e, t('Sync failed'), repo.jj, ctx.log, extraActions);
 
-        if (selection === CONFIGURE) {
+        if (selection === configureAction) {
             await nav.openSettings('jj-view.syncCommand');
         }
     }

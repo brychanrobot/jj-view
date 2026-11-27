@@ -7,6 +7,7 @@ import { showJjError } from '../host/ui-helpers';
 import type { JjRepository } from '../jj-repository';
 import type { JjService } from '../jj-service';
 import type { JjLogEntry } from '../jj-types';
+import { t } from '../l10n';
 import {
     buildStackPushArgs,
     isEligibleForAutoStackedUpload,
@@ -150,12 +151,12 @@ export async function uploadCommand(ctx: CommandContext, payload?: UploadPayload
                 }
             }
             const displayRev = rev ? (rev.length > 12 ? rev.substring(0, 8) : rev) : undefined;
-            const title = displayRev ? `Uploading revision ${displayRev}...` : 'Uploading...';
+            const title = displayRev ? t('Uploading revision {0}...', displayRev) : t('Uploading...');
 
             await ui.withProgress(title, () => providerUploadRevision(rev, repo.jj));
             await repo.refresh();
             repo.codeForge.requestRefreshWithBackoffs();
-            await ui.showInformation('Upload successful');
+            await ui.showInformation(t('Upload successful'));
             return;
         }
 
@@ -167,24 +168,24 @@ export async function uploadCommand(ctx: CommandContext, payload?: UploadPayload
         );
 
         if (!subcommand) {
-            throw new Error('Invalid upload command configuration.');
+            throw new Error(t('Invalid upload command configuration.'));
         }
 
         const displayRev = revision ? (revision.length > 12 ? revision.substring(0, 8) : revision) : undefined;
-        const title = displayRev ? `Uploading revision ${displayRev}...` : 'Uploading...';
+        const title = displayRev ? t('Uploading revision {0}...', displayRev) : t('Uploading...');
 
         await ui.withProgress(title, () => repo.jj.upload(uploadRevision, subcommand, ...commandArgs));
 
         await repo.refresh();
         repo.codeForge.requestRefreshWithBackoffs();
 
-        await ui.showInformation('Upload successful');
+        await ui.showInformation(t('Upload successful'));
     } catch (e: unknown) {
-        const CONFIGURE = 'Configure Upload...';
-        const extraActions = hasCustomCommand ? [] : [CONFIGURE];
-        const selection = await showJjError(ui, e, 'Upload failed', repo.jj, ctx.log, extraActions);
+        const configureAction = t('Configure Upload...');
+        const extraActions = hasCustomCommand ? [] : [configureAction];
+        const selection = await showJjError(ui, e, t('Upload failed'), repo.jj, ctx.log, extraActions);
 
-        if (selection === CONFIGURE) {
+        if (selection === configureAction) {
             await nav.openSettings('jj-view.uploadCommand');
         }
     }

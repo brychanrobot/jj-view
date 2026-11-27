@@ -23,6 +23,7 @@ import {
 } from '../host/webview-rpc-dispatcher';
 import type { JjRepository } from '../jj-repository';
 import type { JjLogEntry, JjStatusEntry } from '../jj-types';
+import { t } from '../l10n';
 
 export interface CommitDetailsControllerOptions {
     logger?: LoggerChannel;
@@ -413,7 +414,7 @@ export class CommitDetailsController implements Disposable {
         const oldSelection = this._lastPushedSelection;
 
         this._options?.onEditRecorded?.({
-            label: 'Edit Description',
+            label: t('Edit Description'),
             undo: () => {
                 this.applyUndoRedo(oldText, oldSelection);
             },
@@ -568,7 +569,7 @@ export class CommitDetailsController implements Disposable {
                         return;
                     }
                     this._options?.onEditRecorded?.({
-                        label: 'Edit Description',
+                        label: t('Edit Description'),
                         undo: () => {
                             this.applyUndoRedo(savedDescription, { start: 0, end: 0 });
                         },
@@ -583,7 +584,7 @@ export class CommitDetailsController implements Disposable {
         } catch (err) {
             this._logger?.error(`[CommitDetailsController] Failed to save commit ${this.changeId}`, toError(err));
             this._receiver.sender.saveFailed();
-            await showJjError(this._host.ui, err, 'Failed to save commit description', this.repo?.jj, this._logger);
+            await showJjError(this._host.ui, err, t('Failed to save commit description'), this.repo?.jj, this._logger);
             return false;
         }
     }

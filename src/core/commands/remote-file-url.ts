@@ -12,6 +12,7 @@ import {
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
 import type { JjService } from '../jj-service';
+import { t } from '../l10n';
 import { normalizeRepoSeparators, pathBasename, pathJoin, trimSeparators } from '../path-utils';
 import { decodeJjViewQuery, getFsPathFromUri, getRevisionFromUri, getUriParams, Uri } from '../uri-utils';
 
@@ -51,10 +52,10 @@ async function isNonRootRevision(jj: JjService, revset: string): Promise<boolean
 async function resolveParentRevision(jj: JjService, revision: string): Promise<string | undefined> {
     const entries = await jj.getLog({ revision, limit: 2, omitChanges: true });
     if (entries.length === 0) {
-        throw new Error(`Revision '${revision}' could not be found.`);
+        throw new Error(t("Revision '{0}' could not be found.", revision));
     }
     if (entries.length > 1) {
-        throw new Error(`Revision '${revision}' matches multiple commits.`);
+        throw new Error(t("Revision '{0}' matches multiple commits.", revision));
     }
     const target = entries[0];
     if (isZeroCommitId(target.commit_id)) {
@@ -93,10 +94,10 @@ export async function resolveCommitShaForRemoteLink(jj: JjService, revision?: st
 
     const entries = await jj.getLog({ revision: trimmedRevision, limit: 2, omitChanges: true });
     if (entries.length === 0) {
-        throw new Error(`Revision '${trimmedRevision}' could not be found.`);
+        throw new Error(t("Revision '{0}' could not be found.", trimmedRevision));
     }
     if (entries.length > 1) {
-        throw new Error(`Revision '${trimmedRevision}' matches multiple commits.`);
+        throw new Error(t("Revision '{0}' matches multiple commits.", trimmedRevision));
     }
 
     const target = entries[0];
@@ -185,7 +186,7 @@ async function adjustRevisionForDeletedFile(
     }
     const parentSha = await resolveParentRevision(jj, revision);
     if (!parentSha) {
-        void ctx.host.ui.showWarning('Cannot generate a remote file link for the root commit.');
+        void ctx.host.ui.showWarning(t('Cannot generate a remote file link for the root commit.'));
         return { aborted: true };
     }
     return { revision: parentSha, aborted: false };
@@ -198,11 +199,11 @@ async function resolveValidatedRepoRelativePath(
 ): Promise<string | undefined> {
     const relativePath = await ctx.repo.jj.resolveRepoRelativePath(fsPath);
     if (relativePath === undefined) {
-        void ctx.host.ui.showWarning(`File '${label}' is outside the Jujutsu repository.`);
+        void ctx.host.ui.showWarning(t("File '{0}' is outside the Jujutsu repository.", label));
         return undefined;
     }
     if (relativePath.length === 0) {
-        void ctx.host.ui.showWarning('Select a file rather than a folder to link on the remote.');
+        void ctx.host.ui.showWarning(t('Select a file rather than a folder to link on the remote.'));
         return undefined;
     }
     return relativePath;
@@ -232,7 +233,7 @@ async function resolveTargetFromUri(
             .stat(pathJoin([repoRoot, relativePath], platform))
             .catch(() => undefined);
         if (stat?.isDirectory()) {
-            void ctx.host.ui.showWarning('Select a file rather than a folder to link on the remote.');
+            void ctx.host.ui.showWarning(t('Select a file rather than a folder to link on the remote.'));
             return undefined;
         }
 
@@ -244,7 +245,7 @@ async function resolveTargetFromUri(
     }
 
     if (uri.scheme !== 'jj-view' && uri.scheme !== 'jj-edit') {
-        void ctx.host.ui.showWarning('Open or select a repository file to generate a remote link.');
+        void ctx.host.ui.showWarning(t('Open or select a repository file to generate a remote link.'));
         return undefined;
     }
 
@@ -274,7 +275,7 @@ async function resolveTargetFromUri(
     if (!query) {
         const fallbackRev = explicitRevision || params.get('jj-revision');
         if (!fallbackRev) {
-            void ctx.host.ui.showWarning('Could not parse revision information from document URI.');
+            void ctx.host.ui.showWarning(t('Could not parse revision information from document URI.'));
             return undefined;
         }
         const adjusted = await adjustRevisionForDeletedFile(ctx, fallbackRev, fileStatus);
@@ -285,7 +286,7 @@ async function resolveTargetFromUri(
     }
 
     if (query.mode === 'text') {
-        void ctx.host.ui.showWarning('Cannot generate a remote link for a virtual text document.');
+        void ctx.host.ui.showWarning(t('Cannot generate a remote link for a virtual text document.'));
         return undefined;
     }
 
@@ -293,7 +294,7 @@ async function resolveTargetFromUri(
         if (query.side === 'left') {
             const parentSha = await resolveParentRevision(jj, query.base);
             if (!parentSha) {
-                void ctx.host.ui.showWarning('Cannot generate a remote file link for the root commit.');
+                void ctx.host.ui.showWarning(t('Cannot generate a remote file link for the root commit.'));
                 return undefined;
             }
             return { relativePath, revision: parentSha };
@@ -316,7 +317,7 @@ async function resolveTargetFromUri(
     if (query.mode === 'uploaded') {
         const uploadedRev = query.commitId || query.remoteRevision || query.changeId;
         if (!uploadedRev) {
-            void ctx.host.ui.showWarning('Could not resolve a remote revision for the uploaded file.');
+            void ctx.host.ui.showWarning(t('Could not resolve a remote revision for the uploaded file.'));
             return undefined;
         }
         if (GIT_HEX_SHA_REGEX.test(uploadedRev)) {
@@ -326,7 +327,7 @@ async function resolveTargetFromUri(
     }
 
     if (query.revision === 'none') {
-        void ctx.host.ui.showWarning('File does not exist in this revision.');
+        void ctx.host.ui.showWarning(t('File does not exist in this revision.'));
         return undefined;
     }
 
@@ -351,7 +352,7 @@ async function resolveFileTarget(
         if (!normalizedPath) {
             if (payload.isRepoRelative) {
                 void ctx.host.ui.showWarning(
-                    `File '${pathBasename(payload.filePath, platform)}' is outside the Jujutsu repository.`,
+                    t("File '{0}' is outside the Jujutsu repository.", pathBasename(payload.filePath, platform)),
                 );
             }
             return undefined;
@@ -373,7 +374,7 @@ async function resolveFileTarget(
         return await resolveTargetFromUri(ctx, activeUri, payload?.revision, payload?.fileStatus);
     }
 
-    void ctx.host.ui.showWarning('No file selected to link on the remote.');
+    void ctx.host.ui.showWarning(t('No file selected to link on the remote.'));
     return undefined;
 }
 
@@ -428,7 +429,7 @@ export async function resolveRemoteFileUrl(
     const preferredRemote = remotes.find((r) => r.name === 'origin') ?? remotes[0];
 
     if (!preferredRemote && !gerritHost?.trim()) {
-        void ctx.host.ui.showWarning('No Git remote is configured for this repository.');
+        void ctx.host.ui.showWarning(t('No Git remote is configured for this repository.'));
         return undefined;
     }
 
@@ -439,7 +440,7 @@ export async function resolveRemoteFileUrl(
         settings: { gerritHost, gerritProject, gitlabHost },
     });
     if (!remoteTarget) {
-        void ctx.host.ui.showWarning('Could not determine a remote web URL for this repository.');
+        void ctx.host.ui.showWarning(t('Could not determine a remote web URL for this repository.'));
         return undefined;
     }
 
@@ -448,14 +449,14 @@ export async function resolveRemoteFileUrl(
         if (fileTarget.revision) {
             const nonRoot = await isNonRootRevision(jj, fileTarget.revision);
             if (!nonRoot) {
-                void ctx.host.ui.showWarning('Cannot generate a remote file link for the root commit.');
+                void ctx.host.ui.showWarning(t('Cannot generate a remote file link for the root commit.'));
                 return undefined;
             }
         }
 
         commitSha = await resolveCommitShaForRemoteLink(jj, fileTarget.revision);
         if (!commitSha) {
-            void ctx.host.ui.showWarning('Could not find a non-root commit to link on the remote.');
+            void ctx.host.ui.showWarning(t('Could not find a non-root commit to link on the remote.'));
             return undefined;
         }
     }
@@ -479,7 +480,7 @@ export async function openFileOnRemoteCommand(ctx: CommandContext, payload?: Rem
         }
         await ctx.host.nav.openExternal(Uri.parse(resolved.url));
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to open file on remote', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to open file on remote'), ctx.repo.jj, ctx.log);
     }
 }
 
@@ -490,8 +491,8 @@ export async function copyRemoteFileUrlCommand(ctx: CommandContext, payload?: Re
             return;
         }
         await ctx.host.nav.copyToClipboard(resolved.url);
-        void ctx.host.ui.showInformation(`Copied remote link for ${resolved.relativePath}.`);
+        void ctx.host.ui.showInformation(t('Copied remote link for {0}.', resolved.relativePath));
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to copy remote file link', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to copy remote file link'), ctx.repo.jj, ctx.log);
     }
 }

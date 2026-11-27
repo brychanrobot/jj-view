@@ -11,6 +11,7 @@ import { ScmContextValue } from './jj-context-keys';
 import type { JjRepository } from './jj-repository';
 import type { JjService } from './jj-service';
 import type { CommitParent, JjLogEntry, JjStatusEntry } from './jj-types';
+import { t } from './l10n';
 import { createRepoFileUri, encodeJjViewQuery, getRepoRelativePath, getRevisionFromUri, type Uri } from './uri-utils';
 
 export interface ScmAncestorEntry {
@@ -307,7 +308,7 @@ export class ScmModel implements Disposable {
             !parentEntry.parents[0].is_immutable;
 
         const shortId = formatDisplayChangeId(parentEntry.change_id, parentEntry.change_id_shortest, minChangeIdLength);
-        const subject = this.extractDescriptionSubject(parentEntry.description) || '(no description)';
+        const subject = this.extractDescriptionSubject(parentEntry.description) || t('(no description)');
         const label = `${prefix}: ${shortId} - ${subject}`;
 
         const groupFlags: string[] = [
@@ -363,7 +364,7 @@ export class ScmModel implements Disposable {
 
     private computeWorkingCopyLabel(currentEntry: JjLogEntry | undefined, minChangeIdLength: number): string {
         if (!currentEntry) {
-            return 'Working Copy';
+            return t('Working Copy');
         }
         const shortId = formatDisplayChangeId(
             currentEntry.change_id,
@@ -371,7 +372,7 @@ export class ScmModel implements Disposable {
             minChangeIdLength,
         );
         const subject = this.extractDescriptionSubject(currentEntry.description);
-        return subject ? `Working Copy: ${shortId} - ${subject}` : `Working Copy: ${shortId}`;
+        return subject ? t('Working Copy: {0} - {1}', shortId, subject) : t('Working Copy: {0}', shortId);
     }
 
     private computeWorkingCopyContextValue(currentEntry: JjLogEntry | undefined): string {

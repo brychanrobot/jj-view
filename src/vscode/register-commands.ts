@@ -78,6 +78,7 @@ import { TOGGLEABLE_COMMIT_ACTIONS } from '../core/host/ipc/log-view-schemas';
 import { resolveRepository } from '../core/host/ui-helpers';
 import type { JjRepository } from '../core/jj-repository';
 import type { JjRepositoryManager } from '../core/jj-repository-manager';
+import { t } from '../core/l10n';
 import type { LoggerChannel } from '../utils/output-channel';
 import { createAbandonPayload } from './payloads/abandon.payload';
 import { createAbsorbPayload } from './payloads/absorb.payload';
@@ -194,7 +195,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
                 const payload = payloadCreator(args, resolved.scm);
                 return await handler(cmdCtx, payload);
             } else {
-                const message = `[Command Error] Failed to resolve repository for command: ${commandId}`;
+                const message = t('[Command Error] Failed to resolve repository for command: {0}', commandId);
                 outputChannel.error(message);
                 await host.ui.showErrorMessage(message);
                 return;
@@ -213,7 +214,7 @@ export function registerCommands(options: RegisterCommandsOptions): void {
                 const cmdCtx = new VSCodeCommandContext(resolved.repo, host, outputChannel, commentsManager);
                 return await handler(cmdCtx, ...args);
             } else {
-                const message = `[Command Error] Failed to resolve repository for command: ${commandId}`;
+                const message = t('[Command Error] Failed to resolve repository for command: {0}', commandId);
                 outputChannel.error(message);
                 await host.ui.showErrorMessage(message);
                 return;

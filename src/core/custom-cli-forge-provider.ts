@@ -32,6 +32,7 @@ import { type Event, EventEmitter } from './host/events';
 import type { HostEnvironment } from './host/host-environment';
 import type { JjService } from './jj-service';
 import type { CodeForgeChangeInfo } from './jj-types';
+import { t } from './l10n';
 
 function computeThreadDraftMetrics(threads: CodeForgeCommentThread[]): {
     draftComments: number;
@@ -71,7 +72,7 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     public readonly priority = -10;
 
     private _id = 'custom';
-    private _displayName = 'Custom Forge';
+    private _displayName: string | undefined;
     private _changeTerm: 'CL' | 'PR' | 'Change' = 'CL';
     private _uploadModel: 'revision' | 'branch' | 'branch-stack' = 'revision';
     private _managedBookmarkRegex?: RegExp;
@@ -105,7 +106,7 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     }
 
     public get displayName(): string {
-        return this._displayName;
+        return this._displayName ?? t('Custom Forge');
     }
 
     public get changeTerm(): 'CL' | 'PR' | 'Change' {
@@ -395,7 +396,7 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     public async uploadRevision(revision: string, jj: JjService): Promise<string> {
         const adapterCommand = this.getAdapterCommand();
         if (!adapterCommand) {
-            throw new Error('Code forge adapter command is not configured.');
+            throw new Error(t('Code forge adapter command is not configured.'));
         }
 
         if (!this.workspaceRoot) {
@@ -492,12 +493,12 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     ): Promise<CodeForgeComment> {
         const adapterCommand = this.getAdapterCommand();
         if (!adapterCommand) {
-            throw new Error('Code forge adapter command is not configured.');
+            throw new Error(t('Code forge adapter command is not configured.'));
         }
 
         const system = this.host.system;
         if (!system) {
-            throw new Error('Host system is unavailable.');
+            throw new Error(t('Host system is unavailable.'));
         }
 
         const args = ['reply-comment', '--change-id', changeId, '--thread-id', thread.id, '--body', body];
@@ -523,12 +524,12 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     ): Promise<void> {
         const adapterCommand = this.getAdapterCommand();
         if (!adapterCommand) {
-            throw new Error('Code forge adapter command is not configured.');
+            throw new Error(t('Code forge adapter command is not configured.'));
         }
 
         const system = this.host.system;
         if (!system) {
-            throw new Error('Host system is unavailable.');
+            throw new Error(t('Host system is unavailable.'));
         }
 
         await system.process.execFile(

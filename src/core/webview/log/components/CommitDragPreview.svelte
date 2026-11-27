@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import { getChangeIdDisplayLength, shortenChangeId } from '../../../../utils/jj-utils';
+import { t } from '../../../l10n';
 import {
     type DragActionModifier,
     DUPLICATE_MODIFIER,
@@ -58,7 +59,7 @@ const showDescendantsBadge = $derived(includesDescendants && descendantCount > 0
         <!-- Content Area -->
         <div class="content-area">
             <!-- Row 1: Description -->
-            <div class="description-row">{commit.description || '(no description)'}</div>
+            <div class="description-row">{commit.description || t('(no description)')}</div>
 
             <!-- Row 2: ID + Status -->
             <div class="id-status-row">
@@ -69,7 +70,11 @@ const showDescendantsBadge = $derived(includesDescendants && descendantCount > 0
                 <span class="dot-separator">•</span>
                 <span class="action-label" style:color={activeColor}>{activeModifier.label}</span>
                 {#if showDescendantsBadge}
-                    <span class="descendants-pill">+{descendantCount} {descendantCount === 1 ? 'child' : 'children'}</span>
+                    <span class="descendants-pill">
+                        {descendantCount === 1
+                            ? t('+{0} child', descendantCount)
+                            : t('+{0} children', descendantCount)}
+                    </span>
                 {/if}
             </div>
         </div>

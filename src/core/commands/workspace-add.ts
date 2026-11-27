@@ -6,6 +6,7 @@
 import path from 'pathe';
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { Uri } from '../uri-utils';
 import { getErrorMessage } from './command-utils';
 
@@ -25,14 +26,14 @@ export async function workspaceAddCommand(ctx: CommandContext): Promise<void> {
 
         // 3. Prompt for workspace name
         const workspaceName = await ctx.host.ui.showInputBox({
-            prompt: 'Enter a name for the new workspace',
-            placeHolder: 'e.g. my-feature',
+            prompt: t('Enter a name for the new workspace'),
+            placeHolder: t('e.g. my-feature'),
             validateInput: (value) => {
                 if (!value || value.trim().length === 0) {
-                    return 'Workspace name is required';
+                    return t('Workspace name is required');
                 }
                 if (/[<>:"/\\|?*]/.test(value)) {
-                    return 'Workspace name contains invalid characters';
+                    return t('Workspace name contains invalid characters');
                 }
                 return null;
             },
@@ -45,7 +46,7 @@ export async function workspaceAddCommand(ctx: CommandContext): Promise<void> {
         const destination = path.join(workspacesLocation, workspaceName);
 
         // 4. Run jj workspace add
-        await ctx.host.ui.withProgress(`Creating workspace "${workspaceName}"...`, async () => {
+        await ctx.host.ui.withProgress(t('Creating workspace "{0}"...', workspaceName), async () => {
             // Ensure the parent directory (workspacesLocation) exists
             if (ctx.host.system?.fs) {
                 await ctx.host.system.fs.mkdir(workspacesLocation, { recursive: true });
@@ -56,10 +57,13 @@ export async function workspaceAddCommand(ctx: CommandContext): Promise<void> {
         await ctx.repo.refresh();
 
         // 5. Success notification with "Open" action
-        const OPEN = 'Open Workspace';
-        const result = await ctx.host.ui.showInformation(`Workspace "${workspaceName}" created successfully.`, OPEN);
+        const openAction = t('Open Workspace');
+        const result = await ctx.host.ui.showInformation(
+            t('Workspace "{0}" created successfully.', workspaceName),
+            openAction,
+        );
 
-        if (result === OPEN) {
+        if (result === openAction) {
             const uri = Uri.file(destination);
             await ctx.host.nav.openFolder(uri, true);
         }
@@ -67,8 +71,8 @@ export async function workspaceAddCommand(ctx: CommandContext): Promise<void> {
         const message = getErrorMessage(e);
         await showJjError(
             ctx.host.ui,
-            new Error(`Failed to create workspace: ${message}`),
-            'Workspace Add Error',
+            new Error(t('Failed to create workspace: {0}', message)),
+            t('Workspace Add Error'),
             ctx.repo.jj,
             ctx.log,
         );

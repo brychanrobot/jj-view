@@ -5,6 +5,7 @@
 
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { Uri } from '../uri-utils';
 import { resolveWorkspaceName } from './workspace-utils';
 
@@ -48,7 +49,9 @@ async function openWorkspace(
         const uri = Uri.file(workspacePath);
         await ctx.host.nav.openFolder(uri, forceNewWindow);
     } catch (e: unknown) {
-        const prefix = workspaceName ? `Failed to open workspace "${workspaceName}"` : 'Failed to resolve workspace';
+        const prefix = workspaceName
+            ? t('Failed to open workspace "{0}"', workspaceName)
+            : t('Failed to resolve workspace');
         await showJjError(ctx.host.ui, e, prefix, ctx.repo.jj, ctx.log);
     }
 }

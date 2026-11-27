@@ -5,6 +5,7 @@
 
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 
 export interface NewBeforePayload {
     revisions: string[];
@@ -16,8 +17,8 @@ export async function newBeforeCommand(ctx: CommandContext, payload?: NewBeforeP
     if (revisions.length === 0) {
         await showJjError(
             ctx.host.ui,
-            new Error('No commit selected to create a new change before.'),
-            'New Before Error',
+            new Error(t('No commit selected to create a new change before.')),
+            t('New Before Error'),
             ctx.repo.jj,
             ctx.log,
         );
@@ -25,13 +26,13 @@ export async function newBeforeCommand(ctx: CommandContext, payload?: NewBeforeP
     }
 
     try {
-        await ctx.host.ui.withProgress('Creating new change...', () => ctx.repo.jj.new({ insertBefore: revisions }));
+        await ctx.host.ui.withProgress(t('Creating new change...'), () => ctx.repo.jj.new({ insertBefore: revisions }));
         await ctx.repo.refresh();
     } catch (e: unknown) {
         await showJjError(
             ctx.host.ui,
             e,
-            `Error creating new commit before ${revisions.join(', ')}`,
+            t('Error creating new commit before {0}', revisions.join(', ')),
             ctx.repo.jj,
             ctx.log,
         );

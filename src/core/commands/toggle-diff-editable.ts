@@ -5,6 +5,7 @@
 import type { CommandContext } from '../host/command-context';
 import type { HostDiffTab } from '../host/host-environment';
 import { showJjError } from '../host/ui-helpers';
+import { t } from '../l10n';
 import { normalizeRepoSeparators } from '../path-utils';
 import {
     createRepoFileUri,
@@ -106,34 +107,34 @@ export async function enableDiffEditingCommand(
         }
 
         if (isLeftPaneOnly) {
-            void ctx.host.ui.showInformation('Cannot edit the original (left) side of a diff.');
+            void ctx.host.ui.showInformation(t('Cannot edit the original (left) side of a diff.'));
             return;
         }
 
         const query = decodeJjViewQuery(targetUri);
         if (query.mode === 'diff' && query.side === 'left') {
-            void ctx.host.ui.showInformation('Cannot edit the parent (left) side of a diff.');
+            void ctx.host.ui.showInformation(t('Cannot edit the parent (left) side of a diff.'));
             return;
         }
         if (query.mode === 'uploaded' || query.mode === 'text') {
-            void ctx.host.ui.showInformation('Cannot edit a read-only preview document.');
+            void ctx.host.ui.showInformation(t('Cannot edit a read-only preview document.'));
             return;
         }
 
         const revision = getRevisionFromUri(targetUri);
         if (!revision || revision === 'none' || /^0{7,64}$/.test(revision)) {
-            void ctx.host.ui.showInformation('Cannot edit file: no editable revision associated with this view.');
+            void ctx.host.ui.showInformation(t('Cannot edit file: no editable revision associated with this view.'));
             return;
         }
 
         const entries = await ctx.repo.jj.getLog({ revision, limit: 2, omitChanges: true });
         if (entries.length > 1) {
-            void ctx.host.ui.showWarning(`Cannot edit file: revision "${revision}" matches multiple commits.`);
+            void ctx.host.ui.showWarning(t('Cannot edit file: revision "{0}" matches multiple commits.', revision));
             return;
         }
         const entry = entries[0];
         if (!entry || entry.is_immutable) {
-            void ctx.host.ui.showWarning('Cannot edit file: revision is immutable.');
+            void ctx.host.ui.showWarning(t('Cannot edit file: revision is immutable.'));
             return;
         }
 
@@ -149,7 +150,7 @@ export async function enableDiffEditingCommand(
             (change) => change.status === 'deleted' && normalizeRepoSeparators(change.path, platform) === cleanPath,
         );
         if (isDeletedInRevision) {
-            void ctx.host.ui.showInformation('Cannot edit a deleted file.');
+            void ctx.host.ui.showInformation(t('Cannot edit a deleted file.'));
             return;
         }
 
@@ -172,7 +173,7 @@ export async function enableDiffEditingCommand(
 
         await closeReplacedTab(ctx, target);
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to enable diff editing', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to enable diff editing'), ctx.repo.jj, ctx.log);
     }
 }
 
@@ -197,7 +198,7 @@ export async function disableDiffEditingCommand(
         const revision = getRevisionFromUri(targetUri);
         if (!revision || revision === 'none' || /^0{7,64}$/.test(revision)) {
             void ctx.host.ui.showInformation(
-                'Cannot switch file to read-only: no revision is associated with this view.',
+                t('Cannot switch file to read-only: no revision is associated with this view.'),
             );
             return;
         }
@@ -224,6 +225,6 @@ export async function disableDiffEditingCommand(
 
         await closeReplacedTab(ctx, target);
     } catch (err: unknown) {
-        await showJjError(ctx.host.ui, err, 'Failed to switch diff to read-only', ctx.repo.jj, ctx.log);
+        await showJjError(ctx.host.ui, err, t('Failed to switch diff to read-only'), ctx.repo.jj, ctx.log);
     }
 }

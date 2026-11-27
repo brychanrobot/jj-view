@@ -22,7 +22,7 @@ import { JjMergeService } from '../core/jj-merge-service';
 import { JjProcessTracker } from '../core/jj-process-tracker';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { JjViewFsService } from '../core/jj-view-fs-service';
-import { configureL10n } from '../core/l10n';
+import { configureL10n, t } from '../core/l10n';
 import { resolveJjBinary } from '../utils/binary-utils';
 import { toError } from '../utils/error-utils';
 import { type LoggerChannel, OutputChannel } from '../utils/output-channel';
@@ -88,10 +88,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
         try {
             resolvedPath = await resolveJjBinary(preferredPath, workspaceRoot);
             if (!resolvedPath) {
-                errorMessage = `Could not find 'jj' binary. Please ensure 'jj' is installed and in your PATH, or configure its path manually.`;
+                errorMessage = t(
+                    "Could not find 'jj' binary. Please ensure 'jj' is installed and in your PATH, or configure its path manually.",
+                );
             }
         } catch (e: unknown) {
-            errorMessage = `Invalid 'jj' binary configuration: ${toError(e).message}`;
+            errorMessage = t("Invalid 'jj' binary configuration: {0}", toError(e).message);
         }
 
         if (resolvedPath) {
@@ -103,9 +105,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     };
 
     const showBinaryError = (message: string) => {
-        const CONFIGURE = 'Configure Path';
-        hostEnvironment.ui.showErrorMessage(message, CONFIGURE).then((selection) => {
-            if (selection === CONFIGURE) {
+        const configureAction = t('Configure Path');
+        hostEnvironment.ui.showErrorMessage(message, configureAction).then((selection) => {
+            if (selection === configureAction) {
                 hostEnvironment.nav.openSettings('jj-view.binaryPath');
             }
         });
@@ -151,8 +153,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
         const showProcessMonitor = hostEnvironment.config.get<boolean>('showProcessMonitorPanel', false);
         const metrics = processTracker.getMetrics();
         if (showProcessMonitor && metrics.activeCount > 0) {
-            processStatusBarItem.text = `$(sync~spin) JJ: ${metrics.activeCount} running`;
-            processStatusBarItem.tooltip = `${metrics.activeCount} JJ process(es) running. Click to open Process Monitor.`;
+            processStatusBarItem.text = `$(sync~spin) ${t('JJ: {0} running', metrics.activeCount)}`;
+            processStatusBarItem.tooltip = t(
+                '{0} JJ process(es) running. Click to open Process Monitor.',
+                metrics.activeCount,
+            );
             processStatusBarItem.show();
         } else {
             processStatusBarItem.hide();
@@ -248,12 +253,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             const focused = repositoryManager.focusedRepository;
             const activeProvider = focused?.codeForge.activeProvider;
             if (!activeProvider) {
-                vscode.window.showErrorMessage('No active code forge provider detected.');
+                vscode.window.showErrorMessage(t('No active code forge provider detected.'));
                 return;
             }
             if (!activeProvider.isAuthManageable) {
                 vscode.window.showInformationMessage(
-                    `Authentication management is not supported for ${activeProvider.displayName}.`,
+                    t('Authentication management is not supported for {0}.', activeProvider.displayName),
                 );
                 return;
             }
@@ -265,13 +270,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             if (!(await activeProvider.hasAuth?.())) {
                 items.push({
                     label: isSkipped
-                        ? '$(pass) Enable Authentication Prompts'
-                        : '$(circle-slash) Disable Authentication Prompts',
-                    description: `Currently ${isSkipped ? 'disabled (skipped)' : 'enabled'} for ${activeProvider.displayName}`,
+                        ? `$(pass) ${t('Enable Authentication Prompts')}`
+                        : `$(circle-slash) ${t('Disable Authentication Prompts')}`,
+                    description: isSkipped
+                        ? t('Currently disabled (skipped) for {0}', activeProvider.displayName)
+                        : t('Currently enabled for {0}', activeProvider.displayName),
                     execute: async () => {
                         await authManager.setAuthSkipped(providerId, !isSkipped);
                         vscode.window.showInformationMessage(
-                            `Authentication prompts for ${activeProvider.displayName} have been ${!isSkipped ? 'disabled' : 'enabled'}.`,
+                            !isSkipped
+                                ? t('Authentication prompts for {0} have been disabled.', activeProvider.displayName)
+                                : t('Authentication prompts for {0} have been enabled.', activeProvider.displayName),
                         );
                         const focused = repositoryManager.focusedRepository;
                         if (focused) {
@@ -291,11 +300,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             }
 
             items.push({
-                label: '$(refresh) Reset All Preferences',
-                description: 'Reset auth preferences for all code forge providers',
+                label: `$(refresh) ${t('Reset All Preferences')}`,
+                description: t('Reset auth preferences for all code forge providers'),
                 execute: async () => {
                     await authManager.resetAllChoices();
-                    vscode.window.showInformationMessage('Authentication preferences have been reset.');
+                    vscode.window.showInformationMessage(t('Authentication preferences have been reset.'));
                     const focused = repositoryManager.focusedRepository;
                     if (focused) {
                         focused.codeForge.forceRefresh();
@@ -304,7 +313,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             });
 
             const choice = await vscode.window.showQuickPick(items, {
-                placeHolder: `Manage Authentication for ${activeProvider.displayName}`,
+                placeHolder: t('Manage Authentication for {0}', activeProvider.displayName),
             });
 
             if (!choice) {
@@ -343,7 +352,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
             provideTextDocumentContent(uri) {
                 const repo = repositoryManager.getRepositoryForUri(uri);
                 if (!repo) {
-                    throw new Error(`Repository not found for URI: ${uri.toString()}`);
+                    throw new Error(t('Repository not found for URI: {0}', uri.toString()));
                 }
                 const repoKey = repo.rootUri.fsPath;
                 let provider = mergeProviders.get(repoKey);

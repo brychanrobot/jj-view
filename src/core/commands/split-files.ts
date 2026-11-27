@@ -5,6 +5,7 @@
 import type { CommandContext } from '../host/command-context';
 import { showJjError } from '../host/ui-helpers';
 import type { JjStatusEntry } from '../jj-types';
+import { t } from '../l10n';
 import { normalizeRepoSeparators, pathIsAbsolute, pathNormalize, pathResolve } from '../path-utils';
 import { getFsPathFromUri, getRevisionFromUri, isInsideRelativePath, Uri } from '../uri-utils';
 import { resolveWorkspaceRelativePath } from './command-utils';
@@ -22,7 +23,7 @@ async function normalizeWorkspaceFilePath(ctx: CommandContext, inputPath: string
     if (pathIsAbsolute(inputPath, platform)) {
         const resolved = await resolveWorkspaceRelativePath(workspaceRoot, inputPath, ctx.host.system?.fs, platform);
         if (resolved === undefined) {
-            throw new Error(`Selected file is outside the repository workspace: ${inputPath}`);
+            throw new Error(t('Selected file is outside the repository workspace: {0}', inputPath));
         }
         rel = resolved;
     } else {
@@ -31,7 +32,7 @@ async function normalizeWorkspaceFilePath(ctx: CommandContext, inputPath: string
 
     const normalized = normalizeRepoSeparators(rel, platform);
     if (normalized === '' || normalized === '.' || !isInsideRelativePath(normalized, platform)) {
-        throw new Error(`Invalid file path for split: ${inputPath}`);
+        throw new Error(t('Invalid file path for split: {0}', inputPath));
     }
     return normalized;
 }
@@ -91,8 +92,8 @@ async function splitFiles(
 
     const errorTitle =
         placement === 'before'
-            ? 'Error splitting file(s) into new change before'
-            : 'Error splitting file(s) into new change after';
+            ? t('Error splitting file(s) into new change before')
+            : t('Error splitting file(s) into new change after');
 
     try {
         if (options.validationError) {
@@ -106,17 +107,17 @@ async function splitFiles(
 
         const matches = await ctx.repo.jj.getLog({ revision: options.revision, limit: 2, omitChanges: true });
         if (matches.length === 0) {
-            throw new Error(`No revision found for: ${options.revision}`);
+            throw new Error(t('No revision found for: {0}', options.revision));
         }
         if (matches.length > 1) {
             throw new Error(
-                `Revision expression "${options.revision}" matched multiple revisions; specify a single revision.`,
+                t('Revision expression "{0}" matched multiple revisions; specify a single revision.', options.revision),
             );
         }
 
         let entry = matches[0];
         if (entry.is_immutable) {
-            throw new Error('Cannot split files from an immutable commit.');
+            throw new Error(t('Cannot split files from an immutable commit.'));
         }
 
         const isWorkingCopy = Boolean(entry.is_current_working_copy) || options.revision === '@';
@@ -182,8 +183,8 @@ async function splitFiles(
 
         const progressTitle =
             placement === 'before'
-                ? 'Splitting file(s) into new change before...'
-                : 'Splitting file(s) into new change after...';
+                ? t('Splitting file(s) into new change before...')
+                : t('Splitting file(s) into new change after...');
 
         await ctx.host.ui.withProgress(progressTitle, () =>
             ctx.repo.jj.splitFiles({
