@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import type { IContextKeyService } from '../menu/context-key-service';
 import type { MenuRegistry } from '../menu/menu-registry';
 import type { ResolvedMenuItem } from '../menu/menu-types';
@@ -15,7 +16,7 @@ interface Props {
     onAction: (command: string) => void;
 }
 
-let { title = 'SOURCE CONTROL', menuRegistry, context, showActions = true, onAction }: Props = $props();
+let { title, menuRegistry, context, showActions = true, onAction }: Props = $props();
 
 let version = $state(0);
 
@@ -39,8 +40,8 @@ const actions: ResolvedMenuItem[] = $derived.by(() => {
 
 <header class="scm-header" data-testid="scm-header">
     <div class="scm-title-row">
-        <span class="scm-title">{title}</span>
-        <div class="scm-toolbar" role="toolbar" aria-label="Source Control Actions">
+        <span class="scm-title">{title ?? t('SOURCE CONTROL')}</span>
+        <div class="scm-toolbar" role="toolbar" aria-label={t('Source Control Actions')}>
             {#each actions as action (action.command)}
                 <button
                     type="button"
@@ -61,8 +62,8 @@ const actions: ResolvedMenuItem[] = $derived.by(() => {
                 type="button"
                 class="icon-button toolbar-button"
                 data-testid="scm-settings-button"
-                title="Settings (Ctrl+,)"
-                aria-label="Settings"
+                title={t('Settings (Ctrl+,)')}
+                aria-label={t('Settings')}
                 onclick={() => onAction('jj-view.openSettings')}
             >
                 <i class="codicon codicon-settings-gear" aria-hidden="true"></i>

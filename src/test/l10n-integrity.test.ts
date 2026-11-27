@@ -228,4 +228,93 @@ describe('l10n manifest and bundle integrity', () => {
             expect(Object.hasOwn(enBundle, key), `Extra key "${key}" in l10n/bundle.l10n.zh-cn.json`).toBe(true);
         }
     });
+
+    it('prevents unwrapped user-facing English literals in notification calls and Svelte accessibility/tooltip attributes', () => {
+        const notificationMethods = new Set([
+            'showInformation',
+            'showInformationMessage',
+            'showWarning',
+            'showWarningMessage',
+            'showErrorMessage',
+            'showModalWarning',
+            'withProgress',
+        ]);
+        const auditedAttrs = new Set(['aria-label', 'placeholder', 'title']);
+        const violations: string[] = [];
+
+        const scanTsText = (filePath: string, sourceText: string): void => {
+            const relPath = path.relative(REPO_ROOT, filePath);
+            const sourceFile = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
+            const visit = (node: ts.Node): void => {
+                if (ts.isCallExpression(node)) {
+                    let methodName: string | undefined;
+                    if (ts.isIdentifier(node.expression)) {
+                        methodName = node.expression.text;
+                    } else if (ts.isPropertyAccessExpression(node.expression)) {
+                        methodName = node.expression.name.text;
+                    }
+                    const firstArg = node.arguments[0];
+                    if (
+                        methodName &&
+                        notificationMethods.has(methodName) &&
+                        firstArg &&
+                        (ts.isStringLiteralLike(firstArg) || ts.isTemplateExpression(firstArg))
+                    ) {
+                        const { line } = sourceFile.getLineAndCharacterOfPosition(firstArg.getStart(sourceFile));
+                        violations.push(`${relPath}:${line + 1} raw literal passed to ${methodName}(...)`);
+                    }
+                }
+                ts.forEachChild(node, visit);
+            };
+            visit(sourceFile);
+        };
+
+        const scanSvelteAttrs = (filePath: string, node: unknown): void => {
+            if (Array.isArray(node)) {
+                for (const item of node) {
+                    scanSvelteAttrs(filePath, item);
+                }
+                return;
+            }
+            if (!isRecord(node)) {
+                return;
+            }
+            if (node.type === 'Attribute' && typeof node.name === 'string' && auditedAttrs.has(node.name)) {
+                if (Array.isArray(node.value) && node.value.length > 0) {
+                    const allStaticText = node.value.every((chunk) => isRecord(chunk) && chunk.type === 'Text');
+                    if (allStaticText) {
+                        const combined = node.value
+                            .map((chunk) => (isRecord(chunk) && typeof chunk.data === 'string' ? chunk.data : ''))
+                            .join('');
+                        if (/[A-Za-z]{2,}/.test(combined)) {
+                            const relPath = path.relative(REPO_ROOT, filePath);
+                            violations.push(`${relPath} static ${node.name}="${combined}"`);
+                        }
+                    }
+                }
+            }
+            for (const child of Object.values(node)) {
+                if (child && typeof child === 'object') {
+                    scanSvelteAttrs(filePath, child);
+                }
+            }
+        };
+
+        const files: string[] = [];
+        for (const relDir of SOURCE_SCAN_DIRS) {
+            walkSourceFiles(path.join(REPO_ROOT, relDir), files);
+        }
+
+        for (const filePath of files) {
+            const content = fs.readFileSync(filePath, 'utf8');
+            if (filePath.endsWith('.ts')) {
+                scanTsText(filePath, content);
+                continue;
+            }
+            const ast = parseSvelte(content, { filename: filePath, modern: true });
+            scanSvelteAttrs(filePath, ast.fragment);
+        }
+
+        expect(violations, 'Unwrapped UI strings found').toEqual([]);
+    });
 });

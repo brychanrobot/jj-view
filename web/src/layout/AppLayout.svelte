@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import type { Snippet } from 'svelte';
+import { t } from '../../../src/core/l10n';
 import type { PersistedLayout } from './layout-state';
 import SplitPane from './SplitPane.svelte';
 
@@ -149,7 +150,7 @@ $effect(() => {
                         onclick={() => (activeNarrowView = 'scm')}
                     >
                         <i class="codicon codicon-source-control" aria-hidden="true"></i>
-                        <span>Changes</span>
+                        <span>{t('Changes')}</span>
                     </button>
                     <button
                         type="button"
@@ -161,7 +162,7 @@ $effect(() => {
                         onclick={() => (activeNarrowView = 'log')}
                     >
                         <i class="codicon codicon-history" aria-hidden="true"></i>
-                        <span>Log</span>
+                        <span>{t('Log')}</span>
                     </button>
                     <button
                         type="button"
@@ -173,7 +174,7 @@ $effect(() => {
                         onclick={() => (activeNarrowView = 'diff')}
                     >
                         <i class="codicon codicon-diff" aria-hidden="true"></i>
-                        <span>Diff</span>
+                        <span>{t('Diff')}</span>
                     </button>
                 </div>
                 <div class="narrow-pane-content" data-testid="narrow-pane-content">

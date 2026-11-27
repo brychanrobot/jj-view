@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { t, tNls } from '../../../src/core/l10n';
 import { PACKAGE_SETTINGS, type SettingDefinition } from './package-settings.generated';
 
 export type { SettingDefinition };
@@ -121,6 +122,16 @@ export const WEB_ADDITIONAL_SETTINGS: readonly SettingDefinition[] = [
         enumDescriptions: THEME_DESCRIPTIONS,
     },
     {
+        key: 'appearance.language',
+        title: 'Display Language',
+        description: 'Display language for the standalone web application.',
+        category: 'Appearance',
+        type: 'string',
+        default: 'auto',
+        enum: ['auto', 'en', 'zh-cn'],
+        enumDescriptions: ['Automatically detect from browser language', 'English', 'Simplified Chinese (简体中文)'],
+    },
+    {
         key: 'diff.style',
         title: 'Default Diff View Style',
         description: 'Default side-by-side or unified presentation when opening diffs.',
@@ -152,6 +163,151 @@ export function getCategories(settings: readonly SettingDefinition[] = ALL_SETTI
     return [...result, ...remaining];
 }
 
+export function getLocalizedSettingCategory(category: string): string {
+    switch (category) {
+        case 'All':
+            return t('All');
+        case 'Appearance':
+            return t('Appearance');
+        case 'General':
+            return t('General');
+        case 'Diff Viewer':
+            return t('Diff Viewer');
+        case 'Commit Editor':
+            return t('Commit Editor');
+        case 'Log Graph':
+            return t('Log Graph');
+        case 'Repositories':
+            return t('Repositories');
+        case 'Performance':
+            return t('Performance');
+        default:
+            return category;
+    }
+}
+
+export function getLocalizedSettingTitle(setting: SettingDefinition): string {
+    switch (setting.key) {
+        case 'appearance.theme':
+            return t('Color Theme');
+        case 'appearance.language':
+            return t('Display Language');
+        case 'diff.style':
+            return t('Default Diff View Style');
+        case 'refreshDebounceMillis':
+            return t('Refresh Debounce Millis');
+        case 'readTimeoutSeconds':
+            return t('Read Timeout Seconds');
+        case 'showProcessMonitorPanel':
+            return t('Show Process Monitor Panel');
+        case 'refreshDebounceMaxMultiplier':
+            return t('Refresh Debounce Max Multiplier');
+        case 'fileWatcherMode':
+            return t('File Watcher Mode');
+        case 'codeForge.provider':
+            return t('Code Forge Provider');
+        case 'codeForge.adapterCommand':
+            return t('Code Forge Adapter Command');
+        case 'codeForge.enableComments':
+            return t('Code Forge Enable Comments');
+        case 'codeForge.pollIntervalSeconds':
+            return t('Code Forge Poll Interval Seconds');
+        case 'codeForge.minRefreshIntervalSeconds':
+            return t('Code Forge Min Refresh Interval Seconds');
+        case 'gerrit.host':
+            return t('Gerrit Host');
+        case 'gerrit.project':
+            return t('Gerrit Project');
+        case 'gitlab.host':
+            return t('Gitlab Host');
+        case 'alwaysUploadStack':
+            return t('Always Upload Stack');
+        case 'uploadCommand':
+            return t('Upload Command');
+        case 'syncCommand':
+            return t('Sync Command');
+        case 'minChangeIdLength':
+            return t('Min Change Id Length');
+        case 'maxMutableAncestors':
+            return t('Max Mutable Ancestors');
+        case 'logTheme':
+            return t('Log Theme');
+        case 'graphLabelAlignment':
+            return t('Graph Label Alignment');
+        case 'commit.titleWidthRuler':
+            return t('Commit Title Width Ruler');
+        case 'commit.bodyWidthRuler':
+            return t('Commit Body Width Ruler');
+        case 'commit.formatDescriptionOnSave':
+            return t('Commit Format Description On Save');
+        case 'suppressGitColocationWarning':
+            return t('Suppress Git Colocation Warning');
+        case 'binaryPath':
+            return t('Binary Path');
+        case 'workspacesLocation':
+            return t('Workspaces Location');
+        case 'openDiffOnClick':
+            return t('Open Diff On Click');
+        case 'editableMutableDiffs':
+            return t('Editable Mutable Diffs');
+        case 'autoRepositoryDetection':
+            return t('Auto Repository Detection');
+        case 'scanRepositories':
+            return t('Scan Repositories');
+        case 'ignoredRepositories':
+            return t('Ignored Repositories');
+        default:
+            return setting.title;
+    }
+}
+
+export function getLocalizedSettingDescription(setting: SettingDefinition): string {
+    if (setting.descriptionKey) {
+        return tNls(setting.descriptionKey, setting.description);
+    }
+    switch (setting.key) {
+        case 'appearance.theme':
+            return t('Color theme for the standalone web application and diff viewer.');
+        case 'appearance.language':
+            return t('Display language for the standalone web application.');
+        case 'diff.style':
+            return t('Default side-by-side or unified presentation when opening diffs.');
+        default:
+            return setting.description;
+    }
+}
+
+export function getLocalizedEnumDescription(setting: SettingDefinition, index: number): string | undefined {
+    const fallback = setting.enumDescriptions?.[index];
+    const nlsKey = setting.enumDescriptionKeys?.[index];
+    if (nlsKey) {
+        return tNls(nlsKey, fallback ?? '');
+    }
+    if (setting.key === 'appearance.language') {
+        switch (index) {
+            case 0:
+                return t('Automatically detect from browser language');
+            case 1:
+                return t('English');
+            case 2:
+                return t('Simplified Chinese (简体中文)');
+            default:
+                return fallback;
+        }
+    }
+    if (setting.key === 'diff.style') {
+        switch (index) {
+            case 0:
+                return t('Side-by-side split presentation');
+            case 1:
+                return t('Single-column unified presentation');
+            default:
+                return fallback;
+        }
+    }
+    return fallback;
+}
+
 export function filterSettings(
     settings: readonly SettingDefinition[],
     searchQuery: string,
@@ -168,7 +324,9 @@ export function filterSettings(
         return (
             s.key.toLowerCase().includes(query) ||
             s.title.toLowerCase().includes(query) ||
-            s.description.toLowerCase().includes(query)
+            s.description.toLowerCase().includes(query) ||
+            getLocalizedSettingTitle(s).toLowerCase().includes(query) ||
+            getLocalizedSettingDescription(s).toLowerCase().includes(query)
         );
     });
 }

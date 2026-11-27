@@ -14,6 +14,7 @@ import {
 } from '@pierre/diffs';
 import { onDestroy, onMount, untrack } from 'svelte';
 import type { HostPlatform } from '../../../src/core/host/host-system';
+import { t } from '../../../src/core/l10n';
 import { stripLeadingSeparators } from '../../../src/core/path-utils';
 import type { CommentThreadHandle } from '../comments/comments-store.svelte';
 import { ThreadAnnotationMounts } from '../comments/thread-annotation-mounts';
@@ -305,28 +306,28 @@ const multiDiffContextJson = $derived.by(() => {
 </script>
 
 <div class="pierre-multi-diff-viewer" data-testid="pierre-multi-diff-viewer">
-    <div class="diff-style-toggle-floating" role="group" aria-label="Diff style">
+    <div class="diff-style-toggle-floating" role="group" aria-label={t('Diff style')}>
         <button
             type="button"
             class="toggle-btn"
             class:active={diffStyle === 'split'}
             onclick={() => setDiffStyle('split')}
-            title="Side-by-side Diff"
+            title={t('Side-by-side Diff')}
             data-testid="toggle-split-diff"
             data-style="split"
         >
-            Split
+            {t('Split')}
         </button>
         <button
             type="button"
             class="toggle-btn"
             class:active={diffStyle === 'unified'}
             onclick={() => setDiffStyle('unified')}
-            title="Inline / Unified Diff"
+            title={t('Inline / Unified Diff')}
             data-testid="toggle-unified-diff"
             data-style="unified"
         >
-            Unified
+            {t('Unified')}
         </button>
     </div>
 

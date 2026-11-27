@@ -16,6 +16,7 @@ import type { JjRepository } from '../../src/core/jj-repository';
 import type { JjRepositoryManager } from '../../src/core/jj-repository-manager';
 import type { JjStatusEntry } from '../../src/core/jj-types';
 import type { JjViewFsService } from '../../src/core/jj-view-fs-service';
+import { t } from '../../src/core/l10n';
 import { pathIsAbsolute, pathJoin, stripLeadingSeparators } from '../../src/core/path-utils';
 import type { ScmModel, ScmSnapshot } from '../../src/core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../src/core/scm-resource-state';
@@ -26,6 +27,7 @@ import { OutputChannel } from '../../src/utils/output-channel';
 import { openCommandPalette } from './app/command-palette';
 import { ContextMenuController, unpackContextPayload } from './app/context-menu-controller.svelte';
 import EditorWorkspace from './app/EditorWorkspace.svelte';
+import { openLanguagePicker } from './app/language-picker';
 import { openQuickOpen } from './app/quick-open';
 import { resolveScmResourceState } from './app/scm-resource-lookup';
 import { TabDocumentManager } from './app/tab-document-manager.svelte';
@@ -286,6 +288,13 @@ function triggerThemePicker(): Promise<void> {
     );
 }
 
+function triggerLanguagePicker(): Promise<void> {
+    if (!webHostEnv) {
+        return Promise.resolve();
+    }
+    return openLanguagePicker(activeQuickInput, webHostEnv);
+}
+
 function triggerQuickOpen(): Promise<void> {
     return openQuickOpen({
         activeQuickInput,
@@ -315,6 +324,7 @@ function handleWindowKeydown(e: KeyboardEvent): void {
             activeStatusBar,
             openQuickOpen: () => triggerQuickOpen(),
             openThemePicker: () => triggerThemePicker(),
+            openLanguagePicker: () => triggerLanguagePicker(),
             performCheckForUpdates: (interactive) => updateCoordinator.performCheckForUpdates(interactive),
             performInstallUpdate: () => updateCoordinator.performInstallUpdate(),
             webHostEnv,
@@ -511,7 +521,7 @@ $effect(() => {
 
 async function handleAddSelectionToChat(explicitSelection?: EditorChatContextSelection): Promise<void> {
     if (!webHostEnv?.sidecar.isAvailable) {
-        void activeNotifications.showInformation('Chat context requires running inside Antigravity sidecar mode.');
+        void activeNotifications.showInformation(t('Chat context requires running inside Antigravity sidecar mode.'));
         return;
     }
 
@@ -520,16 +530,16 @@ async function handleAddSelectionToChat(explicitSelection?: EditorChatContextSel
     contextMenuController.contextMenuSelectionSnapshot = null;
 
     if (!selection) {
-        void activeNotifications.showInformation('Select lines or text in the diff or file viewer first.');
+        void activeNotifications.showInformation(t('Select lines or text in the diff or file viewer first.'));
         return;
     }
 
     const badgeLabel = formatSelectionBadgeLabel(selection);
     const badgeDetail = formatSelectionBadgeDetail(selection);
     const promptText = await activeQuickInput.showInputBox({
-        title: 'Add Selection to Chat',
-        prompt: 'Press Enter to send selection to chat (optional message)',
-        placeHolder: 'Ask a question or describe what to do with this selection...',
+        title: t('Add Selection to Chat'),
+        prompt: t('Press Enter to send selection to chat (optional message)'),
+        placeHolder: t('Ask a question or describe what to do with this selection...'),
         contextAttachment: {
             label: badgeLabel,
             detail: badgeDetail,
@@ -545,12 +555,12 @@ async function handleAddSelectionToChat(explicitSelection?: EditorChatContextSel
     try {
         const res = await webHostEnv.sidecar.sendMessage(formattedMessage);
         if (res?.error) {
-            void webHostEnv.ui.showErrorMessage(`Failed to send selection to chat: ${res.error}`);
+            void webHostEnv.ui.showErrorMessage(t('Failed to send selection to chat: {0}', res.error));
             return;
         }
-        void activeNotifications.showInformation(`Sent ${badgeLabel} to chat.`);
+        void activeNotifications.showInformation(t('Sent {0} to chat.', badgeLabel));
     } catch (err) {
-        void webHostEnv.ui.showErrorMessage(`Failed to send selection to chat: ${toError(err).message}`);
+        void webHostEnv.ui.showErrorMessage(t('Failed to send selection to chat: {0}', toError(err).message));
     }
 }
 
@@ -773,6 +783,10 @@ onMount(() => {
 
         webHostEnv.commands.registerCommand('workbench.action.selectTheme', async () => {
             await triggerThemePicker();
+        });
+
+        webHostEnv.commands.registerCommand('jj-view.selectLanguage', async () => {
+            await triggerLanguagePicker();
         });
 
         const extractTargetId = (payload?: unknown): string | undefined => {
@@ -1079,12 +1093,12 @@ onMount(() => {
                               'Please draft a concise and conventional commit message for the current working copy changes.',
                           );
                           if (res?.error) {
-                              webHostEnv.ui.showErrorMessage(`Agent drafting failed: ${res.error}`);
+                              webHostEnv.ui.showErrorMessage(t('Agent drafting failed: {0}', res.error));
                               return undefined;
                           }
                           return res?.response?.trim();
                       } catch (err) {
-                          webHostEnv.ui.showErrorMessage(`Agent drafting error: ${toError(err).message}`);
+                          webHostEnv.ui.showErrorMessage(t('Agent drafting error: {0}', toError(err).message));
                           return undefined;
                       }
                   }

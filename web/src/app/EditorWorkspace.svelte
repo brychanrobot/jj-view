@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import type { HostPlatform } from '../../../src/core/host/host-system';
+import { t } from '../../../src/core/l10n';
 import type { ScmSnapshot } from '../../../src/core/scm-model';
 import type { JjResourceState } from '../../../src/core/scm-resource-state';
 import { isWorkingCopyRevision } from '../../../src/core/uri-utils';
@@ -246,8 +247,8 @@ export function resolveActiveChatContextSelection(): EditorChatContextSelection 
     {:else}
         <div class="empty-editor-message">
             <i class="codicon codicon-source-control large-icon" aria-hidden="true"></i>
-            <h2>Source Control (JJ View)</h2>
-            <p>Select a changed file in the left pane to view diffs and make edits, or select a commit in the log.</p>
+            <h2>{t('Source Control')}</h2>
+            <p>{t('Select a changed file in the left pane to view diffs and make edits, or select a commit in the log.')}</p>
         </div>
     {/if}
 </div>

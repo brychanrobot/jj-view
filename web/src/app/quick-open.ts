@@ -5,6 +5,7 @@
 import type { HostOpenOptions } from '../../../src/core/host/host-environment';
 import type { FuzzyFileMatch, HostPlatform } from '../../../src/core/host/host-system';
 import type { RemoteHostSystem } from '../../../src/core/host/remote-host-system';
+import { t } from '../../../src/core/l10n';
 import {
     normalizeRepoSeparators,
     pathIsAbsolute,
@@ -96,7 +97,7 @@ export function collectPrioritizedQuickOpenFiles(
     if (snap?.conflictedPaths) {
         for (const p of snap.conflictedPaths) {
             const full = normalizeQuickOpenPath(pathJoin([effectiveRepoRoot, p], platform), platform);
-            modifiedStatusByFullPath.set(full, 'Conflicted');
+            modifiedStatusByFullPath.set(full, t('Conflicted'));
         }
     }
     if (snap?.workingCopyChanges) {
@@ -106,23 +107,25 @@ export function collectPrioritizedQuickOpenFiles(
             }
             const full = normalizeQuickOpenPath(pathJoin([effectiveRepoRoot, c.path], platform), platform);
             if (!modifiedStatusByFullPath.has(full)) {
-                modifiedStatusByFullPath.set(full, c.status === 'added' ? 'Added' : 'Modified');
+                modifiedStatusByFullPath.set(full, c.status === 'added' ? t('Added') : t('Modified'));
             }
         }
     }
 
     // 1. Open tabs (active tab first, then remaining tabs)
-    const tabsOrder = activeTab ? [activeTab, ...orderedTabs.filter((t) => t.id !== activeTab.id)] : [...orderedTabs];
-    for (const t of tabsOrder) {
+    const tabsOrder = activeTab
+        ? [activeTab, ...orderedTabs.filter((tab) => tab.id !== activeTab.id)]
+        : [...orderedTabs];
+    for (const tab of tabsOrder) {
         let fullPath: string | undefined;
-        if ((t.view.type === 'file' || t.view.type === 'merge') && t.view.uri.scheme === 'file') {
-            fullPath = normalizeQuickOpenPath(t.view.uri.fsPath, platform);
-        } else if (t.view.type === 'diff') {
-            if (t.view.rightUri?.scheme === 'file') {
-                fullPath = normalizeQuickOpenPath(t.view.rightUri.fsPath, platform);
-            } else if (t.view.resourceState?.relativePath) {
+        if ((tab.view.type === 'file' || tab.view.type === 'merge') && tab.view.uri.scheme === 'file') {
+            fullPath = normalizeQuickOpenPath(tab.view.uri.fsPath, platform);
+        } else if (tab.view.type === 'diff') {
+            if (tab.view.rightUri?.scheme === 'file') {
+                fullPath = normalizeQuickOpenPath(tab.view.rightUri.fsPath, platform);
+            } else if (tab.view.resourceState?.relativePath) {
                 fullPath = normalizeQuickOpenPath(
-                    pathJoin([effectiveRepoRoot, t.view.resourceState.relativePath], platform),
+                    pathJoin([effectiveRepoRoot, tab.view.resourceState.relativePath], platform),
                     platform,
                 );
             }
@@ -135,7 +138,7 @@ export function collectPrioritizedQuickOpenFiles(
             continue;
         }
         const modBadge = modifiedStatusByFullPath.get(fullPath);
-        const detail = modBadge ? `Open • ${modBadge}` : 'Open';
+        const detail = modBadge ? t('Open • {0}', modBadge) : t('Open');
         const entry = makeQuickOpenItem(fullPath, rel, detail, 6000, platform);
         byFullPath.set(fullPath, entry);
         items.push(entry);
@@ -285,8 +288,8 @@ export async function openQuickOpen(options: QuickOpenOptions): Promise<void> {
     };
 
     const pickPromise = activeQuickInput.showQuickPick(initialPrioritized, {
-        title: 'Go to File',
-        placeHolder: 'Search files by name (append space to match path segments)...',
+        title: t('Go to File'),
+        placeHolder: t('Search files by name (append space to match path segments)...'),
         matchOnDescription: true,
         preserveOrder: true,
         onDidChangeValue: (val) => {

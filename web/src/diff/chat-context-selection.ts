@@ -5,6 +5,7 @@
 
 import type { SelectedLineRange } from '@pierre/diffs';
 import type { HostPlatform } from '../../../src/core/host/host-system';
+import { t } from '../../../src/core/l10n';
 import { getFsPathFromUri, getRevisionFromUri, type Uri } from '../../../src/core/uri-utils';
 import type { MultiDiffFileEntry } from '../tabs/tab-types';
 
@@ -513,10 +514,10 @@ export function formatSelectionBadgeLabel(selection: EditorChatContextSelection)
 export function formatSelectionBadgeDetail(selection: EditorChatContextSelection): string | undefined {
     const parts: string[] = [];
     if (selection.revision) {
-        parts.push(selection.revision === '@' ? 'working copy (@)' : `rev ${selection.revision}`);
+        parts.push(selection.revision === '@' ? t('working copy (@)') : t('rev {0}', selection.revision));
     }
     if (selection.side === 'deletions') {
-        parts.push('deleted lines');
+        parts.push(t('deleted lines'));
     }
     return parts.length > 0 ? parts.join(' • ') : undefined;
 }

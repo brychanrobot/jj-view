@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import type { Uri } from '../../../src/core/uri-utils';
 import type { IContextKeyService } from '../menu/context-key-service';
 import type { MenuRegistry } from '../menu/menu-registry';
@@ -203,7 +204,7 @@ function handleKeyDown(e: KeyboardEvent, tabIndex: number): void {
 </script>
 
 <div class="tab-bar-container" data-testid="tab-bar-container">
-    <div class="tab-list" role="tablist" aria-label="Open editors">
+    <div class="tab-list" role="tablist" aria-label={t('Open editors')}>
         {#each tabs as tab, index (tab.id)}
         {@const isActive = tab.id === activeTabId}
         {@const isDropBefore = dropTarget?.tabId === tab.id && dropTarget?.position === 'before'}
@@ -273,7 +274,7 @@ function handleKeyDown(e: KeyboardEvent, tabIndex: number): void {
                 type="button"
                 class="tab-close-button"
                 class:dirty={tab.isDirty}
-                aria-label={tab.isDirty ? `Unsaved changes in ${tab.title}` : `Close ${tab.title}`}
+                aria-label={tab.isDirty ? t('Unsaved changes in {0}', tab.title) : t('Close {0}', tab.title)}
                 data-testid={`tab-close-btn-${tab.id}`}
                 onclick={(e) => {
                     e.stopPropagation();
@@ -291,7 +292,7 @@ function handleKeyDown(e: KeyboardEvent, tabIndex: number): void {
 
     {#if editorTitleActions.length > 0 && activeTab}
         {@const activePayload = buildTabActionPayload(activeTab)}
-        <div class="editor-title-actions" role="toolbar" aria-label="Editor actions" data-testid="editor-title-actions">
+        <div class="editor-title-actions" role="toolbar" aria-label={t('Editor actions')} data-testid="editor-title-actions">
             {#each editorTitleActions as action (action.command)}
                 <button
                     type="button"

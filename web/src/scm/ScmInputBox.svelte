@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import { onMount } from 'svelte';
+import { t } from '../../../src/core/l10n';
 
 interface Props {
     value?: string;
@@ -21,7 +22,7 @@ interface Props {
 let {
     value = '',
     changeId,
-    placeholder = 'Describe your changes... (Ctrl+Enter to commit, Ctrl+S to set description)',
+    placeholder,
     titleWidthRuler = 50,
     bodyWidthRuler = 72,
     isSidecarAvailable = false,
@@ -131,11 +132,11 @@ onMount(() => {
             class="scm-textarea"
             class:with-agent-btn={Boolean(onDraftWithAgent)}
             data-testid="scm-input-textarea"
-            {placeholder}
+            placeholder={placeholder ?? t('Describe your changes... (Ctrl+Enter to commit, Ctrl+S to set description)')}
             rows={3}
             onkeydown={handleKeyDown}
             oninput={handleInput}
-            aria-label="Commit description"
+            aria-label={t('Commit description')}
         ></textarea>
         {#if Boolean(onDraftWithAgent)}
             <button
@@ -143,8 +144,8 @@ onMount(() => {
                 class="agent-draft-button"
                 class:loading={isDrafting}
                 data-testid="agent-draft-button"
-                title={isDrafting ? 'Drafting description with AI agent...' : 'Draft description with AI agent'}
-                aria-label="Draft description with AI agent"
+                title={isDrafting ? t('Drafting description with AI agent...') : t('Draft description with AI agent')}
+                aria-label={t('Draft description with AI agent')}
                 onclick={handleDraftWithAgent}
                 disabled={isDrafting}
             >

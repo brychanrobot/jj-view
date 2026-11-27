@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import { onDestroy, onMount, tick } from 'svelte';
+import { t } from '../../../src/core/l10n';
 import { writeClipboardText } from '../../../src/utils/clipboard';
 import {
     type LogLevel,
@@ -159,16 +160,16 @@ function handleCopyVisible(): void {
     <header class="pane-header" data-testid="output-header">
         <div class="header-left">
             <span class="pane-title" data-testid="output-title">
-                Output
+                {t('Output')}
                 <span class="channel-subtitle">· {channel.name}</span>
             </span>
-            <span class="count-badge" data-testid="output-entry-count" title="Visible log entries">
+            <span class="count-badge" data-testid="output-entry-count" title={t('Visible log entries')}>
                 {filteredEntries.length}{filteredEntries.length !== entries.length ? ` / ${entries.length}` : ''}
             </span>
         </div>
 
         <div class="header-controls">
-            <div class="level-filter-group" role="group" aria-label="Filter by log level" data-testid="output-level-filter">
+            <div class="level-filter-group" role="group" aria-label={t('Filter by log level')} data-testid="output-level-filter">
                 <button
                     type="button"
                     class="level-pill"
@@ -178,7 +179,7 @@ function handleCopyVisible(): void {
                         levelFilter = 'all';
                     }}
                 >
-                    All
+                    {t('All')}
                 </button>
                 <button
                     type="button"
@@ -189,7 +190,7 @@ function handleCopyVisible(): void {
                         levelFilter = 'info';
                     }}
                 >
-                    Info+
+                    {t('Info+')}
                 </button>
                 <button
                     type="button"
@@ -200,7 +201,7 @@ function handleCopyVisible(): void {
                         levelFilter = 'warn';
                     }}
                 >
-                    Warn{#if warnCount > 0} <span class="pill-count">{warnCount}</span>{/if}
+                    {t('Warn')}{#if warnCount > 0} <span class="pill-count">{warnCount}</span>{/if}
                 </button>
                 <button
                     type="button"
@@ -211,7 +212,7 @@ function handleCopyVisible(): void {
                         levelFilter = 'error';
                     }}
                 >
-                    Errors{#if errorCount > 0} <span class="pill-count">{errorCount}</span>{/if}
+                    {t('Errors')}{#if errorCount > 0} <span class="pill-count">{errorCount}</span>{/if}
                 </button>
                 <button
                     type="button"
@@ -222,7 +223,7 @@ function handleCopyVisible(): void {
                         levelFilter = 'debug';
                     }}
                 >
-                    Debug
+                    {t('Debug')}
                 </button>
             </div>
 
@@ -230,12 +231,12 @@ function handleCopyVisible(): void {
                 <select
                     class="source-select"
                     bind:value={sourceFilter}
-                    aria-label="Filter by source"
+                    aria-label={t('Filter by source')}
                     data-testid="output-source-select"
                 >
-                    <option value="all">All Sources</option>
+                    <option value="all">{t('All Sources')}</option>
                     {#each availableSources as src (src)}
-                        <option value={src}>{src}</option>
+                        <option value={src}>{src === 'General' ? t('General') : src}</option>
                     {/each}
                 </select>
             {/if}
@@ -246,7 +247,7 @@ function handleCopyVisible(): void {
                     type="text"
                     class="filter-input"
                     data-testid="output-filter-input"
-                    placeholder="Filter output..."
+                    placeholder={t('Filter output...')}
                     bind:value={filterQuery}
                 />
                 {#if filterQuery}
@@ -254,8 +255,8 @@ function handleCopyVisible(): void {
                         type="button"
                         class="clear-filter-btn"
                         data-testid="output-filter-clear"
-                        title="Clear filter"
-                        aria-label="Clear filter"
+                        title={t('Clear filter')}
+                        aria-label={t('Clear filter')}
                         onclick={() => {
                             filterQuery = '';
                         }}
@@ -271,8 +272,8 @@ function handleCopyVisible(): void {
                     class="icon-button"
                     class:toggled={wordWrap}
                     data-testid="output-wrap-toggle"
-                    title={wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap'}
-                    aria-label="Toggle Word Wrap"
+                    title={wordWrap ? t('Disable Word Wrap') : t('Enable Word Wrap')}
+                    aria-label={t('Toggle Word Wrap')}
                     aria-pressed={wordWrap}
                     onclick={() => {
                         wordWrap = !wordWrap;
@@ -285,8 +286,8 @@ function handleCopyVisible(): void {
                     class="icon-button"
                     class:toggled={autoScroll}
                     data-testid="output-autoscroll-toggle"
-                    title={autoScroll ? 'Auto-scroll enabled' : 'Auto-scroll paused'}
-                    aria-label="Toggle Auto-scroll"
+                    title={autoScroll ? t('Auto-scroll enabled') : t('Auto-scroll paused')}
+                    aria-label={t('Toggle Auto-scroll')}
                     aria-pressed={autoScroll}
                     onclick={() => {
                         autoScroll = !autoScroll;
@@ -298,8 +299,8 @@ function handleCopyVisible(): void {
                     type="button"
                     class="icon-button"
                     data-testid="output-copy"
-                    title={copiedFeedback ? 'Copied!' : 'Copy Visible Output'}
-                    aria-label="Copy Visible Output"
+                    title={copiedFeedback ? t('Copied!') : t('Copy Visible Output')}
+                    aria-label={t('Copy Visible Output')}
                     disabled={filteredEntries.length === 0}
                     onclick={handleCopyVisible}
                 >
@@ -309,8 +310,8 @@ function handleCopyVisible(): void {
                     type="button"
                     class="icon-button"
                     data-testid="output-clear"
-                    title="Clear Output"
-                    aria-label="Clear Output"
+                    title={t('Clear Output')}
+                    aria-label={t('Clear Output')}
                     disabled={entries.length === 0}
                     onclick={handleClear}
                 >
@@ -321,8 +322,8 @@ function handleCopyVisible(): void {
                         type="button"
                         class="icon-button"
                         data-testid="output-close"
-                        title="Close"
-                        aria-label="Close"
+                        title={t('Close')}
+                        aria-label={t('Close')}
                         onclick={() => onClose()}
                     >
                         <i class="codicon codicon-close" aria-hidden="true"></i>
@@ -341,12 +342,12 @@ function handleCopyVisible(): void {
         {#if entries.length === 0}
             <div class="empty-state" data-testid="output-empty">
                 <i class="codicon codicon-output large-icon" aria-hidden="true"></i>
-                <p>No output messages recorded yet.</p>
+                <p>{t('No output messages recorded yet.')}</p>
             </div>
         {:else if filteredEntries.length === 0}
             <div class="empty-state" data-testid="output-no-matches">
                 <i class="codicon codicon-search large-icon" aria-hidden="true"></i>
-                <p>No log entries match the active filters.</p>
+                <p>{t('No log entries match the active filters.')}</p>
             </div>
         {:else}
             {#each filteredEntries as entry (entry.id)}
@@ -391,8 +392,9 @@ function handleCopyVisible(): void {
                         </span>
 
                         {#if entry.source}
+                            {@const displaySource = entry.source === 'General' ? t('General') : entry.source}
                             <span class="log-source-badge" data-testid="output-log-source">
-                                {#each splitHighlightSegments(entry.source, filterQuery) as seg}
+                                {#each splitHighlightSegments(displaySource, filterQuery) as seg}
                                     {#if seg.match}
                                         <mark class="filter-highlight">{seg.text}</mark>
                                     {:else}
@@ -408,7 +410,7 @@ function handleCopyVisible(): void {
                                 class:slow={entry.durationMs >= 500}
                                 data-testid="output-log-duration"
                             >
-                                {entry.durationMs.toFixed(0)}ms{entry.cached ? ' · cached' : ''}
+                                {entry.cached ? t('{0}ms · cached', entry.durationMs.toFixed(0)) : `${entry.durationMs.toFixed(0)}ms`}
                             </span>
                         {/if}
 

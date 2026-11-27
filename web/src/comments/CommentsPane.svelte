@@ -3,6 +3,7 @@
   SPDX-License-Identifier: Apache-2.0
 -->
 <script lang="ts">
+import { t } from '../../../src/core/l10n';
 import CommentThreadView from './CommentThreadView.svelte';
 import { type CommentsStore, type CommentThreadHandle, normalizeThreadPath } from './comments-store.svelte';
 
@@ -63,42 +64,42 @@ function locationLabel(handle: CommentThreadHandle): string | undefined {
     if (line === undefined || line <= 0) {
         return undefined;
     }
-    return `Line ${line}`;
+    return t('Line {0}', line);
 }
 </script>
 
 <div class="comments-pane" data-testid="comments-pane">
     <header class="pane-header">
         <span class="pane-title" data-testid="comments-pane-title">
-            Comments
+            {t('Comments')}
             {#if store.activeChange}
                 <span class="change-label">· {store.activeChange.displayLabel}</span>
             {/if}
         </span>
         <div class="pane-toolbar">
             {#if store.handles.length > 0}
-                <span class="count-badge" data-testid="comments-unresolved-count" title="Unresolved threads">
+                <span class="count-badge" data-testid="comments-unresolved-count" title={t('Unresolved threads')}>
                     {store.unresolvedCount}
                 </span>
             {/if}
-            <label class="toggle-resolved" title="Show resolved threads">
+            <label class="toggle-resolved" title={t('Show resolved threads')}>
                 <input type="checkbox" bind:checked={showResolved} data-testid="comments-show-resolved" />
-                Resolved ({resolvedCount})
+                {t('Resolved ({0})', resolvedCount)}
             </label>
             <button
                 type="button"
                 class="icon-button"
                 data-testid="comments-copy-unresolved"
-                title="Copy unresolved comments as Markdown"
+                title={t('Copy unresolved comments as Markdown')}
                 disabled={store.unresolvedCount === 0}
                 onclick={onCopyUnresolved}
             >
                 <i class="codicon codicon-copy" aria-hidden="true"></i>
             </button>
-            <button type="button" class="icon-button" data-testid="comments-refresh" title="Refresh" onclick={onRefresh}>
+            <button type="button" class="icon-button" data-testid="comments-refresh" title={t('Refresh')} onclick={onRefresh}>
                 <i class="codicon codicon-refresh" aria-hidden="true"></i>
             </button>
-            <button type="button" class="icon-button" data-testid="comments-close" title="Close" onclick={onClose}>
+            <button type="button" class="icon-button" data-testid="comments-close" title={t('Close')} onclick={onClose}>
                 <i class="codicon codicon-close" aria-hidden="true"></i>
             </button>
         </div>
@@ -108,17 +109,17 @@ function locationLabel(handle: CommentThreadHandle): string | undefined {
         {#if !store.activeChange}
             <div class="empty-state" data-testid="comments-empty">
                 <i class="codicon codicon-comment-discussion large-icon" aria-hidden="true"></i>
-                <p>No code review change is associated with the selected commit.</p>
+                <p>{t('No code review change is associated with the selected commit.')}</p>
             </div>
         {:else if store.handles.length === 0}
             <div class="empty-state" data-testid="comments-empty">
                 <i class="codicon codicon-comment-discussion large-icon" aria-hidden="true"></i>
-                <p>No comments on {store.activeChange.displayLabel}.</p>
+                <p>{t('No comments on {0}.', store.activeChange.displayLabel)}</p>
             </div>
         {:else if visibleHandles.length === 0}
             <div class="empty-state" data-testid="comments-empty">
                 <i class="codicon codicon-pass large-icon" aria-hidden="true"></i>
-                <p>All {store.handles.length} threads are resolved.</p>
+                <p>{t('All {0} threads are resolved.', store.handles.length)}</p>
             </div>
         {:else}
             {#each groups as group (group.path ?? '')}
@@ -129,7 +130,7 @@ function locationLabel(handle: CommentThreadHandle): string | undefined {
                                 type="button"
                                 class="file-link"
                                 data-testid="comments-file-link"
-                                title="Open diff"
+                                title={t('Open diff')}
                                 onclick={() => {
                                     const first = group.handles[0];
                                     if (first) {
@@ -143,7 +144,7 @@ function locationLabel(handle: CommentThreadHandle): string | undefined {
                         {:else}
                             <span class="file-link">
                                 <i class="codicon codicon-git-commit" aria-hidden="true"></i>
-                                Change
+                                {t('Change')}
                             </span>
                         {/if}
                         <span class="group-count">{group.handles.length}</span>

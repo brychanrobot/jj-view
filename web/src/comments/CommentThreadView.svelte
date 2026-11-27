@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import { ACK_REPLY_TEXT, DONE_REPLY_TEXT } from '../../../src/core/comments-constants';
+import { t } from '../../../src/core/l10n';
 import { getRelativeTimeString } from '../../../src/core/webview/common/utils/time-utils';
 import type { CommentThreadHandle } from './comments-store.svelte';
 
@@ -91,11 +92,12 @@ function handleKeyDown(event: KeyboardEvent): void {
             <i class="codicon {expanded ? 'codicon-chevron-down' : 'codicon-chevron-right'}" aria-hidden="true"></i>
             <span class="thread-state" data-testid="comment-thread-state">
                 <i class="codicon {isResolved ? 'codicon-pass' : 'codicon-comment-discussion'}" aria-hidden="true"></i>
-                {isResolved ? 'Resolved' : 'Unresolved'}
+                {isResolved ? t('Resolved') : t('Unresolved')}
             </span>
             <span class="thread-count">
-                {thread.comments.length}
-                {thread.comments.length === 1 ? 'comment' : 'comments'}
+                {thread.comments.length === 1
+                    ? t('{0} comment', thread.comments.length)
+                    : t('{0} comments', thread.comments.length)}
             </span>
         </button>
         {#if location}
@@ -104,7 +106,7 @@ function handleKeyDown(event: KeyboardEvent): void {
                     type="button"
                     class="thread-location link"
                     data-testid="comment-thread-location"
-                    title="Open in diff"
+                    title={t('Open in diff')}
                     onclick={onOpenLocation}>{location}</button
                 >
             {:else}
@@ -125,9 +127,9 @@ function handleKeyDown(event: KeyboardEvent): void {
                                 {(comment.author.name || '?').slice(0, 1).toUpperCase()}
                             </span>
                         {/if}
-                        <span class="author">{comment.author.name || 'Unknown'}</span>
+                        <span class="author">{comment.author.name || t('Unknown')}</span>
                         {#if comment.isDraft}
-                            <span class="draft-badge">Draft</span>
+                            <span class="draft-badge">{t('Draft')}</span>
                         {/if}
                         <span class="timestamp" title={comment.createdAt}>{getRelativeTimeString(comment.createdAt)}</span>
                     </div>
@@ -140,7 +142,7 @@ function handleKeyDown(event: KeyboardEvent): void {
             <textarea
                 class="reply-input"
                 data-testid="comment-reply-input"
-                placeholder="Reply…"
+                placeholder={t('Reply…')}
                 rows="2"
                 bind:value={replyText}
                 disabled={busy}
@@ -152,17 +154,17 @@ function handleKeyDown(event: KeyboardEvent): void {
                         type="button"
                         class="action secondary"
                         data-testid="comment-ack"
-                        title="Reply “{ACK_REPLY_TEXT}” and resolve"
+                        title={t('Reply “{0}” and resolve', ACK_REPLY_TEXT)}
                         disabled={busy}
-                        onclick={() => quickReply(ACK_REPLY_TEXT)}>Ack</button
+                        onclick={() => quickReply(ACK_REPLY_TEXT)}>{t('Ack')}</button
                     >
                     <button
                         type="button"
                         class="action secondary"
                         data-testid="comment-done"
-                        title="Reply “{DONE_REPLY_TEXT}” and resolve"
+                        title={t('Reply “{0}” and resolve', DONE_REPLY_TEXT)}
                         disabled={busy}
-                        onclick={() => quickReply(DONE_REPLY_TEXT)}>Done</button
+                        onclick={() => quickReply(DONE_REPLY_TEXT)}>{t('Done')}</button
                     >
                 {/if}
                 <span class="spacer"></span>
@@ -171,7 +173,7 @@ function handleKeyDown(event: KeyboardEvent): void {
                     class="action secondary"
                     data-testid="comment-toggle-resolved"
                     disabled={busy}
-                    onclick={toggleResolved}>{isResolved ? 'Unresolve' : 'Resolve'}</button
+                    onclick={toggleResolved}>{isResolved ? t('Unresolve') : t('Resolve')}</button
                 >
                 {#if !isResolved}
                     <button
@@ -179,7 +181,7 @@ function handleKeyDown(event: KeyboardEvent): void {
                         class="action secondary"
                         data-testid="comment-reply-resolve"
                         disabled={!canSend}
-                        onclick={() => sendReply(true)}>Reply &amp; Resolve</button
+                        onclick={() => sendReply(true)}>{t('Reply & Resolve')}</button
                     >
                 {/if}
                 <button
@@ -187,7 +189,7 @@ function handleKeyDown(event: KeyboardEvent): void {
                     class="action primary"
                     data-testid="comment-reply"
                     disabled={!canSend}
-                    onclick={() => sendReply(false)}>Reply</button
+                    onclick={() => sendReply(false)}>{t('Reply')}</button
                 >
             </div>
         </div>

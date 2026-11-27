@@ -11,6 +11,7 @@ import type { RemoteHostSystem } from '../../../src/core/host/remote-host-system
 import type { JjEditFsService } from '../../../src/core/jj-edit-fs-service';
 import type { JjStatusEntry } from '../../../src/core/jj-types';
 import type { JjViewFsService } from '../../../src/core/jj-view-fs-service';
+import { t } from '../../../src/core/l10n';
 import { pathBasename, stripLeadingSeparators } from '../../../src/core/path-utils';
 import type { ScmModel, ScmSnapshot } from '../../../src/core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../../src/core/scm-resource-state';
@@ -177,7 +178,7 @@ export class TabDocumentManager {
             return;
         }
 
-        let title = 'Document';
+        let title = t('Document');
         let tooltip: string | undefined;
         let iconClass: string | undefined;
 
@@ -190,8 +191,8 @@ export class TabDocumentManager {
             tooltip = view.title;
             iconClass = 'codicon codicon-diff-multiple';
         } else if (view.type === 'commit-details') {
-            title = view.title || `Commit ${view.changeId.slice(0, 8)}`;
-            tooltip = `Commit ${view.changeId}`;
+            title = view.title || t('Commit {0}', view.changeId.slice(0, 8));
+            tooltip = t('Commit {0}', view.changeId);
             iconClass = 'codicon codicon-git-commit';
         } else if (view.type === 'file') {
             title = view.title;
@@ -202,16 +203,16 @@ export class TabDocumentManager {
             tooltip = view.uri.fsPath || view.title;
             iconClass = 'codicon codicon-git-merge';
         } else if (view.type === 'comments') {
-            title = 'Comments';
-            tooltip = 'Review comments';
+            title = t('Comments');
+            tooltip = t('Review comments');
             iconClass = 'codicon codicon-comment-discussion';
         } else if (view.type === 'output') {
-            title = 'Output';
-            tooltip = 'JJ View diagnostic output channel';
+            title = t('Output');
+            tooltip = t('JJ View diagnostic output channel');
             iconClass = 'codicon codicon-output';
         } else if (view.type === 'process-monitor') {
-            title = 'Process Monitor';
-            tooltip = 'JJ Process & Performance Monitor';
+            title = t('Process Monitor');
+            tooltip = t('JJ Process & Performance Monitor');
             iconClass = 'codicon codicon-pulse';
         }
 
@@ -402,7 +403,7 @@ export class TabDocumentManager {
         options?: HostOpenOptions,
     ): Promise<void> {
         const start = performance.now();
-        const diffTitle = title || rightUri?.fsPath || leftUri?.fsPath || 'Diff';
+        const diffTitle = title || rightUri?.fsPath || leftUri?.fsPath || t('Diff');
         if (typeof console !== 'undefined' && console.log) {
             console.log(`[Perf:App] loadDiffFromUris(${diffTitle}) starting`);
         }
@@ -817,8 +818,8 @@ export class TabDocumentManager {
         const cleanPath = stripLeadingSeparators(rawRel, platform);
         const targetSnap = targetScm?.snapshot ?? this.deps.getCurrentSnapshot();
         const conflictPath = targetSnap?.conflictedPaths.find((p: string) => p === cleanPath) || cleanPath;
-        const fileName = pathBasename(conflictPath, platform) || conflictPath || 'Merge';
-        const mergeTitle = `${fileName} (Merge)`;
+        const fileName = pathBasename(conflictPath, platform) || conflictPath || t('Merge');
+        const mergeTitle = t('{0} (Merge)', fileName);
 
         this.openOrActivateTab(
             {

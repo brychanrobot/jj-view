@@ -7,6 +7,7 @@ import { File } from '@pierre/diffs';
 import { Editor } from '@pierre/diffs/edit';
 import { onDestroy, onMount, untrack } from 'svelte';
 import type { HostPlatform } from '../../../src/core/host/host-system';
+import { t } from '../../../src/core/l10n';
 import type { Uri } from '../../../src/core/uri-utils';
 import { isBinaryFile, isImageByExtension, isSvgByExtension } from './binary-detection';
 import {
@@ -121,7 +122,7 @@ async function handleSave(): Promise<void> {
     let shouldRescheduleSave = false;
     try {
         isSaving = true;
-        saveMessage = 'Saving...';
+        saveMessage = t('Saving...');
         await onSave(savingContent);
         if (currentContent === savingContent) {
             isDirty = false;
@@ -133,17 +134,18 @@ async function handleSave(): Promise<void> {
             onContentChange?.(currentContent);
             shouldRescheduleSave = !saveDebounceTimer;
         }
-        saveMessage = 'Saved';
+        const savedLabel = t('Saved');
+        saveMessage = savedLabel;
         if (saveMessageTimer) {
             clearTimeout(saveMessageTimer);
         }
         saveMessageTimer = setTimeout(() => {
-            if (saveMessage === 'Saved') {
+            if (saveMessage === savedLabel) {
                 saveMessage = null;
             }
         }, 2000);
     } catch {
-        saveMessage = 'Failed to save';
+        saveMessage = t('Failed to save');
     } finally {
         isSaving = false;
         if (shouldRescheduleSave && !saveDebounceTimer) {
@@ -373,10 +375,10 @@ const editorContextJson = $derived(
     {:else if isBinary}
         <div class="binary-card" data-testid="binary-file-card" data-vscode-context={editorContextJson}>
             <i class="codicon codicon-file-binary binary-icon" aria-hidden="true"></i>
-            <h3>Binary file not shown</h3>
+            <h3>{t('Binary file not shown')}</h3>
             <p class="binary-filename">{filename}</p>
             <p class="binary-description">
-                The file cannot be displayed in the text editor.
+                {t('The file cannot be displayed in the text editor.')}
             </p>
         </div>
     {:else}

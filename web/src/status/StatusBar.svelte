@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import { onDestroy, onMount } from 'svelte';
+import { t } from '../../../src/core/l10n';
 import type { NotificationService } from '../notifications/notification-service';
 import type { StatusBarService, StatusBarState } from './status-bar-service';
 
@@ -73,7 +74,9 @@ const updateAvailable = $derived(state.updateAvailable);
             <div
                 class="status-item working-copy-item"
                 data-testid="status-working-copy"
-                title={`Working Copy: ${workingCopy.changeId}${workingCopy.bookmark ? ` (${workingCopy.bookmark})` : ''}`}
+                title={workingCopy.bookmark
+                    ? t('Working Copy: {0} ({1})', workingCopy.changeId, workingCopy.bookmark)
+                    : t('Working Copy: {0}', workingCopy.changeId)}
             >
                 <i class="codicon codicon-git-commit" aria-hidden="true"></i>
                 <span class="status-label">{workingCopy.changeId.slice(0, 8)}</span>
@@ -87,7 +90,7 @@ const updateAvailable = $derived(state.updateAvailable);
             <div
                 class="status-item progress-item"
                 data-testid="status-progress"
-                title={progress.title || 'In progress...'}
+                title={progress.title || t('In progress...')}
             >
                 <i class="codicon codicon-sync codicon-modifier-spin" aria-hidden="true"></i>
                 {#if progress.title}
@@ -115,11 +118,11 @@ const updateAvailable = $derived(state.updateAvailable);
                 data-testid="status-update-btn"
                 disabled={updateAvailable.updating}
                 aria-label={updateAvailable.updating
-                    ? `Updating to v${updateAvailable.latestVersion}...`
-                    : `Update to v${updateAvailable.latestVersion}`}
+                    ? t('Updating to v{0}...', updateAvailable.latestVersion)
+                    : t('Update to v{0}', updateAvailable.latestVersion)}
                 title={updateAvailable.updating
-                    ? `Downloading and installing JJ View v${updateAvailable.latestVersion}...`
-                    : `JJ View v${updateAvailable.latestVersion} available (current: v${updateAvailable.currentVersion}) — Click to update and restart`}
+                    ? t('Downloading and installing JJ View v{0}...', updateAvailable.latestVersion)
+                    : t('JJ View v{0} available (current: v{1}) — Click to update and restart', updateAvailable.latestVersion, updateAvailable.currentVersion)}
                 onclick={() => onTriggerUpdate?.()}
             >
                 <i
@@ -128,8 +131,8 @@ const updateAvailable = $derived(state.updateAvailable);
                 ></i>
                 <span class="status-label">
                     {updateAvailable.updating
-                        ? `Updating to v${updateAvailable.latestVersion}...`
-                        : `Update to v${updateAvailable.latestVersion}`}
+                        ? t('Updating to v{0}...', updateAvailable.latestVersion)
+                        : t('Update to v{0}', updateAvailable.latestVersion)}
                 </span>
             </button>
         {/if}
@@ -138,11 +141,11 @@ const updateAvailable = $derived(state.updateAvailable);
             class="status-item connection-item"
             data-testid="status-connection"
             data-status={connection}
-            title={`Daemon: ${connection}`}
+            title={t('Daemon: {0}', connection === 'connected' ? t('Host Connected') : connection === 'connecting' ? t('Connecting...') : t('Disconnected'))}
         >
             <i class="codicon codicon-radio-tower" aria-hidden="true"></i>
             <span class="status-label">
-                {connection === 'connected' ? 'Host Connected' : connection === 'connecting' ? 'Connecting...' : 'Disconnected'}
+                {connection === 'connected' ? t('Host Connected') : connection === 'connecting' ? t('Connecting...') : t('Disconnected')}
             </span>
         </div>
 
@@ -151,7 +154,7 @@ const updateAvailable = $derived(state.updateAvailable);
                 type="button"
                 class="status-item status-btn bell-item"
                 data-testid="status-notifications-btn"
-                title={notificationCount > 0 ? `${notificationCount} active notification(s)` : 'Notifications'}
+                title={notificationCount > 0 ? t('{0} active notification(s)', notificationCount) : t('Notifications')}
                 onclick={() => {
                     if (notificationCount > 0) {
                         notificationService?.clearAll();
@@ -171,10 +174,10 @@ const updateAvailable = $derived(state.updateAvailable);
                 class="status-item status-btn monitor-item"
                 class:active-processes={activeProcessCount > 0}
                 data-testid="status-process-monitor-btn"
-                aria-label="Process & Performance Monitor"
+                aria-label={t('Process & Performance Monitor')}
                 title={activeProcessCount > 0
-                    ? `${activeProcessCount} JJ process(es) running — Click to open Process & Performance Monitor`
-                    : 'Process & Performance Monitor'}
+                    ? t('{0} JJ process(es) running — Click to open Process & Performance Monitor', activeProcessCount)
+                    : t('Process & Performance Monitor')}
                 onclick={() => onOpenProcessMonitor()}
             >
                 <i
@@ -192,8 +195,8 @@ const updateAvailable = $derived(state.updateAvailable);
                 type="button"
                 class="status-item status-btn output-item"
                 data-testid="status-output-btn"
-                aria-label="Output Log"
-                title="Output Log"
+                aria-label={t('Output Log')}
+                title={t('Output Log')}
                 onclick={() => onOpenOutput()}
             >
                 <i class="codicon codicon-output" aria-hidden="true"></i>
@@ -205,8 +208,8 @@ const updateAvailable = $derived(state.updateAvailable);
                 type="button"
                 class="status-item status-btn settings-item"
                 data-testid="status-settings-btn"
-                aria-label="Settings"
-                title="Settings"
+                aria-label={t('Settings')}
+                title={t('Settings')}
                 onclick={() => onOpenSettings()}
             >
                 <i class="codicon codicon-gear" aria-hidden="true"></i>
