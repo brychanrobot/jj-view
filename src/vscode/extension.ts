@@ -22,6 +22,7 @@ import { JjMergeService } from '../core/jj-merge-service';
 import { JjProcessTracker } from '../core/jj-process-tracker';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { JjViewFsService } from '../core/jj-view-fs-service';
+import { configureL10n } from '../core/l10n';
 import { resolveJjBinary } from '../utils/binary-utils';
 import { toError } from '../utils/error-utils';
 import { type LoggerChannel, OutputChannel } from '../utils/output-channel';
@@ -49,6 +50,14 @@ export interface Api {
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<Api> {
+    configureL10n({
+        locale: vscode.env.language ?? 'en',
+        bundle: vscode.l10n.bundle,
+        translator: (message, args) => vscode.l10n.t(message, ...args),
+        translatorWithComment: (message, comment, args) =>
+            vscode.l10n.t({ message, comment: [comment], args: [...args] }),
+    });
+
     const folders = vscode.workspace.workspaceFolders || [];
     const workspaceRoot = folders.length > 0 ? folders[0].uri.fsPath : '';
     const realOutputChannel = vscode.window.createOutputChannel('JJ View', { log: true });

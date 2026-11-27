@@ -2,8 +2,9 @@
     "name": "jj-view",
     "publisher": "jj-view",
     "displayName": "JJ View",
-    "description": "Integrates Jujutsu (jj) version control into VS Code.",
+    "description": "%extension.description%",
     "version": "3.1.0",
+    "l10n": "./l10n",
     "repository": {
         "type": "git",
         "url": "https://github.com/brychanrobot/jj-view"
@@ -49,7 +50,7 @@
         "customEditors": [
             {
                 "viewType": "jj-view.commitDetailsEditor",
-                "displayName": "Commit Details",
+                "displayName": "%customEditor.commitDetails.displayName%",
                 "selector": [
                     {
                         "filenamePattern": "*.jj-commit"
@@ -60,14 +61,14 @@
         ],
         "icons": {
             "jj-icon-squash-into": {
-                "description": "Squash into Ancestor icon",
+                "description": "%icon.jj-icon-squash-into.description%",
                 "default": {
                     "fontPath": "./media/custom-icons/jj-view-icons.woff",
                     "fontCharacter": "\\f101"
                 }
             },
             "jj-icon-workspace-add": {
-                "description": "Workspace Add icon",
+                "description": "%icon.jj-icon-workspace-add.description%",
                 "default": {
                     "fontPath": "./media/codicons/codicon.ttf",
                     "fontCharacter": "\\ec58"
@@ -80,24 +81,24 @@
                 "jj-view.refreshDebounceMillis": {
                     "type": "number",
                     "default": 100,
-                    "description": "Base debounce time (ms) for SCM refresh based on file events."
+                    "description": "%config.refreshDebounceMillis.description%"
                 },
                 "jj-view.readTimeoutSeconds": {
                     "type": "number",
                     "default": 120,
                     "minimum": 1,
-                    "description": "Timeout in seconds for read operations executed by the jj service."
+                    "description": "%config.readTimeoutSeconds.description%"
                 },
                 "jj-view.showProcessMonitorPanel": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Controls whether the JJ Process Monitor diagnostic view is displayed in the bottom panel."
+                    "description": "%config.showProcessMonitorPanel.description%"
                 },
                 "jj-view.refreshDebounceMaxMultiplier": {
                     "type": "number",
                     "default": 4,
                     "minimum": 1,
-                    "description": "Maximum multiplier for the debounce timeout when events continue to occur."
+                    "description": "%config.refreshDebounceMaxMultiplier.description%"
                 },
                 "jj-view.fileWatcherMode": {
                     "type": "string",
@@ -107,10 +108,10 @@
                         "watch"
                     ],
                     "enumDescriptions": [
-                        "Use periodic status checks (default).",
-                        "Use a file watcher (parcel-watcher) for efficient updates (only on changes)."
+                        "%config.fileWatcherMode.enumDescriptions.polling%",
+                        "%config.fileWatcherMode.enumDescriptions.watch%"
                     ],
-                    "description": "Controls how the extension detects external file changes."
+                    "description": "%config.fileWatcherMode.description%"
                 },
                 "jj-view.codeForge.provider": {
                     "type": "string",
@@ -119,68 +120,68 @@
                         "gitlab",
                         "gerrit"
                     ],
-                    "description": "Force the active Code Forge provider to a specific service. If not set, it is auto-detected from git remotes."
+                    "description": "%config.codeForge.provider.description%"
                 },
                 "jj-view.codeForge.adapterCommand": {
                     "type": "string",
                     "default": "",
                     "scope": "application",
-                    "description": "Path to an external CLI executable implementing the jj-view CodeForge adapter protocol (detect, statuses, upload, get-file-content, list-comments, reply-comment, resolve-comment)."
+                    "description": "%config.codeForge.adapterCommand.description%"
                 },
                 "jj-view.codeForge.enableComments": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Controls whether code forge review comments (GitHub, GitLab, Gerrit) are fetched and displayed in the editor and Comments panel."
+                    "description": "%config.codeForge.enableComments.description%"
                 },
                 "jj-view.codeForge.pollIntervalSeconds": {
                     "type": "number",
                     "default": 60,
                     "minimum": 0,
-                    "description": "How often (in seconds) to re-fetch pull request, merge request and review status from the code forge (GitHub, GitLab or Gerrit) while the window is focused. Set to 0 to disable background polling. Positive values below 10 are treated as 10."
+                    "description": "%config.codeForge.pollIntervalSeconds.description%"
                 },
                 "jj-view.codeForge.minRefreshIntervalSeconds": {
                     "type": "number",
                     "default": 0,
                     "minimum": 0,
-                    "description": "Minimum time (in seconds) between code forge status fetches that are prompted by local repository changes or the window regaining focus, such as file edits and jj operations. Changes that arrive inside the window are fetched once, when it ends. Raise this to reduce API usage, for example to stay under GitHub's rate limit. Background polling, uploads and manual refreshes are not throttled. 0 disables throttling."
+                    "description": "%config.codeForge.minRefreshIntervalSeconds.description%"
                 },
                 "jj-view.gerrit.host": {
                     "type": "string",
-                    "description": "Gerrit host URL (e.g., https://gerrit-review.googlesource.com). If not set, extension attempts to detect it from .gitreview or git remotes."
+                    "description": "%config.gerrit.host.description%"
                 },
                 "jj-view.gerrit.project": {
                     "type": "string",
-                    "description": "Gerrit project name. If not set, extension attempts to detect it from git remotes."
+                    "description": "%config.gerrit.project.description%"
                 },
                 "jj-view.gitlab.host": {
                     "type": "string",
-                    "description": "GitLab host URL (e.g., https://gitlab.com). If not set, extension attempts to detect it from git remotes."
+                    "description": "%config.gitlab.host.description%"
                 },
                 "jj-view.alwaysUploadStack": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Always upload changes as stacked pull requests or merge requests. When enabled, the extra 'Upload Stack' context menu item is hidden and all upload actions upload the full stack."
+                    "description": "%config.alwaysUploadStack.description%"
                 },
                 "jj-view.uploadCommand": {
                     "type": "string",
-                    "description": "Custom command to run for upload. Example: 'git push'. The command will be prefixed with 'jj' and suffixed with '-r <revision>' or repeated '-r'/'-c' arguments for stacked uploads."
+                    "description": "%config.uploadCommand.description%"
                 },
                 "jj-view.syncCommand": {
                     "type": "string",
                     "default": "git fetch",
-                    "description": "Command to run for sync (prefixed with 'jj'). Defaults to 'git fetch'. Example: 'sync -a'."
+                    "description": "%config.syncCommand.description%"
                 },
                 "jj-view.minChangeIdLength": {
                     "type": "number",
                     "default": 1,
                     "minimum": 1,
-                    "description": "Minimum number of characters to display for change IDs. This affects the unique prefix calculation and UI truncation."
+                    "description": "%config.minChangeIdLength.description%"
                 },
                 "jj-view.maxMutableAncestors": {
                     "type": "number",
                     "default": 10,
                     "minimum": 0,
-                    "description": "Maximum number of mutable ancestors to display in the SCM view."
+                    "description": "%config.maxMutableAncestors.description%"
                 },
                 "jj-view.logTheme": {
                     "type": "string",
@@ -199,7 +200,7 @@
                         "autumn",
                         "matrix"
                     ],
-                    "description": "Color theme for the graph lanes in the JJ Log view."
+                    "description": "%config.logTheme.description%"
                 },
                 "jj-view.graphLabelAlignment": {
                     "type": "string",
@@ -209,50 +210,50 @@
                         "compact"
                     ],
                     "enumDescriptions": [
-                        "Keep commit messages aligned in a single column.",
-                        "Place commit messages immediately to the right of their node."
+                        "%config.graphLabelAlignment.enumDescriptions.aligned%",
+                        "%config.graphLabelAlignment.enumDescriptions.compact%"
                     ],
-                    "description": "Controls the horizontal alignment of commit messages in the log view."
+                    "description": "%config.graphLabelAlignment.description%"
                 },
                 "jj-view.commit.titleWidthRuler": {
                     "type": "number",
                     "default": 50,
-                    "description": "Width at which to display a ruler in the commit details description editor for the title line."
+                    "description": "%config.commit.titleWidthRuler.description%"
                 },
                 "jj-view.commit.bodyWidthRuler": {
                     "type": "number",
                     "default": 72,
-                    "description": "Width at which to display a ruler in the commit details description editor for the body."
+                    "description": "%config.commit.bodyWidthRuler.description%"
                 },
                 "jj-view.commit.formatDescriptionOnSave": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Automatically format and wrap the commit description body when saving."
+                    "description": "%config.commit.formatDescriptionOnSave.description%"
                 },
                 "jj-view.suppressGitColocationWarning": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Suppress the warning to disable the built-in Git extension in colocated repositories."
+                    "description": "%config.suppressGitColocationWarning.description%"
                 },
                 "jj-view.binaryPath": {
                     "type": "string",
                     "default": "",
-                    "description": "Optional absolute path to the 'jj' binary. If empty, the extension will search for it in your PATH."
+                    "description": "%config.binaryPath.description%"
                 },
                 "jj-view.workspacesLocation": {
                     "type": "string",
                     "default": ".workspaces",
-                    "description": "Directory where new workspaces are created. Relative paths are resolved against the main repository root."
+                    "description": "%config.workspacesLocation.description%"
                 },
                 "jj-view.openDiffOnClick": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Controls whether the diff editor should be opened when clicking a change. Otherwise the regular editor will be opened."
+                    "description": "%config.openDiffOnClick.description%"
                 },
                 "jj-view.editableMutableDiffs": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Open diffs for mutable non-working-copy commits as editable by default. When disabled, diffs open read-only and can be toggled to editable."
+                    "description": "%config.editableMutableDiffs.description%"
                 },
                 "jj-view.autoRepositoryDetection": {
                     "type": [
@@ -266,7 +267,7 @@
                         "openEditors"
                     ],
                     "default": true,
-                    "description": "Controls whether to automatically detect jj repositories. true: Scans workspace folders and all subfolders recursively; false: Only checks workspace roots; subFolders: Scans immediate subfolders; openEditors: Only registers on-demand when files are opened."
+                    "description": "%config.autoRepositoryDetection.description%"
                 },
                 "jj-view.scanRepositories": {
                     "type": "array",
@@ -274,7 +275,7 @@
                         "type": "string"
                     },
                     "default": [],
-                    "description": "List of absolute or workspace-relative directory paths to explicitly scan for jj repositories."
+                    "description": "%config.scanRepositories.description%"
                 },
                 "jj-view.ignoredRepositories": {
                     "type": "array",
@@ -282,7 +283,7 @@
                         "type": "string"
                     },
                     "default": [],
-                    "description": "List of absolute directory paths of jj repositories that should be explicitly ignored."
+                    "description": "%config.ignoredRepositories.description%"
                 }
             }
         },
@@ -294,490 +295,490 @@
         "commands": [
             {
                 "command": "jj-view.upload",
-                "title": "Upload",
+                "title": "%command.upload.title%",
                 "category": "JJ View",
                 "icon": "$(cloud-upload)"
             },
             {
                 "command": "jj-view.uploadStack",
-                "title": "Upload Stack",
+                "title": "%command.uploadStack.title%",
                 "category": "JJ View",
                 "icon": "$(layers)"
             },
             {
                 "command": "jj-view.sync",
-                "title": "Sync",
+                "title": "%command.sync.title%",
                 "category": "JJ View",
                 "icon": "$(sync)"
             },
             {
                 "command": "jj-view.focusRepository",
-                "title": "Show Repository in JJ Log",
+                "title": "%command.focusRepository.title%",
                 "category": "JJ View",
                 "icon": "$(eye)"
             },
             {
                 "command": "jj-view.newMergeChange",
-                "title": "New Merge Change",
+                "title": "%command.newMergeChange.title%",
                 "category": "JJ View",
                 "icon": "$(git-merge)"
             },
             {
                 "command": "jj-view.new",
-                "title": "New",
+                "title": "%command.new.title%",
                 "category": "JJ View",
                 "icon": "$(plus)"
             },
             {
                 "command": "jj-view.setDescription",
-                "title": "Set Description",
+                "title": "%command.setDescription.title%",
                 "category": "JJ View",
                 "icon": "$(save)"
             },
             {
                 "command": "jj-view.describePrompt",
-                "title": "Set Description (Prompt)",
+                "title": "%command.describePrompt.title%",
                 "category": "JJ View",
                 "icon": "$(save)"
             },
             {
                 "command": "jj-view.focusDescriptionInput",
-                "title": "Focus SCM Description Input",
+                "title": "%command.focusDescriptionInput.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.commit",
-                "title": "Commit",
+                "title": "%command.commit.title%",
                 "category": "JJ View",
                 "icon": "$(check)"
             },
             {
                 "command": "jj-view.commitPrompt",
-                "title": "Commit (Prompt)",
+                "title": "%command.commitPrompt.title%",
                 "category": "JJ View",
                 "icon": "$(check)"
             },
             {
                 "command": "jj-view.compareWithWorkingCopy",
-                "title": "Compare All Files with Revision...",
+                "title": "%command.compareWithWorkingCopy.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.compareFileWith",
-                "title": "Compare File with Revision...",
+                "title": "%command.compareFileWith.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.viewFileAtRevision",
-                "title": "View File at Revision...",
+                "title": "%command.viewFileAtRevision.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.restoreFileFrom",
-                "title": "Restore File from Revision...",
+                "title": "%command.restoreFileFrom.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.refresh",
-                "title": "Refresh",
+                "title": "%command.refresh.title%",
                 "category": "JJ View",
                 "icon": "$(refresh)"
             },
             {
                 "command": "jj-view.restore",
-                "title": "Restore",
+                "title": "%command.restore.title%",
                 "category": "JJ View",
                 "icon": "$(discard)"
             },
             {
                 "command": "jj-view.squashRevisionIntoParent",
-                "title": "Squash Revision into Parent",
+                "title": "%command.squashRevisionIntoParent.title%",
                 "category": "JJ View",
                 "icon": "$(arrow-down)"
             },
             {
                 "command": "jj-view.squashRevisionIntoParentKeepMessage",
-                "title": "Squash Revision into Parent (Use Destination Message)",
+                "title": "%command.squashRevisionIntoParentKeepMessage.title%",
                 "category": "JJ View",
                 "icon": "$(arrow-down)"
             },
             {
                 "command": "jj-view.squashRevisionIntoAncestor",
-                "title": "Squash Revision into Ancestor...",
+                "title": "%command.squashRevisionIntoAncestor.title%",
                 "category": "JJ View",
                 "icon": "$(jj-icon-squash-into)"
             },
             {
                 "command": "jj-view.squashRevisionIntoAncestorKeepMessage",
-                "title": "Squash Revision into Ancestor (Use Destination Message)...",
+                "title": "%command.squashRevisionIntoAncestorKeepMessage.title%",
                 "category": "JJ View",
                 "icon": "$(jj-icon-squash-into)"
             },
             {
                 "command": "jj-view.openFile",
-                "title": "Open File in Working Copy",
+                "title": "%command.openFile.title%",
                 "category": "JJ View",
                 "icon": "$(go-to-file)"
             },
             {
                 "command": "jj-view.enableDiffEditing",
-                "title": "Edit Revision File",
+                "title": "%command.enableDiffEditing.title%",
                 "category": "JJ View",
                 "icon": "$(edit)"
             },
             {
                 "command": "jj-view.disableDiffEditing",
-                "title": "Switch Revision File to Read-Only",
+                "title": "%command.disableDiffEditing.title%",
                 "category": "JJ View",
                 "icon": "$(lock)"
             },
             {
                 "command": "jj-view.openChanges",
-                "title": "Open Changes",
+                "title": "%command.openChanges.title%",
                 "category": "JJ View",
                 "icon": "$(diff)"
             },
             {
                 "command": "jj-view.pickChange",
-                "title": "Pick Change",
+                "title": "%command.pickChange.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.undo",
-                "title": "Undo",
+                "title": "%command.undo.title%",
                 "category": "JJ View",
                 "icon": "$(discard)"
             },
             {
                 "command": "jj-view.redo",
-                "title": "Redo",
+                "title": "%command.redo.title%",
                 "category": "JJ View",
                 "icon": "$(redo)"
             },
             {
                 "command": "jj-view.prev",
-                "title": "Previous Change",
+                "title": "%command.prev.title%",
                 "category": "JJ View",
                 "icon": "$(arrow-down)"
             },
             {
                 "command": "jj-view.next",
-                "title": "Next Change",
+                "title": "%command.next.title%",
                 "category": "JJ View",
                 "icon": "$(arrow-up)"
             },
             {
                 "command": "jj-view.duplicate",
-                "title": "Duplicate",
+                "title": "%command.duplicate.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.abandon",
-                "title": "Abandon",
+                "title": "%command.abandon.title%",
                 "category": "JJ View",
                 "icon": "$(trash)"
             },
             {
                 "command": "jj-view.edit",
-                "title": "Edit",
+                "title": "%command.edit.title%",
                 "category": "JJ View",
                 "icon": "$(edit)"
             },
             {
                 "command": "jj-view.newBefore",
-                "title": "New Before",
+                "title": "%command.newBefore.title%",
                 "category": "JJ View",
                 "icon": "$(source-control)"
             },
             {
                 "command": "jj-view.newAfter",
-                "title": "New After",
+                "title": "%command.newAfter.title%",
                 "category": "JJ View",
                 "icon": "$(source-control)"
             },
             {
                 "command": "jj-view.squashSelectionIntoParent",
-                "title": "Squash Selection into Parent",
+                "title": "%command.squashSelectionIntoParent.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.openMergeEditor",
-                "title": "Open Merge Editor",
+                "title": "%command.openMergeEditor.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.completeSquashRevision",
-                "title": "Complete Squash Revision",
+                "title": "%command.completeSquashRevision.title%",
                 "category": "JJ View",
                 "icon": "$(check)"
             },
             {
                 "command": "jj-view.rebaseOntoSelected",
-                "title": "Rebase onto Selected",
+                "title": "%command.rebaseOntoSelected.title%",
                 "category": "JJ View",
                 "icon": "$(git-merge)"
             },
             {
                 "command": "jj-view.simplifyParents",
-                "title": "Simplify Parents",
+                "title": "%command.simplifyParents.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.showDetails",
-                "title": "Show Details",
+                "title": "%command.showDetails.title%",
                 "category": "JJ View",
                 "icon": "$(list-selection)"
             },
             {
                 "command": "jj-view.discardChange",
-                "title": "Discard Change",
+                "title": "%command.discardChange.title%",
                 "category": "JJ View",
                 "icon": "$(discard)"
             },
             {
                 "command": "jj-view.squashHunkIntoParent",
-                "title": "Squash Hunk into Parent",
+                "title": "%command.squashHunkIntoParent.title%",
                 "category": "JJ View",
                 "icon": "$(repo-pull)"
             },
             {
                 "command": "jj-view.squashFilesIntoChild",
-                "title": "Squash File(s) into Child",
+                "title": "%command.squashFilesIntoChild.title%",
                 "category": "JJ View",
                 "icon": "$(arrow-up)"
             },
             {
                 "command": "jj-view.squashFilesIntoParent",
-                "title": "Squash File(s) into Parent",
+                "title": "%command.squashFilesIntoParent.title%",
                 "category": "JJ View",
                 "icon": "$(arrow-down)"
             },
             {
                 "command": "jj-view.squashFilesIntoAncestor",
-                "title": "Squash File(s) into Ancestor...",
+                "title": "%command.squashFilesIntoAncestor.title%",
                 "category": "JJ View",
                 "icon": "$(jj-icon-squash-into)"
             },
             {
                 "command": "jj-view.splitFilesBefore",
-                "title": "Split into New Change Before",
+                "title": "%command.splitFilesBefore.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.splitFilesAfter",
-                "title": "Split into New Change After",
+                "title": "%command.splitFilesAfter.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.setBookmark",
-                "title": "Set Bookmark",
+                "title": "%command.setBookmark.title%",
                 "category": "JJ View",
                 "icon": "$(bookmark)"
             },
             {
                 "command": "jj-view.advanceBookmark",
-                "title": "Advance Bookmark",
+                "title": "%command.advanceBookmark.title%",
                 "category": "JJ View",
                 "icon": "$(bookmark)"
             },
             {
                 "command": "jj-view.advanceBookmarkAndUpload",
-                "title": "Advance Bookmark & Upload",
+                "title": "%command.advanceBookmarkAndUpload.title%",
                 "category": "JJ View",
                 "icon": "$(cloud-upload)"
             },
             {
                 "command": "jj-view.deleteBookmark",
-                "title": "Delete Bookmark",
+                "title": "%command.deleteBookmark.title%",
                 "category": "JJ View",
                 "icon": "$(trash)"
             },
             {
                 "command": "jj-view.absorb",
-                "title": "Absorb",
+                "title": "%command.absorb.title%",
                 "category": "JJ View",
                 "icon": "$(magnet)"
             },
             {
                 "command": "jj-view.showMultiFileDiff",
-                "title": "Show Multi-File Diff",
+                "title": "%command.showMultiFileDiff.title%",
                 "category": "JJ View",
                 "icon": "$(diff-multiple)"
             },
             {
                 "command": "jj-view.compareWithUploaded",
-                "title": "Compare with Uploaded Revision",
+                "title": "%command.compareWithUploaded.title%",
                 "category": "JJ View",
                 "icon": "$(diff)"
             },
             {
                 "command": "jj-view.workspaceAdd",
-                "title": "Add Workspace",
+                "title": "%command.workspaceAdd.title%",
                 "category": "JJ View",
                 "icon": "$(jj-icon-workspace-add)"
             },
             {
                 "command": "jj-view.workspaceForget",
-                "title": "Forget Workspace",
+                "title": "%command.workspaceForget.title%",
                 "category": "JJ View",
                 "icon": "$(close)"
             },
             {
                 "command": "jj-view.workspaceDelete",
-                "title": "Delete Workspace Directory",
+                "title": "%command.workspaceDelete.title%",
                 "category": "JJ View",
                 "icon": "$(trash)"
             },
             {
                 "command": "jj-view.workspaceOpenInCurrentWindow",
-                "title": "Open in Current Window",
+                "title": "%command.workspaceOpenInCurrentWindow.title%",
                 "category": "JJ View",
                 "icon": "$(window)"
             },
             {
                 "command": "jj-view.workspaceOpenInNewWindow",
-                "title": "Open in New Window",
+                "title": "%command.workspaceOpenInNewWindow.title%",
                 "category": "JJ View",
                 "icon": "$(empty-window)"
             },
             {
                 "command": "jj-view.hideCommitAction.newChild",
-                "title": "Hide 'New Child'",
+                "title": "%command.hideCommitAction.newChild.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.hideCommitAction.edit",
-                "title": "Hide 'Edit'",
+                "title": "%command.hideCommitAction.edit.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.hideCommitAction.squash",
-                "title": "Hide 'Squash'",
+                "title": "%command.hideCommitAction.squash.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.showProcessMonitor",
-                "title": "Show Process Monitor",
+                "title": "%command.showProcessMonitor.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.killProcess",
-                "title": "Kill Specific JJ Process",
+                "title": "%command.killProcess.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.killAllProcesses",
-                "title": "Kill All Running JJ Processes",
+                "title": "%command.killAllProcesses.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.clearProcessHistory",
-                "title": "Clear Process Monitor History",
+                "title": "%command.clearProcessHistory.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.hideCommitAction.abandon",
-                "title": "Hide 'Abandon'",
+                "title": "%command.hideCommitAction.abandon.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.newChild.on",
-                "title": "● New Child",
+                "title": "%command.toggleCommitAction.newChild.on.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.newChild.off",
-                "title": "○ New Child",
+                "title": "%command.toggleCommitAction.newChild.off.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.edit.on",
-                "title": "● Edit",
+                "title": "%command.toggleCommitAction.edit.on.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.edit.off",
-                "title": "○ Edit",
+                "title": "%command.toggleCommitAction.edit.off.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.squash.on",
-                "title": "● Squash",
+                "title": "%command.toggleCommitAction.squash.on.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.squash.off",
-                "title": "○ Squash",
+                "title": "%command.toggleCommitAction.squash.off.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.abandon.on",
-                "title": "● Abandon",
+                "title": "%command.toggleCommitAction.abandon.on.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.toggleCommitAction.abandon.off",
-                "title": "○ Abandon",
+                "title": "%command.toggleCommitAction.abandon.off.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.manageAuth",
-                "title": "Manage Code Forge Authentication",
+                "title": "%command.manageAuth.title%",
                 "category": "JJ View",
                 "icon": "$(key)"
             },
             {
                 "command": "jj-view.showComments",
-                "title": "Show Comments",
+                "title": "%command.showComments.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.ackComment",
-                "title": "Ack",
+                "title": "%command.ackComment.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.doneComment",
-                "title": "Done",
+                "title": "%command.doneComment.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.replyAndResolveComment",
-                "title": "Reply & Resolve",
+                "title": "%command.replyAndResolveComment.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.replyComment",
-                "title": "Reply",
+                "title": "%command.replyComment.title%",
                 "category": "JJ View"
             },
             {
                 "command": "jj-view.resolveCommentThread",
-                "title": "Resolve Thread",
+                "title": "%command.resolveCommentThread.title%",
                 "category": "JJ View",
                 "icon": "$(check)"
             },
             {
                 "command": "jj-view.unresolveCommentThread",
-                "title": "Unresolve Thread",
+                "title": "%command.unresolveCommentThread.title%",
                 "category": "JJ View",
                 "icon": "$(reply)"
             },
             {
                 "command": "jj-view.copyUnresolvedComments",
-                "title": "Copy Unresolved Comments",
+                "title": "%command.copyUnresolvedComments.title%",
                 "category": "JJ View",
                 "icon": "$(copy)"
             },
             {
                 "command": "jj-view.openFileOnRemote",
-                "title": "Open File on Remote",
+                "title": "%command.openFileOnRemote.title%",
                 "category": "JJ View",
                 "icon": "$(link-external)"
             },
             {
                 "command": "jj-view.copyRemoteFileUrl",
-                "title": "Copy Remote File Link",
+                "title": "%command.copyRemoteFileUrl.title%",
                 "category": "JJ View",
                 "icon": "$(link)"
             }
@@ -1475,7 +1476,7 @@
             "panel": [
                 {
                     "id": "jj-process-monitor-panel",
-                    "title": "JJ Process Monitor",
+                    "title": "%viewsContainer.processMonitor.title%",
                     "icon": "$(pulse)"
                 }
             ]
@@ -1484,14 +1485,14 @@
             "scm": [
                 {
                     "id": "jj-view.logView",
-                    "name": "JJ Log",
+                    "name": "%view.logView.name%",
                     "type": "webview"
                 }
             ],
             "jj-process-monitor-panel": [
                 {
                     "id": "jj-view.processMonitorView",
-                    "name": "JJ Process Monitor",
+                    "name": "%view.processMonitorView.name%",
                     "type": "webview",
                     "when": "config.jj-view.showProcessMonitorPanel"
                 }

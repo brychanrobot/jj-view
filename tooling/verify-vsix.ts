@@ -33,6 +33,11 @@ const requiredEntries = [
     'extension/scripts/batch-edit.bat',
     'extension/scripts/conflict-capture.sh',
     'extension/scripts/conflict-capture.bat',
+    // Localization manifests and bundles
+    'extension/package.nls.json',
+    'extension/package.nls.zh-cn.json',
+    'extension/l10n/bundle.l10n.json',
+    'extension/l10n/bundle.l10n.zh-cn.json',
 ];
 
 let missing = 0;
