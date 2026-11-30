@@ -392,7 +392,7 @@ const editorContextJson = $derived(
 </div>
 
 <style>
-:global(diffs-container) {
+.pierre-file-viewer :global(diffs-container) {
     display: block;
     width: 100%;
     height: 100%;

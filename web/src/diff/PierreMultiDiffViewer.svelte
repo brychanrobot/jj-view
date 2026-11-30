@@ -12,7 +12,7 @@ import {
     type LineAnnotation,
     parseDiffFromFile,
 } from '@pierre/diffs';
-import { onDestroy, onMount, untrack } from 'svelte';
+import { mount, onDestroy, onMount, unmount, untrack } from 'svelte';
 import type { HostPlatform } from '../../../src/core/host/host-system';
 import { t } from '../../../src/core/l10n';
 import { stripLeadingSeparators } from '../../../src/core/path-utils';
@@ -66,10 +66,32 @@ let {
 let containerEl: HTMLDivElement | null = $state(null);
 let diffStyle: 'split' | 'unified' = $state('split');
 let codeView: CodeView<CommentThreadHandle> | null = null;
+let imageFooterEl: HTMLDivElement | undefined;
+let mountedImageViews: ReturnType<typeof mount>[] = [];
 const threadMounts = new ThreadAnnotationMounts({
     onReply: (handle, text, resolve) => onReplyToThread?.(handle, text, resolve) ?? Promise.resolve(),
     onSetResolved: (handle, resolved) => onSetThreadResolved?.(handle, resolved) ?? Promise.resolve(),
 });
+
+const MULTI_DIFF_HEADER_CSS = `
+  [data-diffs-header="default"] {
+    padding-inline-end: 132px;
+    background-color: var(--vscode-editorGroupHeader-tabsBackground, var(--diffs-bg));
+    border-top: 1px solid var(--vscode-widget-border, var(--vscode-editorGroupHeader-tabsBorder, var(--vscode-input-border)));
+    border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-editorGroupHeader-tabsBorder, var(--vscode-input-border)));
+  }
+`;
+
+const MULTI_DIFF_CSS = `${HUNK_EXPANSION_CSS}\n${MULTI_DIFF_HEADER_CSS}`;
+
+const renderImageFooter = (): HTMLElement | undefined => imageFooterEl;
+
+function isTextDiffEntry(file: MultiDiffFileEntry): boolean {
+    const cleanName = stripLeadingSeparators(cleanViewerFilename(file.filename), platform);
+    const orig = file.originalContent ?? '';
+    const mod = file.modifiedContent ?? '';
+    return !isBinaryFile(cleanName, mod, platform) && !isBinaryFile(cleanName, orig, platform);
+}
 
 /**
  * Which threads are anchored where. Mounted thread views track edits to a
@@ -87,6 +109,8 @@ const threadLayoutKey = $derived(
 );
 
 const imageFiles = $derived(files.filter((file) => isImageByExtension(file.filename, platform)));
+const hasTextDiffItems = $derived(files.some((file) => isTextDiffEntry(file)));
+const isImageOnly = $derived(!hasTextDiffItems && imageFiles.length > 0);
 
 function threadsFor(file: MultiDiffFileEntry): readonly CommentThreadHandle[] {
     return commentThreads?.get(file.filename) ?? [];
@@ -104,7 +128,43 @@ function diffAnnotations(file: MultiDiffFileEntry, isDeleted: boolean): DiffLine
     }));
 }
 
+function unmountImageViews(): void {
+    for (const instance of mountedImageViews) {
+        void unmount(instance);
+    }
+    mountedImageViews = [];
+    imageFooterEl = undefined;
+}
+
+function createImageFooterElement(currentImageFiles: readonly MultiDiffFileEntry[]): HTMLDivElement | undefined {
+    if (currentImageFiles.length === 0) {
+        return undefined;
+    }
+    const listEl = document.createElement('div');
+    listEl.className = 'multi-diff-image-list';
+    listEl.dataset.testid = 'multi-diff-image-list';
+    for (const imgFile of currentImageFiles) {
+        const cardEl = document.createElement('div');
+        cardEl.className = 'multi-diff-image-card';
+        cardEl.dataset.testid = 'multi-diff-image-card';
+        const instance = mount(ImageDiffViewer, {
+            target: cardEl,
+            props: {
+                filename: imgFile.filename,
+                originalContent: imgFile.originalContent ?? '',
+                modifiedContent: imgFile.modifiedContent ?? '',
+                fileStatus: imgFile.fileStatus,
+                showHeader: true,
+            },
+        });
+        mountedImageViews.push(instance);
+        listEl.appendChild(cardEl);
+    }
+    return listEl;
+}
+
 function cleanup(): void {
+    unmountImageViews();
     threadMounts.unmountAll();
     if (codeView) {
         codeView.cleanUp();
@@ -124,14 +184,15 @@ function buildCodeViewOptions(
         collapsedContextThreshold: DEFAULT_COLLAPSED_CONTEXT_THRESHOLD,
         expansionLineCount: 10,
         hunkSeparators: 'line-info',
-        unsafeCSS: HUNK_EXPANSION_CSS,
+        unsafeCSS: MULTI_DIFF_CSS,
         theme: effectiveTheme,
         themeType,
+        renderCodeViewFooter: imageFooterEl ? renderImageFooter : undefined,
         renderAnnotation: (annotation: LineAnnotation<CommentThreadHandle> | DiffLineAnnotation<CommentThreadHandle>) =>
             threadMounts.render(annotation.metadata),
         onPostRender: (node, _instance, phase, context) => {
             if (phase !== 'unmount') {
-                adoptDiffCustomStyles(node);
+                adoptDiffCustomStyles(node, MULTI_DIFF_HEADER_CSS);
                 enhanceCodeViewDiffItemSeparators(node, context);
             }
         },
@@ -155,6 +216,9 @@ function renderMultiDiff(): void {
     const isLight = isLightTheme(effectiveTheme);
     const themeType = isLight ? 'light' : 'dark';
 
+    const currentImageFiles = untrack(() => imageFiles);
+    imageFooterEl = createImageFooterElement(currentImageFiles);
+
     codeView = new CodeView<CommentThreadHandle>(buildCodeViewOptions(effectiveTheme, themeType));
 
     codeView.setup(containerEl);
@@ -163,16 +227,15 @@ function renderMultiDiff(): void {
     const currentFiles = untrack(() => files);
 
     for (const file of currentFiles) {
+        if (!isTextDiffEntry(file)) {
+            continue;
+        }
         const cleanName = stripLeadingSeparators(cleanViewerFilename(file.filename), platform);
         const cleanOldName = file.oldFilename
             ? stripLeadingSeparators(cleanViewerFilename(file.oldFilename), platform)
             : undefined;
         const orig = file.originalContent ?? '';
         const mod = file.modifiedContent ?? '';
-
-        if (isBinaryFile(cleanName, mod, platform) || isBinaryFile(cleanName, orig, platform)) {
-            continue;
-        }
 
         const isRenamed =
             (file.fileStatus === 'renamed' || file.fileStatus === 'copied') &&
@@ -267,10 +330,6 @@ onMount(() => {
     if (typeof window !== 'undefined') {
         window.addEventListener('keydown', handleKeyDown, true);
     }
-    renderMultiDiff();
-    return () => {
-        cleanup();
-    };
 });
 
 onDestroy(() => {
@@ -281,15 +340,45 @@ onDestroy(() => {
 });
 
 $effect(() => {
-    // Re-render if the files list, theme, or the set of anchored threads changes.
+    // Re-render if the files list, theme, image-only mode, or the set of anchored threads changes.
     const _f = files;
     const _t = themeProp;
     const _k = threadLayoutKey;
+    const imageOnly = isImageOnly;
+    const el = containerEl;
     untrack(() => {
-        if (containerEl) {
+        if (imageOnly) {
+            cleanup();
+            return;
+        }
+        if (el) {
             renderMultiDiff();
         }
     });
+});
+
+$effect(() => {
+    if (!containerEl) {
+        return;
+    }
+    let wasNarrow = false;
+    const observer = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+            const width = entry.contentRect.width;
+            if (width <= 0) {
+                continue;
+            }
+            const isNarrow = width < 600;
+            if (isNarrow && !wasNarrow && untrack(() => diffStyle) === 'split') {
+                setDiffStyle('unified');
+            }
+            wasNarrow = isNarrow;
+        }
+    });
+    observer.observe(containerEl);
+    return () => {
+        observer.disconnect();
+    };
 });
 
 const multiDiffContextJson = $derived.by(() => {
@@ -306,40 +395,39 @@ const multiDiffContextJson = $derived.by(() => {
 </script>
 
 <div class="pierre-multi-diff-viewer" data-testid="pierre-multi-diff-viewer">
-    <div class="diff-style-toggle-floating" role="group" aria-label={t('Diff style')}>
-        <button
-            type="button"
-            class="toggle-btn"
-            class:active={diffStyle === 'split'}
-            onclick={() => setDiffStyle('split')}
-            title={t('Side-by-side Diff')}
-            data-testid="toggle-split-diff"
-            data-style="split"
-        >
-            {t('Split')}
-        </button>
-        <button
-            type="button"
-            class="toggle-btn"
-            class:active={diffStyle === 'unified'}
-            onclick={() => setDiffStyle('unified')}
-            title={t('Inline / Unified Diff')}
-            data-testid="toggle-unified-diff"
-            data-style="unified"
-        >
-            {t('Unified')}
-        </button>
-    </div>
+    {#if !isImageOnly}
+        <div class="diff-style-toggle-floating" role="group" aria-label={t('Diff style')}>
+            <button
+                type="button"
+                class="toggle-btn"
+                class:active={diffStyle === 'split'}
+                onclick={() => setDiffStyle('split')}
+                title={t('Side-by-side Diff')}
+                data-testid="toggle-split-diff"
+                data-style="split"
+            >
+                {t('Split')}
+            </button>
+            <button
+                type="button"
+                class="toggle-btn"
+                class:active={diffStyle === 'unified'}
+                onclick={() => setDiffStyle('unified')}
+                title={t('Inline / Unified Diff')}
+                data-testid="toggle-unified-diff"
+                data-style="unified"
+            >
+                {t('Unified')}
+            </button>
+        </div>
+    {/if}
 
-    <div class="multi-diff-scroll-area">
+    {#if isImageOnly}
         <div
             class="diff-content-container"
             data-testid="multi-diff-content-container"
-            bind:this={containerEl}
             data-vscode-context={multiDiffContextJson}
-        ></div>
-
-        {#if imageFiles.length > 0}
+        >
             <div class="multi-diff-image-list" data-testid="multi-diff-image-list">
                 {#each imageFiles as imgFile (imgFile.filename)}
                     <div class="multi-diff-image-card" data-testid="multi-diff-image-card">
@@ -353,8 +441,15 @@ const multiDiffContextJson = $derived.by(() => {
                     </div>
                 {/each}
             </div>
-        {/if}
-    </div>
+        </div>
+    {:else}
+        <div
+            class="diff-content-container"
+            data-testid="multi-diff-content-container"
+            bind:this={containerEl}
+            data-vscode-context={multiDiffContextJson}
+        ></div>
+    {/if}
 </div>
 
 <style>
@@ -368,11 +463,24 @@ const multiDiffContextJson = $derived.by(() => {
     background: var(--vscode-editor-background);
     color: var(--vscode-editor-foreground);
     font-family: var(--vscode-font-family);
+    --diffs-font-family: var(--vscode-editor-font-family, monospace);
+    --diffs-font-size: var(--vscode-editor-font-size, 12px);
+    /* Must match @pierre/diffs CodeView DEFAULT_CODE_VIEW_FILE_METRICS (lineHeight: 20, diffHeaderHeight: 44). */
+    --diffs-line-height: 20px;
+}
+
+.pierre-multi-diff-viewer :global(diffs-container) {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    flex: 0 0 auto;
 }
 
 .diff-style-toggle-floating {
     position: absolute;
-    top: 8px;
+    top: 16px;
     right: 16px;
     z-index: 10;
     display: inline-flex;
@@ -415,30 +523,26 @@ const multiDiffContextJson = $derived.by(() => {
     font-weight: 600;
 }
 
-.multi-diff-scroll-area {
+.diff-content-container {
     flex: 1 1 0;
     min-height: 0;
     min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior: contain;
     position: relative;
     width: 100%;
     height: 100%;
 }
 
-.diff-content-container {
-    position: relative;
-    width: 100%;
-}
-
-.multi-diff-image-list {
+.pierre-multi-diff-viewer :global(.multi-diff-image-list) {
     display: flex;
     flex-direction: column;
     gap: 16px;
     padding: 12px;
 }
 
-.multi-diff-image-card {
+.pierre-multi-diff-viewer :global(.multi-diff-image-card) {
     border: 1px solid var(--vscode-widget-border);
     border-radius: 6px;
     overflow: hidden;
