@@ -94,13 +94,20 @@ export const HUNK_EXPANSION_CSS = `
     color: var(--vscode-foreground);
   }
 
-  /* Ensure containers do not crop the elevated seam bar or tooltips */
-  [data-code],
+  /* Ensure containers with hunk separators do not crop the straddling seam bar or tooltips */
+  [data-code]:has([data-separator="line-info"]),
+  [data-content]:has([data-separator="line-info"]),
+  [data-diffs] [data-code]:has([data-separator="line-info"]),
+  [data-diffs] [data-content]:has([data-separator="line-info"]) {
+    overflow: visible;
+    contain: none;
+    min-width: 0;
+  }
+
   [data-separator],
   [data-separator="line-info"],
   [data-separator-wrapper],
   [data-separator-content],
-  [data-diffs] [data-code],
   [data-diffs] [data-separator],
   [data-diffs] [data-separator="line-info"],
   [data-diffs] [data-separator-wrapper],
@@ -108,21 +115,10 @@ export const HUNK_EXPANSION_CSS = `
     overflow: visible;
   }
 
-  /* Single-Row Center Seam Bar */
-  [data-line]:has([data-separator="line-info"]),
-  [data-row]:has([data-separator="line-info"]),
-  [data-content]:has([data-separator="line-info"]),
-  [data-column-content]:has([data-separator="line-info"]),
-  [data-deletions]:has([data-separator="line-info"]),
-  [data-additions]:has([data-separator="line-info"]),
+  /* Single-Row Center Seam Bar (keep exact 32px height to match Pierre CodeView virtual metrics) */
   [data-separator="line-info"][data-expand-index],
-  [data-diffs] [data-line]:has([data-separator="line-info"]),
-  [data-diffs] [data-row]:has([data-separator="line-info"]),
-  [data-diffs] [data-content]:has([data-separator="line-info"]),
-  [data-diffs] [data-column-content]:has([data-separator="line-info"]),
-  [data-diffs] [data-deletions]:has([data-separator="line-info"]),
-  [data-diffs] [data-additions]:has([data-separator="line-info"]),
   [data-diffs] [data-separator="line-info"][data-expand-index] {
+    box-sizing: border-box;
     cursor: pointer;
     overflow: visible;
     contain: none;
@@ -131,16 +127,11 @@ export const HUNK_EXPANSION_CSS = `
     min-height: 32px;
     height: 32px;
     background: var(--seam-recess-bg);
-    border-top: 1px solid var(--vscode-widget-border);
-    border-bottom: 1px solid var(--vscode-widget-border);
-    box-shadow: var(--seam-shadow);
+    box-shadow:
+      inset 0 1px 0 var(--vscode-widget-border),
+      inset 0 -1px 0 var(--vscode-widget-border),
+      var(--seam-shadow);
     z-index: 50;
-  }
-
-  [data-gutter] [data-separator="line-info"][data-expand-index],
-  [data-diffs] [data-gutter] [data-separator="line-info"][data-expand-index] {
-    background: var(--seam-recess-bg);
-    box-shadow: var(--seam-shadow);
   }
 
   [data-separator="line-info"][data-expand-index] [data-separator-wrapper],
@@ -455,7 +446,20 @@ export const HUNK_EXPANSION_CSS = `
   }
 `;
 
-let diffCustomStyleSheet: CSSStyleSheet | undefined;
+const adoptedStyleSheetCache = new Map<string, CSSStyleSheet>();
+
+function getOrCreateStyleSheet(css: string): CSSStyleSheet | undefined {
+    if (typeof CSSStyleSheet === 'undefined' || !('replaceSync' in CSSStyleSheet.prototype)) {
+        return undefined;
+    }
+    let sheet = adoptedStyleSheetCache.get(css);
+    if (!sheet) {
+        sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        adoptedStyleSheetCache.set(css, sheet);
+    }
+    return sheet;
+}
 
 function isShadowRoot(node: unknown): node is ShadowRoot {
     if (typeof ShadowRoot !== 'undefined' && node instanceof ShadowRoot) {
@@ -491,11 +495,12 @@ function getAdoptableShadowRoot(root: ParentNode | null | undefined): ShadowRoot
 }
 
 /**
- * Adopts HUNK_EXPANSION_CSS into the target's shadowRoot as an unlayered Constructable
- * CSSStyleSheet. Because adoptedStyleSheets are unlayered and evaluated after all <style>
- * tags in the Shadow DOM by standard CSS Cascade rules, rules win without !important.
+ * Adopts HUNK_EXPANSION_CSS (and optional viewer-specific extra CSS) into the target's
+ * shadowRoot as unlayered Constructable CSSStyleSheets. Because adoptedStyleSheets are
+ * unlayered and evaluated after all <style> tags in the Shadow DOM by standard CSS
+ * Cascade rules, rules win cleanly in adoption order without !important.
  */
-export function adoptDiffCustomStyles(root: ParentNode | null | undefined): void {
+export function adoptDiffCustomStyles(root: ParentNode | null | undefined, extraCss?: string): void {
     if (!root || typeof CSSStyleSheet === 'undefined') {
         return;
     }
@@ -503,12 +508,19 @@ export function adoptDiffCustomStyles(root: ParentNode | null | undefined): void
     if (!targetShadow) {
         return;
     }
-    if (!diffCustomStyleSheet && 'replaceSync' in CSSStyleSheet.prototype) {
-        diffCustomStyleSheet = new CSSStyleSheet();
-        diffCustomStyleSheet.replaceSync(HUNK_EXPANSION_CSS);
+    const sheetsToAdopt: CSSStyleSheet[] = [];
+    const baseSheet = getOrCreateStyleSheet(HUNK_EXPANSION_CSS);
+    if (baseSheet && !targetShadow.adoptedStyleSheets.includes(baseSheet)) {
+        sheetsToAdopt.push(baseSheet);
     }
-    if (diffCustomStyleSheet && !targetShadow.adoptedStyleSheets.includes(diffCustomStyleSheet)) {
-        targetShadow.adoptedStyleSheets = [...targetShadow.adoptedStyleSheets, diffCustomStyleSheet];
+    if (extraCss) {
+        const extraSheet = getOrCreateStyleSheet(extraCss);
+        if (extraSheet && !targetShadow.adoptedStyleSheets.includes(extraSheet)) {
+            sheetsToAdopt.push(extraSheet);
+        }
+    }
+    if (sheetsToAdopt.length > 0) {
+        targetShadow.adoptedStyleSheets = [...targetShadow.adoptedStyleSheets, ...sheetsToAdopt];
     }
 }
 

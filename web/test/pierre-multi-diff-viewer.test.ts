@@ -126,4 +126,97 @@ describe('PierreMultiDiffViewer Component', () => {
         expect(html).toContain('pierre-multi-diff-viewer');
         expect(html).toContain('multi-diff-content-container');
     });
+
+    it('uses multi-diff-content-container directly as the scroll root without an outer scroll wrapper', () => {
+        const result = render(PierreMultiDiffViewer, {
+            props: {
+                title: 'Scroll Root Check',
+                files: [
+                    {
+                        filename: 'src/a.ts',
+                        originalContent: 'const a = 1;\n',
+                        modifiedContent: 'const a = 2;\n',
+                    },
+                ],
+            },
+        });
+        const html = result.body;
+
+        expect(html).toContain('multi-diff-content-container');
+        expect(html).not.toContain('multi-diff-scroll-area');
+    });
+
+    it('renders image-only multi-diff without split/unified toggle', () => {
+        const result = render(PierreMultiDiffViewer, {
+            props: {
+                title: 'Image Only Changes',
+                files: [
+                    {
+                        filename: 'assets/logo.png',
+                        fileStatus: 'modified',
+                        originalContent: 'data:image/png;base64,AAAA',
+                        modifiedContent: 'data:image/png;base64,BBBB',
+                    },
+                ],
+            },
+        });
+        const html = result.body;
+
+        expect(html).toContain('pierre-multi-diff-viewer');
+        expect(html).toContain('multi-diff-image-list');
+        expect(html).toContain('multi-diff-image-card');
+        expect(html).not.toContain('toggle-split-diff');
+    });
+
+    it('keeps CodeView container and toggle for mixed text and image multi-diff', () => {
+        const result = render(PierreMultiDiffViewer, {
+            props: {
+                title: 'Mixed Text and Image',
+                files: [
+                    {
+                        filename: 'src/app.ts',
+                        originalContent: 'const x = 1;\n',
+                        modifiedContent: 'const x = 2;\n',
+                    },
+                    {
+                        filename: 'assets/logo.png',
+                        fileStatus: 'modified',
+                        originalContent: 'data:image/png;base64,AAAA',
+                        modifiedContent: 'data:image/png;base64,BBBB',
+                    },
+                ],
+            },
+        });
+        const html = result.body;
+
+        expect(html).toContain('toggle-split-diff');
+        expect(html).toContain('multi-diff-content-container');
+        expect(html).not.toContain('multi-diff-image-list');
+    });
+
+    it('treats binary plus image files without text diffs as image-only mode', () => {
+        const result = render(PierreMultiDiffViewer, {
+            props: {
+                title: 'Binary and Image',
+                files: [
+                    {
+                        filename: 'archive.zip',
+                        fileStatus: 'modified',
+                        originalContent: 'PK\u0003\u0004\u0000',
+                        modifiedContent: 'PK\u0003\u0004\u0000',
+                    },
+                    {
+                        filename: 'assets/icon.png',
+                        fileStatus: 'added',
+                        originalContent: '',
+                        modifiedContent: 'data:image/png;base64,BBBB',
+                    },
+                ],
+            },
+        });
+        const html = result.body;
+
+        expect(html).toContain('multi-diff-image-list');
+        expect(html).not.toContain('toggle-split-diff');
+    });
 });

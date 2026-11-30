@@ -24,6 +24,7 @@ import {
     formatLineRangeTag,
     formatXmlHtmlBlockName,
     getHunkGapLineRanges,
+    HUNK_EXPANSION_CSS,
     HunkExpansionController,
     type HunkExpansionControllerHost,
     JjFileDiff,
@@ -1534,6 +1535,22 @@ describe('Hunk Expansion & AST +Block Engine', () => {
             adoptDiffCustomStyles(shadow);
             expect(shadow.adoptedStyleSheets.length).toBe(1);
         });
+
+        it('adopts optional viewer-specific extra CSS after HUNK_EXPANSION_CSS without duplicates', () => {
+            const adopted: CSSStyleSheet[] = [];
+            const shadow = createMock<ShadowRoot>({
+                nodeType: 11,
+                host: createMock<Element>(),
+                adoptedStyleSheets: adopted,
+            });
+            const extraCss = '[data-diffs-header="default"] { padding-inline-end: 132px; }';
+
+            adoptDiffCustomStyles(shadow, extraCss);
+            expect(shadow.adoptedStyleSheets.length).toBe(2);
+
+            adoptDiffCustomStyles(shadow, extraCss);
+            expect(shadow.adoptedStyleSheets.length).toBe(2);
+        });
     });
 
     describe('ensureThemeSelectionBackground', () => {
@@ -2320,6 +2337,16 @@ describe('Hunk Expansion & AST +Block Engine', () => {
                 expect(blocks[0].name).toBe('Component()');
                 expect(blocks[0].children[0].name).toBe('<div#root>');
             });
+        });
+    });
+
+    describe('HUNK_EXPANSION_CSS layout invariants', () => {
+        it('does not collapse ancestor containers to fixed height when hunk separators are present', () => {
+            expect(HUNK_EXPANSION_CSS).not.toMatch(/:has\([^)]*data-separator[^)]*\)[^{]*\{[^}]*(?:min-)?height\s*:/s);
+            expect(HUNK_EXPANSION_CSS).toMatch(
+                /\[data-separator="line-info"\]\[data-expand-index\][^{]*\{[^}]*box-sizing:\s*border-box;/s,
+            );
+            expect(HUNK_EXPANSION_CSS).toContain('min-width: 0;');
         });
     });
 });

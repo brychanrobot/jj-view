@@ -156,7 +156,8 @@ categories:
     scrolling. Host controllers attached via `WeakMap<HTMLElement, Host>` must
     clear cached per-file state when `diffItem.item.fileDiff` changes and remove
     custom child elements when a separator or row becomes inactive.
--   **Shadow DOM `adoptedStyleSheets` Without `!important`**: Inject custom Shadow DOM styles via `shadowRoot.adoptedStyleSheets` so unlayered rules win by standard cascade order with zero `!important`.
+-   **Shadow DOM `adoptedStyleSheets` Without `!important`**: Inject custom Shadow DOM styles via `shadowRoot.adoptedStyleSheets` so unlayered rules win by standard cascade order with zero `!important`; adopt viewer-specific overrides through `adoptedStyleSheets` too (never assume `@layer unsafe` `unsafeCSS` beats unlayered `adoptedStyleSheets`), and match virtualized row metrics with `box-sizing: border-box` + inset `box-shadow` hairlines without fixed-height `:has(...)` rules on ancestor column wrappers.
+-   **Scope `:global(...)` Custom-Element Rules & Guard `ResizeObserver` Zero-Width Events**: Prefix Svelte `:global(...)` selectors targeting shared elements (such as `:global(diffs-container)`) with the owning component's root class so single-file height/overflow rules never leak into virtualized `CodeView` containers; keep `ResizeObserver` breakpoint latches inside `$effect` and skip `width <= 0` observations so hidden panes do not override explicit user toggles.
 -   **Deterministic Pointer & Subprocess Cleanup**:
     -   Always pair `pointermove`/`pointerup`/`pointercancel` and Playwright
         `page.mouse.down()` with `try { ... } finally { ... }` cleanup so
@@ -251,6 +252,7 @@ categories:
 -   **Audit `jj diff` & Run `gofmt` After Architecture Pivots**: After reverting or replacing a prototype approach, inspect `jj diff` across all modified files and run `gofmt` so stray blank-line diffs, formatting churn, and dead helper paths do not linger in the final commit.
 -   **Don't Rely Solely on Mutable Host Caches for RPC Eligibility Guards**: When a webview RPC handler enforces an eligibility guard (such as blocking `root()`), do not fall through on a miss in `this._commits`; fall back to a bounded `jj.getLog({ revision, limit: 1, omitChanges: true })` lookup guarded across `await` by disposal and repository identity/version checks.
 -   **Keep Protocol Sentinels & Codicon Prefixes Outside `t(...)`**: Never wrap machine-parsed line prefixes (e.g. `'JJ: '`) or UI codicon tokens (`$(sign-in)`, `$(key)`, `$(trash)`) inside translatable strings; prepend them at the callsite and strip any self-referential app prefixes (`JJ View: `) via a single manifest resolver.
+-   **No Vacuous Conditional E2E Assertions or Stale-DOM Theme Polls (Anti-Pattern)**: Never wrap primary Playwright assertions in `if (metric > 0)` or `if (cols.length === 2)` guards that silently pass when an element fails to render, and after runtime theme switches poll a theme-specific Shadow DOM / computed-style signal before asserting or taking screenshots.
 -   **Guard Reactive Configuration Listeners Against Reload Churn**: In standalone hosts, track the last applied configuration value inside `onDidChangeConfiguration` so `config.reload()` calls on workspace focus changes neither overwrite explicit `?lang=` overrides nor trigger redundant full-model refreshes.
 
 --------------------------------------------------------------------------------
