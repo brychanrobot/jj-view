@@ -7,8 +7,11 @@ import { LruCache } from '../../utils/lru-cache';
 import type { HostHttpRequest } from './host-environment';
 import {
     type FileStat,
+    type ForgeRpcMethod,
     type FuzzyFileMatch,
     type HelperScriptName,
+    type HostForgeClient,
+    type HostForgeRequestOptions,
     type HostFs,
     type HostPlatform,
     type HostProcess,
@@ -344,6 +347,7 @@ export class RemoteHostSystem implements HostSystem {
     public readonly process: HostProcess;
     public readonly fs: HostFs;
     public readonly watcher: HostWatcher;
+    public readonly forge: HostForgeClient;
 
     private _platform: HostPlatform;
     private _tempDir: string;
@@ -386,6 +390,7 @@ export class RemoteHostSystem implements HostSystem {
         this.process = new RemoteHostProcess(this);
         this.fs = new RemoteHostFs(this);
         this.watcher = new RemoteHostWatcher(this);
+        this.forge = new RemoteHostForgeClient(this);
 
         this._createReadyPromise();
         this._installTimingObserver();
@@ -1829,6 +1834,29 @@ class RemoteHostFs implements HostFs {
 
     async unlink(targetPath: string): Promise<void> {
         await this.rm(targetPath, { recursive: false, force: true });
+    }
+}
+
+class RemoteHostForgeClient implements HostForgeClient {
+    constructor(private readonly _host: RemoteHostSystem) {}
+
+    async request(
+        command: string,
+        method: ForgeRpcMethod,
+        params: Record<string, unknown>,
+        options?: HostForgeRequestOptions,
+    ): Promise<unknown> {
+        return this._host.request<unknown>(
+            'forge.request',
+            {
+                command,
+                method,
+                params,
+                timeout: options?.timeout,
+            },
+            options?.signal,
+            options?.timeout,
+        );
     }
 }
 

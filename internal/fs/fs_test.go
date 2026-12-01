@@ -263,3 +263,60 @@ func TestRemoveAllowedRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestValidatePathSymlinkContainmentAndLexicalPrefix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation requires elevated privileges on Windows")
+	}
+
+	realBase := t.TempDir()
+	realRepo := filepath.Join(realBase, "real-repo")
+	if err := os.MkdirAll(filepath.Join(realRepo, "sub"), 0755); err != nil {
+		t.Fatalf("mkdir realRepo: %v", err)
+	}
+	realFile := filepath.Join(realRepo, "sub", "file.txt")
+	if err := os.WriteFile(realFile, []byte("ok"), 0644); err != nil {
+		t.Fatalf("write realFile: %v", err)
+	}
+
+	// Simulate an ancestor symlink on the allowed root (like /var -> /private/var on macOS).
+	aliasBase := t.TempDir()
+	aliasLink := filepath.Join(aliasBase, "var-alias")
+	if err := os.Symlink(realBase, aliasLink); err != nil {
+		t.Fatalf("symlink aliasLink: %v", err)
+	}
+	aliasedRepo := filepath.Join(aliasLink, "real-repo")
+
+	sm, err := NewSandboxManager(aliasedRepo)
+	if err != nil {
+		t.Fatalf("NewSandboxManager: %v", err)
+	}
+
+	aliasedFile := filepath.Join(aliasedRepo, "sub", "file.txt")
+	got, err := sm.ValidatePath(aliasedFile)
+	if err != nil {
+		t.Fatalf("ValidatePath(%q) unexpected error: %v", aliasedFile, err)
+	}
+	if got != filepath.Clean(aliasedFile) {
+		t.Fatalf("ValidatePath(%q) = %q, want lexical path %q preserved", aliasedFile, got, filepath.Clean(aliasedFile))
+	}
+
+	// An intermediate symlink inside the repo pointing outside the sandbox must be rejected
+	// for both existing files and non-existent write targets.
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("secret"), 0644); err != nil {
+		t.Fatalf("write outsideFile: %v", err)
+	}
+	escapeLink := filepath.Join(realRepo, "escape")
+	if err := os.Symlink(outsideDir, escapeLink); err != nil {
+		t.Fatalf("symlink escapeLink: %v", err)
+	}
+
+	if _, err := sm.ValidatePath(filepath.Join(aliasedRepo, "escape", "secret.txt")); err == nil {
+		t.Fatalf("expected existing file through escaping intermediate symlink to be rejected")
+	}
+	if _, err := sm.ValidatePath(filepath.Join(aliasedRepo, "escape", "new-file.txt")); err == nil {
+		t.Fatalf("expected non-existent file through escaping intermediate symlink to be rejected")
+	}
+}

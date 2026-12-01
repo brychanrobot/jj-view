@@ -2065,19 +2065,13 @@ export class JjService {
         });
     }
 
-    async runExternalMutation(
-        executable: string,
-        args: string[],
-        options: { timeout?: number; cwd?: string; label?: string } = {},
-    ): Promise<string> {
+    async runMutationAction<T>(fn: () => Promise<T>): Promise<T> {
         return this.runMutation(async () => {
-            const result = await this.execTracked(
-                executable,
-                args,
-                { ...options, isMutation: true, timeout: options.timeout ?? UPLOAD_TIMEOUT_MS },
-                (_allArgs, execOptions) => this.system.process.execFile(executable, args, execOptions),
-            );
-            return result.stdout.trim();
+            try {
+                return await fn();
+            } finally {
+                await this.clearCache().catch((err) => this.logger.warn(`Warning: failed to clear cache: ${err}`));
+            }
         });
     }
 

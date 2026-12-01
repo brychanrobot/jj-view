@@ -441,6 +441,7 @@
     "Upload changes to {0}": "Subir cambios a {0}",
     "Upload failed": "Error al subir",
     "Upload succeeded, but pull request synchronization failed: {0}": "La subida se completó, pero falló la sincronización del pull request: {0}",
+    "Upload succeeded, but pull request synchronization had errors: {0}": "La subida se completó, pero la sincronización del pull request tuvo errores: {0}",
     "Upload successful": "Subida exitosa",
     "Upload successful. {0}": "Subida exitosa. {0}",
     "Uploaded file metadata is not available for {0}.": "Los metadatos del archivo subido no están disponibles para {0}.",

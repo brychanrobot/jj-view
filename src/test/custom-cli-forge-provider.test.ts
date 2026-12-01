@@ -36,163 +36,200 @@ describe('CustomCliForgeProvider and CodeForge Integration', () => {
 
         const scriptContent = `#!/usr/bin/env node
 import fs from 'node:fs';
+import readline from 'node:readline';
 
-const args = process.argv.slice(2);
-const subcommand = args[0];
+if (process.argv[2] !== 'serve') {
+    console.error('Expected serve subcommand, got: ' + process.argv[2]);
+    process.exit(2);
+}
+
 const stateFile = process.env.TEST_ADAPTER_STATE_FILE;
 
-let state = {};
-if (stateFile && fs.existsSync(stateFile)) {
+function readState() {
+    if (!stateFile || !fs.existsSync(stateFile)) return {};
     try {
-        state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     } catch {
-        state = {};
+        return {};
     }
 }
 
-if (subcommand === 'detect') {
-    console.log(JSON.stringify({
-        detected: true,
-        id: 'custom-forge',
-        displayName: 'Custom Forge',
-        changeTerm: 'Change',
-        uploadModel: state.uploadModel || 'revision',
-        managedBookmarkPattern: '^change/(\\\\d+)$'
-    }));
-    process.exit(0);
+function writeState(state) {
+    if (stateFile) {
+        fs.writeFileSync(stateFile, JSON.stringify(state));
+    }
 }
 
-if (subcommand === 'statuses') {
-    const revisionsIndex = args.indexOf('--revisions');
-    const revisions = revisionsIndex !== -1 ? args.slice(revisionsIndex + 1) : [];
-    const rows = revisions.map((rev) => {
-        if (state[rev] !== undefined) {
+function respond(id, result) {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+}
+
+function respondError(id, code, message) {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\\n');
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+    if (!line.trim()) return;
+    const req = JSON.parse(line);
+    if (req.method === '$/cancelRequest') return;
+    const params = req.params || {};
+    const state = readState();
+
+    if (req.method === 'detect') {
+        if (state.detected === false) {
+            respond(req.id, { detected: false });
+            return;
+        }
+        respond(req.id, {
+            detected: true,
+            id: 'custom-forge',
+            displayName: 'Custom Forge',
+            changeTerm: 'Change',
+            uploadModel: state.uploadModel || 'revision',
+            managedBookmarkPattern: '^change/(\\\\d+)$',
+            ...(state.supportsStackSync !== undefined ? { supportsStackSync: state.supportsStackSync } : {}),
+        });
+        return;
+    }
+
+    if (req.method === 'statuses') {
+        const revisions = Array.isArray(params.revisions) ? params.revisions : [];
+        const rows = revisions.map((rev) => {
+            if (state[rev] !== undefined) {
+                return {
+                    commitId: rev,
+                    changeId: state[rev]?.changeId ?? ('change-' + rev.substring(0, 8)),
+                    info: state[rev]?.info
+                };
+            }
             return {
                 commitId: rev,
-                changeId: state[rev]?.changeId ?? ('change-' + rev.substring(0, 8)),
-                info: state[rev]?.info
+                changeId: 'change-' + rev.substring(0, 8),
+                info: {
+                    id: '12345',
+                    number: 12345,
+                    url: 'https://review.example.com/change/12345',
+                    status: 'NEW',
+                    currentRevision: rev,
+                    contentSynced: true,
+                    parentSynced: true,
+                    synced: true,
+                    submittable: true,
+                    unresolvedComments: 1
+                }
             };
-        }
-        return {
-            commitId: rev,
-            changeId: 'change-' + rev.substring(0, 8),
-            info: {
-                id: '12345',
-                number: 12345,
-                url: 'https://review.example.com/change/12345',
-                status: 'NEW',
-                currentRevision: rev,
-                contentSynced: true,
-                parentSynced: true,
-                synced: true,
-                submittable: true,
-                unresolvedComments: 1
-            }
-        };
-    });
-    console.log(JSON.stringify(rows));
-    process.exit(0);
-}
+        });
+        respond(req.id, rows);
+        return;
+    }
 
-if (subcommand === 'upload') {
-    const revIdx = args.indexOf('--revision');
-    const rev = revIdx !== -1 ? args[revIdx + 1] : 'unknown';
-    if (stateFile) {
+    if (req.method === 'upload') {
+        const rev = params.revision || 'unknown';
         state.lastUploadedRevision = rev;
-        fs.writeFileSync(stateFile, JSON.stringify(state));
+        state.lastUploadWorkspaceRoot = params.workspaceRoot;
+        writeState(state);
+        respond(req.id, { output: 'Uploaded CL 12345 (revision ' + rev + ')' });
+        return;
     }
-    console.log('Uploaded CL 12345 (revision ' + rev + ')');
-    process.exit(0);
-}
 
-if (subcommand === 'list-comments') {
-    if (stateFile) {
-        state.lastListCommentsCwd = process.cwd();
+    if (req.method === 'prepareStack') {
+        state.lastPrepareStack = params.stack;
+        writeState(state);
+        respond(req.id, {});
+        return;
+    }
+
+    if (req.method === 'syncStack') {
+        state.lastSyncStack = params.stack;
+        writeState(state);
+        respond(req.id, state.syncStackResult || {
+            created: (params.stack || []).map((node, i) => ({
+                changeId: node.changeId,
+                prNumber: 100 + i,
+                url: 'https://review.example.com/pull/' + (100 + i),
+                base: i === 0 ? 'main' : params.stack[i - 1].bookmark,
+                head: node.bookmark,
+            })),
+            retargeted: [],
+            unchanged: [],
+        });
+        return;
+    }
+
+    if (req.method === 'listComments') {
+        state.lastListCommentsCwd = params.workspaceRoot;
         state.listCommentsCalls = (state.listCommentsCalls ?? 0) + 1;
-        fs.writeFileSync(stateFile, JSON.stringify(state));
-    }
-    if (state.customThreads) {
-        console.log(JSON.stringify(state.customThreads));
-        process.exit(0);
-    }
-    console.log(JSON.stringify([
-        {
-            id: 'thread-1',
-            filePath: 'foo.txt',
-            line: 2,
-            isResolved: false,
-            comments: [
-                {
-                    id: 'c1',
-                    author: { name: 'Reviewer' },
-                    body: 'Please check this line',
-                    createdAt: '2026-10-20T12:00:00Z'
-                }
-            ]
-        },
-        {
-            id: 'thread-2',
-            filePath: '',
-            isResolved: true,
-            comments: [
-                {
-                    id: 'c2',
-                    author: { name: 'Reviewer' },
-                    body: 'Change-level review comment',
-                    createdAt: '2026-10-20T12:05:00Z'
-                }
-            ]
+        writeState(state);
+        if (state.customThreads) {
+            respond(req.id, state.customThreads);
+            return;
         }
-    ]));
-    process.exit(0);
-}
-
-if (subcommand === 'reply-comment') {
-    if (stateFile) {
-        state.lastReplyCommentCwd = process.cwd();
-        fs.writeFileSync(stateFile, JSON.stringify(state));
+        respond(req.id, [
+            {
+                id: 'thread-1',
+                filePath: 'foo.txt',
+                line: 2,
+                isResolved: false,
+                comments: [
+                    {
+                        id: 'c1',
+                        author: { name: 'Reviewer' },
+                        body: 'Please check this line',
+                        createdAt: '2026-10-20T12:00:00Z'
+                    }
+                ]
+            },
+            {
+                id: 'thread-2',
+                filePath: '',
+                isResolved: true,
+                comments: [
+                    {
+                        id: 'c2',
+                        author: { name: 'Reviewer' },
+                        body: 'Change-level review comment',
+                        createdAt: '2026-10-20T12:05:00Z'
+                    }
+                ]
+            }
+        ]);
+        return;
     }
-    const bodyIdx = args.indexOf('--body');
-    const body = bodyIdx !== -1 ? args[bodyIdx + 1] : '';
-    console.log(JSON.stringify({
-        id: 'reply-1',
-        author: { name: 'Me' },
-        body: body,
-        createdAt: '2026-10-20T12:10:00Z'
-    }));
-    process.exit(0);
-}
 
-if (subcommand === 'resolve-comment') {
-    if (stateFile) {
-        state.lastResolveCommentCwd = process.cwd();
-        fs.writeFileSync(stateFile, JSON.stringify(state));
+    if (req.method === 'replyComment') {
+        state.lastReplyCommentCwd = params.workspaceRoot;
+        writeState(state);
+        respond(req.id, {
+            id: 'reply-1',
+            author: { name: 'Me' },
+            body: params.body || '',
+            createdAt: '2026-10-20T12:10:00Z'
+        });
+        return;
     }
-    process.exit(0);
-}
 
-if (subcommand === 'get-file-content') {
-    if (stateFile) {
+    if (req.method === 'resolveComment') {
+        state.lastResolveCommentCwd = params.workspaceRoot;
+        writeState(state);
+        respond(req.id, {});
+        return;
+    }
+
+    if (req.method === 'getFileContent') {
         state.getFileContentCalls = (state.getFileContentCalls || 0) + 1;
-        fs.writeFileSync(stateFile, JSON.stringify(state));
+        writeState(state);
+        if (state.failGetFileContent) {
+            respondError(req.id, -32000, 'Simulated transient adapter failure');
+            return;
+        }
+        const entry = state.fileContents && state.fileContents[params.changeId + ':' + params.revision + ':' + params.path];
+        respond(req.id, entry !== undefined ? entry : { found: false });
+        return;
     }
-    if (state.failGetFileContent) {
-        console.error('Simulated transient adapter failure');
-        process.exit(1);
-    }
-    const changeIdx = args.indexOf('--change-id');
-    const revIdx = args.indexOf('--revision');
-    const pathIdx = args.indexOf('--path');
-    const cId = changeIdx !== -1 ? args[changeIdx + 1] : '';
-    const rev = revIdx !== -1 ? args[revIdx + 1] : '';
-    const filePath = pathIdx !== -1 ? args[pathIdx + 1] : '';
-    const entry = state.fileContents && state.fileContents[cId + ':' + rev + ':' + filePath];
-    console.log(JSON.stringify(entry !== undefined ? entry : { found: false }));
-    process.exit(0);
-}
 
-console.error('Unknown subcommand: ' + subcommand);
-process.exit(1);
+    respondError(req.id, -32601, 'Unknown method: ' + req.method);
+});
 `;
         fs.writeFileSync(adapterScriptPath, scriptContent, { mode: 0o755 });
         fs.writeFileSync(adapterStatePath, JSON.stringify({}));
@@ -211,6 +248,7 @@ process.exit(1);
 
     afterEach(async () => {
         delete process.env.TEST_ADAPTER_STATE_FILE;
+        await host.system.forge?.dispose?.();
         codeForgeService.dispose();
         registry.dispose();
         await testRepo.dispose();
@@ -325,7 +363,7 @@ process.exit(1);
         expect(amendedEntries[0].codeForgeChange?.synced).toBe(false);
     });
 
-    test('uploadCommand invokes adapter upload --revision via runExternalMutation', async () => {
+    test('uploadCommand invokes adapter upload via forge daemon', async () => {
         await codeForgeService.detectActiveProvider(true);
 
         const ids = await buildGraph(testRepo, [
@@ -562,7 +600,7 @@ process.exit(1);
             }),
         );
 
-        await codeForgeService.detectActiveProvider();
+        await codeForgeService.detectActiveProvider(true);
         await codeForgeService.ensureFreshStatuses([
             {
                 commitId: rebasedEntry.commit_id,
@@ -730,7 +768,7 @@ process.exit(1);
             }),
         );
 
-        await codeForgeService.detectActiveProvider();
+        await codeForgeService.detectActiveProvider(true);
         await codeForgeService.ensureFreshStatuses([
             {
                 commitId: rebasedC2.commit_id,
@@ -751,5 +789,96 @@ process.exit(1);
         );
         expect(info?.contentSynced).toBe(true);
         expect(info?.synced).toBe(false);
+    });
+
+    test('gates prepareStackedChanges and syncStackedChanges on supportsStackSync, supports bookmark cache lookup, and resets metadata when detect returns false', async () => {
+        await codeForgeService.detectActiveProvider(true);
+        const provider = codeForgeService.activeProvider as CustomCliForgeProvider;
+        expect(provider.prepareStackedChanges).toBeUndefined();
+        expect(provider.syncStackedChanges).toBeUndefined();
+
+        // Enable branch-stack + supportsStackSync
+        const ids = await buildGraph(testRepo, [
+            {
+                label: 'commitA',
+                description: 'stack commit 1',
+                files: { 'a.txt': 'a\n' },
+                bookmarks: ['feat-a'],
+            },
+            {
+                label: 'commitB',
+                parents: ['commitA'],
+                description: 'stack commit 2',
+                files: { 'b.txt': 'b\n' },
+                bookmarks: ['feat-b'],
+            },
+        ]);
+
+        fs.writeFileSync(
+            adapterStatePath,
+            JSON.stringify({
+                uploadModel: 'branch-stack',
+                supportsStackSync: true,
+                [ids.commitA.commitId]: {
+                    changeId: ids.commitA.changeId,
+                    info: {
+                        id: 'PR_node_1',
+                        number: 100,
+                        url: 'https://review.example.com/org/repo/pull/100',
+                        status: 'NEW',
+                        currentRevision: ids.commitA.commitId,
+                        remoteBaseRefName: 'main',
+                        remoteParents: [],
+                        contentSynced: true,
+                        parentSynced: true,
+                        synced: true,
+                    },
+                },
+            }),
+        );
+
+        await codeForgeService.detectActiveProvider(true);
+        expect(provider.prepareStackedChanges).toBeDefined();
+        expect(provider.syncStackedChanges).toBeDefined();
+
+        const stackNodes = [
+            {
+                commitId: ids.commitA.commitId,
+                changeId: ids.commitA.changeId,
+                description: 'stack commit 1',
+                bookmark: 'feat-a',
+            },
+            {
+                commitId: ids.commitB.commitId,
+                changeId: ids.commitB.changeId,
+                description: 'stack commit 2',
+                bookmark: 'feat-b',
+            },
+        ];
+
+        await provider.prepareStackedChanges?.(stackNodes);
+        const syncResult = await provider.syncStackedChanges?.(stackNodes);
+        expect(syncResult?.created).toHaveLength(2);
+        expect(syncResult?.created[1]?.base).toBe('feat-a');
+
+        // Verify remoteBaseRefName and bookmark-keyed cache lookup across changeId change
+        await codeForgeService.ensureFreshStatuses([
+            {
+                commitId: ids.commitA.commitId,
+                changeId: ids.commitA.changeId,
+                bookmarks: ['feat-a'],
+            },
+        ]);
+        const byBookmark = provider.getCachedChangeInfo('other-change-id', undefined, ['feat-a'], ids.commitA.commitId);
+        expect(byBookmark?.number).toBe(100);
+        expect(byBookmark?.remoteBaseRefName).toBe('main');
+
+        // Verify detect -> false resets metadata and disables stack sync
+        fs.writeFileSync(adapterStatePath, JSON.stringify({ detected: false }));
+        const stillDetected = await provider.detect(testRepo.path);
+        expect(stillDetected).toBe(false);
+        expect(provider.id).toBe('custom');
+        expect(provider.prepareStackedChanges).toBeUndefined();
+        expect(provider.syncStackedChanges).toBeUndefined();
     });
 });

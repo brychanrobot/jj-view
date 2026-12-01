@@ -166,10 +166,42 @@ export interface SystemApplyUpdateResult {
     readonly restarting: boolean;
 }
 
+export const ALLOWED_FORGE_RPC_METHODS = [
+    'detect',
+    'statuses',
+    'upload',
+    'prepareStack',
+    'syncStack',
+    'listComments',
+    'replyComment',
+    'resolveComment',
+    'getFileContent',
+] as const;
+
+export type ForgeRpcMethod = (typeof ALLOWED_FORGE_RPC_METHODS)[number];
+
+export const ALLOWED_FORGE_RPC_METHOD_SET: ReadonlySet<string> = new Set(ALLOWED_FORGE_RPC_METHODS);
+
+export interface HostForgeRequestOptions {
+    readonly timeout?: number;
+    readonly signal?: AbortSignal;
+}
+
+export interface HostForgeClient {
+    request(
+        command: string,
+        method: ForgeRpcMethod,
+        params: Record<string, unknown>,
+        options?: HostForgeRequestOptions,
+    ): Promise<unknown>;
+    dispose?(): void | Promise<void>;
+}
+
 export interface HostSystem {
     readonly process: HostProcess;
     readonly fs: HostFs;
     readonly watcher: HostWatcher;
+    readonly forge?: HostForgeClient;
     readonly platform: HostPlatform;
     addAllowedRoot?(path: string): Promise<void>;
     deleteWorkspace?(repoRoot: string, workspaceName: string): Promise<void>;

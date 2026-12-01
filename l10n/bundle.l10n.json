@@ -441,6 +441,7 @@
     "Upload changes to {0}": "Upload changes to {0}",
     "Upload failed": "Upload failed",
     "Upload succeeded, but pull request synchronization failed: {0}": "Upload succeeded, but pull request synchronization failed: {0}",
+    "Upload succeeded, but pull request synchronization had errors: {0}": "Upload succeeded, but pull request synchronization had errors: {0}",
     "Upload successful": "Upload successful",
     "Upload successful. {0}": "Upload successful. {0}",
     "Uploaded file metadata is not available for {0}.": "Uploaded file metadata is not available for {0}.",

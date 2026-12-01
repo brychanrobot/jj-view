@@ -4,6 +4,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/brychanrobot/jj-view/internal/forge"
 	"github.com/brychanrobot/jj-view/internal/fs"
 	"github.com/brychanrobot/jj-view/internal/process"
 	"github.com/brychanrobot/jj-view/internal/protocol"
@@ -127,6 +129,8 @@ func (s *Server) dispatch(ctx context.Context, clientID string, req *protocol.Re
 		return s.dispatchHttp(ctx, clientID, req)
 	case strings.HasPrefix(req.Method, "process."):
 		return s.dispatchProcess(ctx, clientID, req)
+	case strings.HasPrefix(req.Method, "forge."):
+		return s.dispatchForge(ctx, clientID, req)
 	case strings.HasPrefix(req.Method, "fs."):
 		return s.dispatchFs(ctx, clientID, req)
 	case strings.HasPrefix(req.Method, "watcher."):
@@ -320,6 +324,87 @@ func (s *Server) dispatchProcess(ctx context.Context, clientID string, req *prot
 			Message: fmt.Sprintf("method not found: %s", req.Method),
 		}
 	}
+}
+
+func (s *Server) dispatchForge(ctx context.Context, _ string, req *protocol.Request) (any, *protocol.RPCError) {
+	if req.Method != "forge.request" {
+		return nil, &protocol.RPCError{
+			Code:    protocol.CodeMethodNotFound,
+			Message: fmt.Sprintf("method not found: %s", req.Method),
+		}
+	}
+
+	var params struct {
+		Command string                     `json:"command"`
+		Method  string                     `json:"method"`
+		Params  map[string]json.RawMessage `json:"params"`
+		Timeout int                        `json:"timeout,omitempty"` // milliseconds
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return nil, &protocol.RPCError{Code: protocol.CodeInvalidParams, Message: err.Error()}
+	}
+	if params.Method == "" {
+		return nil, &protocol.RPCError{Code: protocol.CodeInvalidParams, Message: "method is required"}
+	}
+
+	if params.Params == nil {
+		params.Params = map[string]json.RawMessage{}
+	}
+	var wsRoot string
+	if rawWS, ok := params.Params["workspaceRoot"]; ok && len(bytes.TrimSpace(rawWS)) > 0 && string(bytes.TrimSpace(rawWS)) != "null" {
+		if err := json.Unmarshal(rawWS, &wsRoot); err != nil {
+			return nil, &protocol.RPCError{Code: protocol.CodeInvalidParams, Message: "workspaceRoot must be a string"}
+		}
+	}
+	resolvedRoot := s.cfg.RepoRoot
+	if wsRoot != "" {
+		validatedRoot, err := s.fsMgr.ValidatePath(wsRoot)
+		if err != nil {
+			return nil, &protocol.RPCError{Code: protocol.CodeSecurityError, Message: err.Error()}
+		}
+		fi, err := os.Stat(validatedRoot)
+		if err != nil || !fi.IsDir() {
+			return nil, &protocol.RPCError{Code: protocol.CodeInvalidParams, Message: "workspaceRoot must be an existing directory"}
+		}
+		resolvedRoot = validatedRoot
+	}
+	encodedRoot, err := json.Marshal(resolvedRoot)
+	if err != nil {
+		return nil, &protocol.RPCError{Code: protocol.CodeInvalidParams, Message: err.Error()}
+	}
+	params.Params["workspaceRoot"] = encodedRoot
+
+	rawParams, err := json.Marshal(params.Params)
+	if err != nil {
+		return nil, &protocol.RPCError{Code: protocol.CodeInvalidParams, Message: err.Error()}
+	}
+
+	timeout := time.Duration(params.Timeout) * time.Millisecond
+	res, err := s.forgeMgr.Request(ctx, params.Command, params.Method, rawParams, timeout)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, &protocol.RPCError{Code: protocol.CodeRequestCancelled, Message: "request cancelled"}
+		}
+		var secErr *forge.SecurityError
+		if errors.As(err, &secErr) {
+			return nil, &protocol.RPCError{Code: protocol.CodeSecurityError, Message: secErr.Message}
+		}
+		var adapterErr *forge.AdapterError
+		if errors.As(err, &adapterErr) {
+			code := adapterErr.Code
+			if code == 0 {
+				code = protocol.CodeProcessError
+			}
+			msg := strings.TrimSpace(adapterErr.Message)
+			if msg == "" {
+				msg = fmt.Sprintf("forge adapter error (%d)", code)
+			}
+			return nil, &protocol.RPCError{Code: code, Message: msg, Data: adapterErr.Data}
+		}
+		return nil, &protocol.RPCError{Code: protocol.CodeProcessError, Message: err.Error()}
+	}
+
+	return res, nil
 }
 
 func (s *Server) dispatchFs(ctx context.Context, clientID string, req *protocol.Request) (any, *protocol.RPCError) {

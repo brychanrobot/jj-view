@@ -441,6 +441,7 @@
     "Upload changes to {0}": "Envoyer les changements vers {0}",
     "Upload failed": "Échec de l'envoi",
     "Upload succeeded, but pull request synchronization failed: {0}": "Envoi réussi, mais la synchronisation des pull requests a échoué : {0}",
+    "Upload succeeded, but pull request synchronization had errors: {0}": "Envoi réussi, mais la synchronisation des pull requests a rencontré des erreurs : {0}",
     "Upload successful": "Envoi réussi",
     "Upload successful. {0}": "Envoi réussi. {0}",
     "Uploaded file metadata is not available for {0}.": "Les métadonnées du fichier envoyé ne sont pas disponibles pour {0}.",

@@ -441,6 +441,7 @@
     "Upload changes to {0}": "將變更上傳至 {0}",
     "Upload failed": "上傳失敗",
     "Upload succeeded, but pull request synchronization failed: {0}": "上傳成功，但提取要求同步失敗：{0}",
+    "Upload succeeded, but pull request synchronization had errors: {0}": "上傳成功，但提取要求同步發生錯誤：{0}",
     "Upload successful": "上傳成功",
     "Upload successful. {0}": "上傳成功。{0}",
     "Uploaded file metadata is not available for {0}.": "{0} 沒有可用的已上傳檔案中繼資料。",

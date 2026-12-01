@@ -136,6 +136,7 @@ export interface StackSyncResult {
     created: Array<{ changeId: string; prNumber: number; url: string; base: string; head: string }>;
     retargeted: Array<{ changeId: string; prNumber: number; url: string; oldBase: string; newBase: string }>;
     unchanged: Array<{ changeId: string; prNumber: number }>;
+    errors?: Array<{ changeId: string; bookmark: string; message: string }>;
 }
 
 export interface CodeForgeComment {

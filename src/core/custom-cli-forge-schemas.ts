@@ -25,6 +25,7 @@ export const CliForgeDetectResultSchema = z.object({
             { message: 'Invalid regular expression pattern' },
         )
         .optional(),
+    supportsStackSync: z.boolean().optional(),
 });
 export type CliForgeDetectResult = z.infer<typeof CliForgeDetectResultSchema>;
 
@@ -49,11 +50,60 @@ export const CliForgeChangeInfoSchema = z.object({
     synced: z.boolean().optional(),
     currentRevision: z.string().optional(),
     remoteBaseRevision: z.string().optional(),
+    remoteBaseRefName: z.string().optional(),
     remoteDescription: z.string().optional(),
     files: z.record(z.string(), CliForgeUploadedFileSchema).optional(),
     remoteParents: z.array(z.string()).optional(),
 });
 export type CliForgeChangeInfo = z.infer<typeof CliForgeChangeInfoSchema>;
+
+export const CliForgeUploadResultSchema = z.object({
+    output: z.string().default(''),
+});
+export type CliForgeUploadResult = z.infer<typeof CliForgeUploadResultSchema>;
+
+export const CliForgeStackSyncResultSchema = z.object({
+    created: z
+        .array(
+            z.object({
+                changeId: z.string(),
+                prNumber: z.number().int(),
+                url: z.string(),
+                base: z.string(),
+                head: z.string(),
+            }),
+        )
+        .default([]),
+    retargeted: z
+        .array(
+            z.object({
+                changeId: z.string(),
+                prNumber: z.number().int(),
+                url: z.string(),
+                oldBase: z.string(),
+                newBase: z.string(),
+            }),
+        )
+        .default([]),
+    unchanged: z
+        .array(
+            z.object({
+                changeId: z.string(),
+                prNumber: z.number().int(),
+            }),
+        )
+        .default([]),
+    errors: z
+        .array(
+            z.object({
+                changeId: z.string(),
+                bookmark: z.string(),
+                message: z.string(),
+            }),
+        )
+        .optional(),
+});
+export type CliForgeStackSyncResult = z.infer<typeof CliForgeStackSyncResultSchema>;
 
 export const CliForgeFileContentResultSchema = z
     .object({

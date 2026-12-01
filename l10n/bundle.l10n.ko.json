@@ -441,6 +441,7 @@
     "Upload changes to {0}": "{0}에 변경 사항 업로드",
     "Upload failed": "업로드 실패",
     "Upload succeeded, but pull request synchronization failed: {0}": "업로드는 성공했지만 풀 리퀘스트 동기화에 실패했습니다: {0}",
+    "Upload succeeded, but pull request synchronization had errors: {0}": "업로드는 성공했지만 풀 리퀘스트 동기화 중 오류가 발생했습니다: {0}",
     "Upload successful": "업로드 성공",
     "Upload successful. {0}": "업로드 성공. {0}",
     "Uploaded file metadata is not available for {0}.": "{0}에 대해 업로드된 파일 메타데이터를 사용할 수 없습니다.",

@@ -782,6 +782,59 @@ describe('uploadCommand', () => {
             expect(ctx.host.ui.infoMessages).toContain('Upload successful. Created: #101; Retargeted: #102');
         });
 
+        test('triggers post-sync forceRefresh/backoffs and shows non-blocking warning on partial sync errors', async () => {
+            await setupRemoteWithBase();
+            const ids = await buildGraph(repo, [
+                { label: 'commitA', parents: ['base'], description: 'commit A', bookmarks: ['stack-a'] },
+                {
+                    label: 'commitB',
+                    parents: ['commitA'],
+                    description: 'commit B',
+                    bookmarks: ['stack-b'],
+                    isCurrentWorkingCopy: true,
+                },
+            ]);
+
+            const forceRefresh = vi.fn();
+            const requestRefreshWithBackoffs = vi.fn();
+            codeForgeService.forceRefresh = forceRefresh;
+            codeForgeService.requestRefreshWithBackoffs = requestRefreshWithBackoffs;
+            const neverResolvingWarning = new Promise<string | undefined>(() => {});
+            const showWarningSpy = vi.spyOn(ctx.host.ui, 'showWarning').mockReturnValue(neverResolvingWarning);
+
+            const mockProvider = createMock<CodeForgeProvider>({
+                syncStackedChanges: vi.fn().mockResolvedValue({
+                    created: [
+                        {
+                            changeId: ids.commitA.changeId,
+                            prNumber: 201,
+                            url: 'https://review.example.com/org/repo/pull/201',
+                            base: 'base',
+                            head: 'stack-a',
+                        },
+                    ],
+                    retargeted: [],
+                    unchanged: [],
+                    errors: [
+                        {
+                            changeId: ids.commitB.changeId,
+                            bookmark: 'stack-b',
+                            message: 'branch protection failed',
+                        },
+                    ],
+                }),
+            });
+            vi.spyOn(codeForgeService, 'activeProvider', 'get').mockReturnValue(mockProvider);
+
+            await uploadStackCommand(ctx, { revision: ids.commitB.changeId });
+
+            expect(forceRefresh).toHaveBeenCalledTimes(1);
+            expect(requestRefreshWithBackoffs).toHaveBeenCalledTimes(2);
+            expect(showWarningSpy).toHaveBeenCalledWith(
+                expect.stringContaining('Created: #201. stack-b: branch protection failed'),
+            );
+        });
+
         test('stacked upload with unbookmarked middle commit includes generated bookmark in syncStackedChanges', async () => {
             await setupRemoteWithBase();
             const ids = await buildGraph(repo, [

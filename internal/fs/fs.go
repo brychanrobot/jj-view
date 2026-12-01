@@ -328,33 +328,33 @@ func (sm *SandboxManager) validatePathInternal(path string, resolveSymlinks bool
 
 	// 2. Symlink checks
 	if resolveSymlinks {
-		fi, err := os.Lstat(absPath)
-		if err == nil {
-			// Path exists: resolve symlink and check target
+		if fi, err := os.Lstat(absPath); err == nil {
+			// Path exists: resolve all symlink components (including intermediate directories)
+			// to enforce sandbox containment, while preserving the caller's lexical path when
+			// only ancestor directories (such as /var -> /private/var on macOS) are symlinks.
+			target, err := filepath.EvalSymlinks(absPath)
+			if err != nil {
+				return "", fmt.Errorf("failed to resolve symlink %s: %w", absPath, err)
+			}
+			if !sm.isAllowed(target, roots) {
+				return "", fmt.Errorf("access denied: symlink resolves outside allowed sandbox: %s -> %s", absPath, target)
+			}
 			if fi.Mode()&os.ModeSymlink != 0 {
-				target, err := filepath.EvalSymlinks(absPath)
-				if err != nil {
-					return "", fmt.Errorf("failed to resolve symlink %s: %w", absPath, err)
-				}
-				if !sm.isAllowed(target, roots) {
-					return "", fmt.Errorf("access denied: symlink resolves outside allowed sandbox: %s -> %s", absPath, target)
-				}
 				return target, nil
 			}
+			return absPath, nil
 		} else if errors.Is(err, os.ErrNotExist) {
 			// Path does not exist yet (e.g. WriteFile target):
-			// Walk up to find nearest existing parent directory and resolve its symlinks
+			// Walk up to find nearest existing parent directory and resolve all of its symlinks.
 			parent := filepath.Dir(absPath)
 			for parent != "/" && parent != "." && filepath.VolumeName(parent) != parent {
-				if pfi, perr := os.Lstat(parent); perr == nil {
-					if pfi.Mode()&os.ModeSymlink != 0 {
-						target, err := filepath.EvalSymlinks(parent)
-						if err != nil {
-							return "", fmt.Errorf("failed to resolve ancestor symlink %s: %w", parent, err)
-						}
-						if !sm.isAllowed(target, roots) {
-							return "", fmt.Errorf("access denied: ancestor symlink resolves outside sandbox: %s -> %s", parent, target)
-						}
+				if _, perr := os.Lstat(parent); perr == nil {
+					target, err := filepath.EvalSymlinks(parent)
+					if err != nil {
+						return "", fmt.Errorf("failed to resolve ancestor symlink %s: %w", parent, err)
+					}
+					if !sm.isAllowed(target, roots) {
+						return "", fmt.Errorf("access denied: ancestor symlink resolves outside sandbox: %s -> %s", parent, target)
 					}
 					break
 				}

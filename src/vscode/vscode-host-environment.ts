@@ -861,5 +861,6 @@ export class VsCodeHostEnvironment implements HostEnvironment, HostDisposable {
         if ('dispose' in this.documents && typeof this.documents.dispose === 'function') {
             this.documents.dispose();
         }
+        this.system.forge?.dispose?.();
     }
 }
