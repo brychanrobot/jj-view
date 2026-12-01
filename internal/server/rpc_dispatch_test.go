@@ -637,3 +637,162 @@ func TestWorkspaceDeleteRPC(t *testing.T) {
 		}
 	})
 }
+
+func TestDispatchForgeRequest(t *testing.T) {
+	tempDir := t.TempDir()
+	userDataDir := filepath.Join(tempDir, "user_data")
+	if err := os.MkdirAll(userDataDir, 0755); err != nil {
+		t.Fatalf("mkdir user_data: %v", err)
+	}
+
+	scriptPath := filepath.Join(tempDir, "fake-forge-daemon.js")
+	script := `#!/usr/bin/env node
+const readline = require('node:readline');
+if (process.argv[2] !== 'serve') process.exit(2);
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'detect') {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: { detected: true, id: 'example-forge', displayName: 'Example Forge', changeTerm: 'PR', uploadModel: 'branch-stack', supportsStackSync: true, ws: msg.params.workspaceRoot }
+    }) + '\n');
+  }
+});
+`
+	if err := os.WriteFile(scriptPath, []byte(script), 0755); err != nil {
+		t.Fatalf("write fake forge daemon: %v", err)
+	}
+
+	userCfgBytes, _ := json.Marshal(map[string]any{
+		"codeForge.adapterCommand": scriptPath,
+	})
+	if err := os.WriteFile(filepath.Join(userDataDir, "config.json"), userCfgBytes, 0644); err != nil {
+		t.Fatalf("write config.json: %v", err)
+	}
+
+	srv, err := NewServer(Config{
+		RepoRoot:    tempDir,
+		UserDataDir: userDataDir,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Close(closeCtx)
+	}()
+
+	ctx := context.Background()
+
+	// Valid forge.request dispatches to the configured daemon
+	paramsBytes, _ := json.Marshal(map[string]any{
+		"command": scriptPath,
+		"method":  "detect",
+		"params":  map[string]any{"workspaceRoot": tempDir},
+		"timeout": 5000,
+	})
+	res, rpcErr := srv.dispatch(ctx, "client-1", &protocol.Request{
+		JSONRPC: "2.0",
+		ID:      rawRPCID("10"),
+		Method:  "forge.request",
+		Params:  paramsBytes,
+	})
+	if rpcErr != nil {
+		t.Fatalf("expected forge.request success, got %+v", rpcErr)
+	}
+	raw, ok := res.(json.RawMessage)
+	if !ok {
+		t.Fatalf("expected json.RawMessage result, got %T", res)
+	}
+	var parsed struct {
+		Detected bool   `json:"detected"`
+		ID       string `json:"id"`
+		WS       string `json:"ws"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal forge result: %v", err)
+	}
+	resolvedTempDir, err := filepath.EvalSymlinks(tempDir)
+	if err != nil {
+		resolvedTempDir = tempDir
+	}
+	if !parsed.Detected || parsed.ID != "example-forge" || (parsed.WS != tempDir && parsed.WS != resolvedTempDir) {
+		t.Fatalf("unexpected forge detect result: %+v", parsed)
+	}
+
+	// Non-string workspaceRoot fails with CodeInvalidParams
+	nonStringWSParams, _ := json.Marshal(map[string]any{
+		"command": scriptPath,
+		"method":  "detect",
+		"params":  map[string]any{"workspaceRoot": 12345},
+	})
+	_, rpcErr = srv.dispatch(ctx, "client-1", &protocol.Request{
+		JSONRPC: "2.0",
+		ID:      rawRPCID("10b"),
+		Method:  "forge.request",
+		Params:  nonStringWSParams,
+	})
+	if rpcErr == nil || rpcErr.Code != protocol.CodeInvalidParams {
+		t.Fatalf("expected CodeInvalidParams for non-string workspaceRoot, got %+v", rpcErr)
+	}
+
+	// Intermediate symlink escaping sandbox fails with CodeSecurityError
+	outsideDir := t.TempDir()
+	outsideSub := filepath.Join(outsideDir, "subdir")
+	if err := os.MkdirAll(outsideSub, 0755); err != nil {
+		t.Fatalf("mkdir outsideSub: %v", err)
+	}
+	linkPath := filepath.Join(tempDir, "escape-link")
+	if err := os.Symlink(outsideDir, linkPath); err == nil {
+		escapeParams, _ := json.Marshal(map[string]any{
+			"command": scriptPath,
+			"method":  "detect",
+			"params":  map[string]any{"workspaceRoot": filepath.Join(linkPath, "subdir")},
+		})
+		_, rpcErr = srv.dispatch(ctx, "client-1", &protocol.Request{
+			JSONRPC: "2.0",
+			ID:      rawRPCID("10c"),
+			Method:  "forge.request",
+			Params:  escapeParams,
+		})
+		if rpcErr == nil || rpcErr.Code != protocol.CodeSecurityError {
+			t.Fatalf("expected CodeSecurityError for intermediate symlink escape, got %+v", rpcErr)
+		}
+	}
+
+	// Disallowed command fails with CodeSecurityError
+	badCmdParams, _ := json.Marshal(map[string]any{
+		"command": "/bin/sh",
+		"method":  "detect",
+		"params":  map[string]any{"workspaceRoot": tempDir},
+	})
+	_, rpcErr = srv.dispatch(ctx, "client-1", &protocol.Request{
+		JSONRPC: "2.0",
+		ID:      rawRPCID("11"),
+		Method:  "forge.request",
+		Params:  badCmdParams,
+	})
+	if rpcErr == nil || rpcErr.Code != protocol.CodeSecurityError {
+		t.Fatalf("expected CodeSecurityError for bad command, got %+v", rpcErr)
+	}
+
+	// Path traversal outside sandbox fails with CodeSecurityError
+	badPathParams, _ := json.Marshal(map[string]any{
+		"command": scriptPath,
+		"method":  "detect",
+		"params":  map[string]any{"workspaceRoot": "/etc"},
+	})
+	_, rpcErr = srv.dispatch(ctx, "client-1", &protocol.Request{
+		JSONRPC: "2.0",
+		ID:      rawRPCID("12"),
+		Method:  "forge.request",
+		Params:  badPathParams,
+	})
+	if rpcErr == nil || rpcErr.Code != protocol.CodeSecurityError {
+		t.Fatalf("expected CodeSecurityError for sandbox escape, got %+v", rpcErr)
+	}
+}

@@ -220,6 +220,9 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
                 syncStackedChanges(stackNodes),
             );
 
+            repo.codeForge.forceRefresh?.();
+            repo.codeForge.requestRefreshWithBackoffs?.();
+
             const parts: string[] = [];
             if (syncResult.created.length > 0) {
                 const createdDetails = syncResult.created.map((p) => `#${p.prNumber}`).join(', ');
@@ -228,6 +231,15 @@ export async function uploadStackCommand(ctx: CommandContext, payload?: UploadPa
             if (syncResult.retargeted.length > 0) {
                 const retargetedDetails = syncResult.retargeted.map((p) => `#${p.prNumber}`).join(', ');
                 parts.push(t('Retargeted: {0}', retargetedDetails));
+            }
+
+            if (syncResult.errors && syncResult.errors.length > 0) {
+                const errSummary = syncResult.errors.map((e) => `${e.bookmark}: ${e.message}`).join('; ');
+                const prefix = parts.length > 0 ? `${parts.join('; ')}. ` : '';
+                void ui.showWarning(
+                    t('Upload succeeded, but pull request synchronization had errors: {0}', `${prefix}${errSummary}`),
+                );
+                return;
             }
 
             if (parts.length > 0) {

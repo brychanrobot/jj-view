@@ -132,7 +132,7 @@ export async function resolveLocalBranchComparisonScope(
     jj: JjService,
     logEntry: JjLogEntry,
     info: CodeForgeChangeInfo,
-    activeProvider?: CodeForgeProvider,
+    activeProvider?: Pick<CodeForgeProvider, 'uploadModel' | 'isManagedBookmark' | 'getCachedChangeInfo'>,
     preloadedChanges?: readonly JjStatusEntry[],
 ): Promise<LocalBranchComparisonScope> {
     const directChanges = async (): Promise<readonly JjFileChange[]> =>

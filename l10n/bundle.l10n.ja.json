@@ -441,6 +441,7 @@
     "Upload changes to {0}": "{0} に変更をアップロード",
     "Upload failed": "アップロードに失敗しました",
     "Upload succeeded, but pull request synchronization failed: {0}": "アップロードは成功しましたが、プルリクエストの同期に失敗しました: {0}",
+    "Upload succeeded, but pull request synchronization had errors: {0}": "アップロードは成功しましたが、プルリクエストの同期中にエラーが発生しました: {0}",
     "Upload successful": "アップロードに成功しました",
     "Upload successful. {0}": "アップロードに成功しました。{0}",
     "Uploaded file metadata is not available for {0}.": "{0} のアップロード済みファイルメタデータが利用できません。",

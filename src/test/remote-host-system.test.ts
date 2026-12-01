@@ -1767,4 +1767,38 @@ describe('RemoteHostSystem WebSocket routing', () => {
         expect(seen).toEqual(['k']);
         host.dispose();
     });
+
+    it('forwards forge.request parameters, timeout, and AbortSignal cancellation', async () => {
+        const { host, socket } = setupHostWithSocket();
+        await host.ready;
+        socket.open();
+
+        const controller = new AbortController();
+        const pending = host.forge.request(
+            '/path/to/adapter',
+            'statuses',
+            { workspaceRoot: '/mock/repo', revisions: ['abc'] },
+            { timeout: 12345, signal: controller.signal },
+        );
+        await settle();
+
+        const sent = socket.sentFrames().at(-1);
+        expect(sent).toMatchObject({
+            method: 'forge.request',
+            params: {
+                command: '/path/to/adapter',
+                method: 'statuses',
+                params: { workspaceRoot: '/mock/repo', revisions: ['abc'] },
+                timeout: 12345,
+            },
+        });
+
+        controller.abort();
+        await expect(pending).rejects.toThrow(/aborted|cancel/i);
+        expect(socket.sentFrames().at(-1)).toMatchObject({
+            method: '$/cancelRequest',
+            params: { id: sent?.id },
+        });
+        host.dispose();
+    });
 });

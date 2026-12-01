@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/brychanrobot/jj-view/internal/config"
+	"github.com/brychanrobot/jj-view/internal/forge"
 	"github.com/brychanrobot/jj-view/internal/fs"
 	"github.com/brychanrobot/jj-view/internal/gitcred"
 	"github.com/brychanrobot/jj-view/internal/process"
@@ -57,6 +58,7 @@ type Config struct {
 type Server struct {
 	cfg          Config
 	procMgr      *process.Manager
+	forgeMgr     *forge.Manager
 	fsMgr        *fs.SandboxManager
 	watcherHub   *watcher.Hub
 	configStore  *config.Store
@@ -206,22 +208,8 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 	s.secretStore = secretStore
 	s.procMgr = process.NewManager(filepath.Join(fsMgr.DaemonTempDir(), "scripts"))
-	s.procMgr.SetAllowedForgeCommand(func() string {
-		userCfg := s.configStore.GetAllScoped(string(config.ScopeUser))
-		if val, ok := userCfg["codeForge.adapterCommand"].(string); ok && strings.TrimSpace(val) != "" {
-			return strings.TrimSpace(val)
-		}
-		if val, ok := userCfg["jj-view.codeForge.adapterCommand"].(string); ok && strings.TrimSpace(val) != "" {
-			return strings.TrimSpace(val)
-		}
-		vscodeUserCfg := s.configStore.GetAllScoped(string(config.ScopeVscodeUser))
-		if val, ok := vscodeUserCfg["codeForge.adapterCommand"].(string); ok && strings.TrimSpace(val) != "" {
-			return strings.TrimSpace(val)
-		}
-		if val, ok := vscodeUserCfg["jj-view.codeForge.adapterCommand"].(string); ok && strings.TrimSpace(val) != "" {
-			return strings.TrimSpace(val)
-		}
-		return ""
+	s.forgeMgr = forge.NewManager(forge.Options{
+		AllowedCommandFn: s.allowedForgeCommand,
 	})
 
 	s.restoreAllowedRootsFromState()
@@ -232,6 +220,24 @@ func NewServer(cfg Config) (*Server, error) {
 	_ = mime.AddExtensionType(".svg", "image/svg+xml")
 
 	return s, nil
+}
+
+func (s *Server) allowedForgeCommand() string {
+	userCfg := s.configStore.GetAllScoped(string(config.ScopeUser))
+	if val, ok := userCfg["codeForge.adapterCommand"].(string); ok {
+		return strings.TrimSpace(val)
+	}
+	if val, ok := userCfg["jj-view.codeForge.adapterCommand"].(string); ok {
+		return strings.TrimSpace(val)
+	}
+	vscodeUserCfg := s.configStore.GetAllScoped(string(config.ScopeVscodeUser))
+	if val, ok := vscodeUserCfg["codeForge.adapterCommand"].(string); ok {
+		return strings.TrimSpace(val)
+	}
+	if val, ok := vscodeUserCfg["jj-view.codeForge.adapterCommand"].(string); ok {
+		return strings.TrimSpace(val)
+	}
+	return ""
 }
 
 func (s *Server) maybeWarmRepoRoot(dir string) {
@@ -435,6 +441,9 @@ func (s *Server) Close(ctx context.Context) error {
 
 	if s.bgCancel != nil {
 		s.bgCancel()
+	}
+	if s.forgeMgr != nil {
+		_ = s.forgeMgr.CloseContext(ctx)
 	}
 	s.watcherHub.Close()
 	if s.configStore != nil {

@@ -13,6 +13,8 @@ import type {
     CodeForgeCommentThread,
     CodeForgeProvider,
     GitRemote,
+    StackCommitNode,
+    StackSyncResult,
     UploadedFileRequest,
 } from './code-forge-provider';
 import {
@@ -26,13 +28,28 @@ import {
     CliForgeCommentThreadSchema,
     CliForgeDetectResultSchema,
     CliForgeFileContentResultSchema,
+    CliForgeStackSyncResultSchema,
     CliForgeStatusRowSchema,
+    CliForgeUploadResultSchema,
 } from './custom-cli-forge-schemas';
 import { type Event, EventEmitter } from './host/events';
 import type { HostEnvironment } from './host/host-environment';
 import type { JjService } from './jj-service';
 import type { CodeForgeChangeInfo } from './jj-types';
 import { t } from './l10n';
+
+const DETECT_TIMEOUT_MS = 15_000;
+const DEFAULT_RPC_TIMEOUT_MS = 30_000;
+const PREPARE_STACK_TIMEOUT_MS = 60_000;
+const SYNC_STACK_TIMEOUT_MS = 180_000;
+const UPLOAD_TIMEOUT_MS = 360_000;
+
+interface CachedEntry {
+    readonly info: CodeForgeChangeInfo;
+    readonly localCommitId: string;
+    readonly changeId: string;
+    readonly bookmarks: readonly string[];
+}
 
 function computeThreadDraftMetrics(threads: CodeForgeCommentThread[]): {
     draftComments: number;
@@ -68,6 +85,17 @@ function computeThreadDraftMetrics(threads: CodeForgeCommentThread[]): {
     };
 }
 
+function applyCommitMismatch(cached: CachedEntry, commitId?: string): CodeForgeChangeInfo {
+    if (commitId && commitId !== cached.localCommitId && cached.info.status === 'NEW') {
+        return {
+            ...cached.info,
+            contentSynced: cached.info.currentRevision === commitId,
+            synced: false,
+        };
+    }
+    return cached.info;
+}
+
 export class CustomCliForgeProvider implements CodeForgeProvider {
     public readonly priority = -10;
 
@@ -76,14 +104,15 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     private _changeTerm: 'CL' | 'PR' | 'Change' = 'CL';
     private _uploadModel: 'revision' | 'branch' | 'branch-stack' = 'revision';
     private _managedBookmarkRegex?: RegExp;
+    private _supportsStackSync = false;
     private workspaceRoot?: string;
+    private cacheEpoch = 0;
 
     private readonly _onDidUpdate = new EventEmitter<void>();
     public readonly onDidUpdate: Event<void> = this._onDidUpdate.event;
 
-    private readonly cacheByChangeId = new LruCache<string, { info: CodeForgeChangeInfo; localCommitId: string }>({
-        maxEntries: 1000,
-    });
+    private readonly cacheByChangeId = new LruCache<string, CachedEntry>({ maxEntries: 1000 });
+    private readonly cacheByBookmark = new LruCache<string, CachedEntry>({ maxEntries: 1000 });
     private readonly immutableCommitCache = new LruCache<string, CodeForgeChangeInfo | null>({ maxEntries: 2000 });
     private readonly commentsCache = new AsyncCache<string, CodeForgeCommentThread[]>({
         ttl: Duration.seconds(30),
@@ -117,6 +146,20 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
         return this._uploadModel;
     }
 
+    public get prepareStackedChanges(): ((stack: StackCommitNode[]) => Promise<void>) | undefined {
+        if (!this._supportsStackSync) {
+            return undefined;
+        }
+        return this.doPrepareStackedChanges;
+    }
+
+    public get syncStackedChanges(): ((stack: StackCommitNode[]) => Promise<StackSyncResult>) | undefined {
+        if (!this._supportsStackSync) {
+            return undefined;
+        }
+        return this.doSyncStackedChanges;
+    }
+
     private getAdapterCommand(): string | undefined {
         const cmd = this.host.config.get<string>('codeForge.adapterCommand')?.trim();
         if (!cmd) {
@@ -125,14 +168,25 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
         return cmd;
     }
 
+    private resetDetectedMetadata(): void {
+        this._id = 'custom';
+        this._displayName = undefined;
+        this._changeTerm = 'CL';
+        this._uploadModel = 'revision';
+        this._managedBookmarkRegex = undefined;
+        this._supportsStackSync = false;
+    }
+
     public async detect(workspaceRoot: string, _remotes?: GitRemote[]): Promise<boolean> {
         const adapterCommand = this.getAdapterCommand();
         if (!adapterCommand) {
+            this.resetDetectedMetadata();
             return false;
         }
 
-        const system = this.host.system;
-        if (!system) {
+        const forge = this.host.system?.forge;
+        if (!forge) {
+            this.resetDetectedMetadata();
             return false;
         }
 
@@ -142,13 +196,15 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
         }
 
         try {
-            const result = await system.process.execFile(adapterCommand, ['detect'], {
-                cwd: workspaceRoot,
-                timeout: 15000,
-            });
-            const parsedJson: unknown = JSON.parse(result.stdout);
-            const parsed = CliForgeDetectResultSchema.parse(parsedJson);
+            const raw = await forge.request(
+                adapterCommand,
+                'detect',
+                { workspaceRoot },
+                { timeout: DETECT_TIMEOUT_MS },
+            );
+            const parsed = CliForgeDetectResultSchema.parse(raw);
             if (!parsed.detected) {
+                this.resetDetectedMetadata();
                 return false;
             }
 
@@ -159,11 +215,13 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             this._managedBookmarkRegex = parsed.managedBookmarkPattern
                 ? new RegExp(parsed.managedBookmarkPattern)
                 : undefined;
+            this._supportsStackSync = parsed.supportsStackSync === true;
             this.outputChannel?.info(
                 `[CustomCliForgeProvider] Detected ${parsed.displayName} (${parsed.id}) at ${workspaceRoot}`,
             );
             return true;
         } catch (err) {
+            this.resetDetectedMetadata();
             this.outputChannel?.info(`[CustomCliForgeProvider] detect failed: ${err}`);
             return false;
         }
@@ -179,7 +237,7 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     public getCachedChangeInfo(
         changeId?: string,
         _description?: string,
-        _bookmarks?: string[],
+        bookmarks?: string[],
         commitId?: string,
     ): CodeForgeChangeInfo | undefined {
         if (commitId && this.immutableCommitCache.has(commitId)) {
@@ -188,6 +246,16 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
                 return undefined;
             }
             return cachedImm;
+        }
+
+        const isBranchModel = this._uploadModel === 'branch' || this._uploadModel === 'branch-stack';
+        if (isBranchModel && bookmarks && bookmarks.length > 0) {
+            for (const bookmark of bookmarks) {
+                const byBookmark = this.cacheByBookmark.get(bookmark);
+                if (byBookmark) {
+                    return applyCommitMismatch(byBookmark, commitId);
+                }
+            }
         }
 
         if (!changeId) {
@@ -199,15 +267,7 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             return undefined;
         }
 
-        if (commitId && commitId !== cached.localCommitId && cached.info.status === 'NEW') {
-            return {
-                ...cached.info,
-                contentSynced: cached.info.currentRevision === commitId,
-                synced: false,
-            };
-        }
-
-        return cached.info;
+        return applyCommitMismatch(cached, commitId);
     }
 
     public async fetchStatuses(changes: ChangeStatusRequest[], jj: JjService): Promise<boolean> {
@@ -216,8 +276,8 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             return false;
         }
 
-        const system = this.host.system;
-        if (!system) {
+        const forge = this.host.system?.forge;
+        if (!forge) {
             return false;
         }
 
@@ -230,31 +290,48 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             return false;
         }
 
+        const fetchEpoch = this.cacheEpoch;
+        const targetWorkspace = jj.workspaceRoot;
+
         try {
-            const result = await system.process.execFile(
+            const raw = await forge.request(
                 adapterCommand,
-                ['statuses', '--revisions', ...toFetch.map((c) => c.commitId)],
-                { cwd: jj.workspaceRoot, timeout: 30000 },
+                'statuses',
+                {
+                    workspaceRoot: targetWorkspace,
+                    revisions: toFetch.map((c) => c.commitId),
+                },
+                { timeout: DEFAULT_RPC_TIMEOUT_MS },
             );
-            const rawJson: unknown = JSON.parse(result.stdout);
-            const rows = z.array(CliForgeStatusRowSchema).parse(rawJson);
+            if (this.cacheEpoch !== fetchEpoch || this.workspaceRoot !== targetWorkspace) {
+                return false;
+            }
+            const rows = z.array(CliForgeStatusRowSchema).parse(raw);
 
             const requestByCommitId = new Map(toFetch.map((c) => [c.commitId, c]));
+            const isBranchModel = this.uploadModel === 'branch' || this.uploadModel === 'branch-stack';
+            const stagedByChangeId = new Map<string, CachedEntry>();
+            const stagedByBookmark = new Map<string, CachedEntry>();
+            const deletedRows: Array<{
+                row: z.infer<typeof CliForgeStatusRowSchema>;
+                existing: CachedEntry | undefined;
+                reqBookmarks: readonly string[];
+            }> = [];
             const pendingRows: Array<{
                 row: z.infer<typeof CliForgeStatusRowSchema>;
                 newInfo: CodeForgeChangeInfo;
-                existing: { info: CodeForgeChangeInfo; localCommitId: string } | undefined;
+                existing: CachedEntry | undefined;
+                reqBookmarks: readonly string[];
             }> = [];
-            let hasChanged = false;
 
-            // Pass 1: parse all status rows and populate cacheByChangeId so branch-scope checks see stacked ancestors.
+            // Pass 1: parse all status rows into a staging overlay without exposing
+            // half-populated entries (missing Tier-1 files/contentSynced) to UI readers.
             for (const row of rows) {
+                const req = requestByCommitId.get(row.commitId);
+                const reqBookmarks = req?.bookmarks ?? [];
                 const existing = this.cacheByChangeId.get(row.changeId);
                 if (!row.info) {
-                    if (existing) {
-                        this.cacheByChangeId.delete(row.changeId);
-                        hasChanged = true;
-                    }
+                    deletedRows.push({ row, existing, reqBookmarks });
                     continue;
                 }
 
@@ -290,6 +367,7 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
                     hasDraftResponses,
                     currentRevision: row.info.currentRevision,
                     remoteBaseRevision: row.info.remoteBaseRevision,
+                    remoteBaseRefName: row.info.remoteBaseRefName,
                     remoteDescription: row.info.remoteDescription,
                     files: row.info.files,
                     contentSynced: row.info.contentSynced,
@@ -298,13 +376,49 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
                     remoteParents: row.info.remoteParents,
                 };
 
-                this.cacheByChangeId.set(row.changeId, { info: newInfo, localCommitId: row.commitId });
-                pendingRows.push({ row, newInfo, existing });
+                const stagedEntry: CachedEntry = {
+                    info: newInfo,
+                    localCommitId: row.commitId,
+                    changeId: row.changeId,
+                    bookmarks: reqBookmarks,
+                };
+                stagedByChangeId.set(row.changeId, stagedEntry);
+                if (isBranchModel) {
+                    for (const bookmark of reqBookmarks) {
+                        stagedByBookmark.set(bookmark, stagedEntry);
+                    }
+                }
+                pendingRows.push({ row, newInfo, existing, reqBookmarks });
             }
 
-            // Pass 2: resolve Tier-1 uploaded file metadata, branch-scoped contentSynced, and change detection.
-            const isBranchModel = this.uploadModel === 'branch' || this.uploadModel === 'branch-stack';
-            for (const { row, newInfo, existing } of pendingRows) {
+            const batchScopeProvider: Pick<
+                CodeForgeProvider,
+                'uploadModel' | 'isManagedBookmark' | 'getCachedChangeInfo'
+            > = {
+                uploadModel: this.uploadModel,
+                isManagedBookmark: (name) => this.isManagedBookmark(name),
+                getCachedChangeInfo: (changeId, description, bookmarks, commitId) => {
+                    if (isBranchModel && bookmarks) {
+                        for (const bm of bookmarks) {
+                            const staged = stagedByBookmark.get(bm);
+                            if (staged) {
+                                return applyCommitMismatch(staged, commitId);
+                            }
+                        }
+                    }
+                    if (changeId) {
+                        const staged = stagedByChangeId.get(changeId);
+                        if (staged) {
+                            return applyCommitMismatch(staged, commitId);
+                        }
+                    }
+                    return this.getCachedChangeInfo(changeId, description, bookmarks, commitId);
+                },
+            };
+
+            // Pass 2: resolve Tier-1 uploaded file metadata and branch-scoped contentSynced.
+            for (const { row, newInfo } of pendingRows) {
+                const req = requestByCommitId.get(row.commitId);
                 if (newInfo.status === 'NEW' && newInfo.currentRevision && newInfo.files === undefined) {
                     const localDetails = await resolveLocalUploadedDetails(newInfo, jj, this.uploadModel).catch(
                         () => undefined,
@@ -318,7 +432,6 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
                 }
 
                 if (newInfo.contentSynced === undefined && newInfo.status === 'NEW' && newInfo.files !== undefined) {
-                    const req = requestByCommitId.get(row.commitId);
                     let localBaseCommitId: string | undefined;
                     if (isBranchModel && newInfo.remoteBaseRevision && row.commitId !== newInfo.currentRevision) {
                         const [logEntry] = await jj
@@ -329,7 +442,7 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
                                 jj,
                                 logEntry,
                                 newInfo,
-                                this,
+                                batchScopeProvider,
                                 req?.changes,
                             );
                             localBaseCommitId = scope.localBaseCommitId;
@@ -353,15 +466,48 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
                 ) {
                     newInfo.synced = newInfo.contentSynced && newInfo.parentSynced;
                 }
+            }
 
+            // Re-verify invalidation epoch after all async enrichment before publishing.
+            if (this.cacheEpoch !== fetchEpoch || this.workspaceRoot !== targetWorkspace) {
+                return false;
+            }
+
+            let hasChanged = false;
+            for (const { row, existing, reqBookmarks } of deletedRows) {
+                if (existing) {
+                    this.cacheByChangeId.delete(row.changeId);
+                    for (const oldBm of existing.bookmarks) {
+                        if (this.cacheByBookmark.get(oldBm)?.changeId === row.changeId) {
+                            this.cacheByBookmark.delete(oldBm);
+                        }
+                    }
+                    hasChanged = true;
+                }
+                if (isBranchModel) {
+                    for (const bookmark of reqBookmarks) {
+                        if (this.cacheByBookmark.has(bookmark)) {
+                            this.cacheByBookmark.delete(bookmark);
+                            hasChanged = true;
+                        }
+                    }
+                }
+            }
+
+            for (const { row, newInfo, existing, reqBookmarks } of pendingRows) {
                 if (
                     !existing ||
                     existing.localCommitId !== row.commitId ||
+                    existing.info.id !== newInfo.id ||
+                    existing.info.number !== newInfo.number ||
+                    existing.info.displayLabel !== newInfo.displayLabel ||
                     existing.info.status !== newInfo.status ||
                     existing.info.currentRevision !== newInfo.currentRevision ||
                     existing.info.remoteBaseRevision !== newInfo.remoteBaseRevision ||
+                    existing.info.remoteBaseRefName !== newInfo.remoteBaseRefName ||
                     existing.info.remoteDescription !== newInfo.remoteDescription ||
                     JSON.stringify(existing.info.files) !== JSON.stringify(newInfo.files) ||
+                    JSON.stringify(existing.info.remoteParents) !== JSON.stringify(newInfo.remoteParents) ||
                     existing.info.contentSynced !== newInfo.contentSynced ||
                     existing.info.parentSynced !== newInfo.parentSynced ||
                     existing.info.synced !== newInfo.synced ||
@@ -376,7 +522,34 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
                     hasChanged = true;
                 }
 
-                this.cacheByChangeId.set(row.changeId, { info: newInfo, localCommitId: row.commitId });
+                if (existing) {
+                    for (const oldBm of existing.bookmarks) {
+                        if (
+                            !reqBookmarks.includes(oldBm) &&
+                            this.cacheByBookmark.get(oldBm)?.changeId === row.changeId
+                        ) {
+                            this.cacheByBookmark.delete(oldBm);
+                        }
+                    }
+                }
+
+                const entry: CachedEntry = {
+                    info: newInfo,
+                    localCommitId: row.commitId,
+                    changeId: row.changeId,
+                    bookmarks: reqBookmarks,
+                };
+                this.cacheByChangeId.set(row.changeId, entry);
+                if (isBranchModel) {
+                    for (const bookmark of reqBookmarks) {
+                        const prevOwner = this.cacheByBookmark.get(bookmark);
+                        if (prevOwner && prevOwner.changeId !== row.changeId) {
+                            this.cacheByChangeId.delete(prevOwner.changeId);
+                            hasChanged = true;
+                        }
+                        this.cacheByBookmark.set(bookmark, entry);
+                    }
+                }
                 if (newInfo.status === 'MERGED') {
                     this.immutableCommitCache.set(row.commitId, newInfo);
                 }
@@ -399,14 +572,32 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             throw new Error(t('Code forge adapter command is not configured.'));
         }
 
+        const forge = this.host.system?.forge;
+        if (!forge) {
+            throw new Error(t('Host system is unavailable.'));
+        }
+
         if (!this.workspaceRoot) {
             this.workspaceRoot = jj.workspaceRoot;
         }
 
-        const output = await jj.runExternalMutation(adapterCommand, ['upload', '--revision', revision], {
-            label: 'upload',
-        });
+        try {
+            const raw = await jj.runMutationAction(() =>
+                forge.request(
+                    adapterCommand,
+                    'upload',
+                    { workspaceRoot: jj.workspaceRoot, revision },
+                    { timeout: UPLOAD_TIMEOUT_MS },
+                ),
+            );
+            return CliForgeUploadResultSchema.parse(raw).output;
+        } finally {
+            this.invalidateRevisionCaches(revision);
+        }
+    }
 
+    private invalidateRevisionCaches(revision: string): void {
+        this.cacheEpoch++;
         let matched = false;
         for (const [changeId, entry] of this.cacheByChangeId.entries()) {
             const matchesCommit =
@@ -419,6 +610,11 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             if (matchesCommit || matchesChange || matchesCurrentRev) {
                 matched = true;
                 this.cacheByChangeId.delete(changeId);
+                for (const bm of entry.bookmarks) {
+                    if (this.cacheByBookmark.get(bm)?.changeId === changeId) {
+                        this.cacheByBookmark.delete(bm);
+                    }
+                }
                 this.immutableCommitCache.delete(entry.localCommitId);
                 void this.commentsCache.delete(entry.info.id);
                 void this.commentsCache.delete(changeId);
@@ -426,13 +622,78 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
         }
         if (!matched) {
             this.cacheByChangeId.clear();
+            this.cacheByBookmark.clear();
             void this.commentsCache.clear();
         }
         this.immutableCommitCache.delete(revision);
         void this.commentsCache.delete(revision);
-
-        return output;
     }
+
+    private readonly doPrepareStackedChanges = async (stack: StackCommitNode[]): Promise<void> => {
+        if (stack.length <= 1) {
+            return;
+        }
+        const adapterCommand = this.getAdapterCommand();
+        const forge = this.host.system?.forge;
+        if (!adapterCommand || !forge || !this.workspaceRoot) {
+            return;
+        }
+
+        await forge.request(
+            adapterCommand,
+            'prepareStack',
+            {
+                workspaceRoot: this.workspaceRoot,
+                stack: stack.map(({ commitId, changeId, bookmark }) => ({ commitId, changeId, bookmark })),
+            },
+            { timeout: PREPARE_STACK_TIMEOUT_MS },
+        );
+    };
+
+    private readonly doSyncStackedChanges = async (stack: StackCommitNode[]): Promise<StackSyncResult> => {
+        const empty: StackSyncResult = { created: [], retargeted: [], unchanged: [] };
+        if (stack.length === 0) {
+            return empty;
+        }
+        const adapterCommand = this.getAdapterCommand();
+        if (!adapterCommand) {
+            throw new Error(t('Code forge adapter command is not configured.'));
+        }
+        const forge = this.host.system?.forge;
+        if (!forge || !this.workspaceRoot) {
+            throw new Error(t('Host system is unavailable.'));
+        }
+
+        try {
+            const raw = await forge.request(
+                adapterCommand,
+                'syncStack',
+                {
+                    workspaceRoot: this.workspaceRoot,
+                    stack,
+                },
+                { timeout: SYNC_STACK_TIMEOUT_MS },
+            );
+            return CliForgeStackSyncResultSchema.parse(raw);
+        } finally {
+            this.cacheEpoch++;
+            for (const node of stack) {
+                const existing = this.cacheByChangeId.get(node.changeId) ?? this.cacheByBookmark.get(node.bookmark);
+                if (existing) {
+                    void this.commentsCache.delete(existing.info.id);
+                    for (const bm of existing.bookmarks) {
+                        if (this.cacheByBookmark.get(bm)?.changeId === existing.changeId) {
+                            this.cacheByBookmark.delete(bm);
+                        }
+                    }
+                }
+                this.cacheByChangeId.delete(node.changeId);
+                this.cacheByBookmark.delete(node.bookmark);
+                this.immutableCommitCache.delete(node.commitId);
+                void this.commentsCache.delete(node.changeId);
+            }
+        }
+    };
 
     public async getCommentThreads(changeId: string, signal?: AbortSignal): Promise<CodeForgeCommentThread[]> {
         const adapterCommand = this.getAdapterCommand();
@@ -440,21 +701,23 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             return [];
         }
 
-        const system = this.host.system;
-        if (!system) {
+        const forge = this.host.system?.forge;
+        if (!forge || !this.workspaceRoot) {
             return [];
         }
 
+        const workspaceRoot = this.workspaceRoot;
         const threads = await this.commentsCache.getOrFetch(changeId, async () => {
             if (signal?.aborted) {
                 throw new Error('Operation aborted');
             }
-            const result = await system.process.execFile(adapterCommand, ['list-comments', '--change-id', changeId], {
-                cwd: this.workspaceRoot,
-                timeout: 30000,
-            });
-            const rawJson: unknown = JSON.parse(result.stdout);
-            return z.array(CliForgeCommentThreadSchema).parse(rawJson);
+            const raw = await forge.request(
+                adapterCommand,
+                'listComments',
+                { workspaceRoot, changeId },
+                { timeout: DEFAULT_RPC_TIMEOUT_MS, signal },
+            );
+            return z.array(CliForgeCommentThreadSchema).parse(raw);
         });
 
         this.updateCachedDraftMetrics(changeId, threads);
@@ -496,22 +759,25 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             throw new Error(t('Code forge adapter command is not configured.'));
         }
 
-        const system = this.host.system;
-        if (!system) {
+        const forge = this.host.system?.forge;
+        if (!forge || !this.workspaceRoot) {
             throw new Error(t('Host system is unavailable.'));
         }
 
-        const args = ['reply-comment', '--change-id', changeId, '--thread-id', thread.id, '--body', body];
-        if (resolved) {
-            args.push('--resolve');
+        const params: Record<string, unknown> = {
+            workspaceRoot: this.workspaceRoot,
+            changeId,
+            threadId: thread.id,
+            body,
+        };
+        if (resolved !== undefined) {
+            params.resolve = resolved;
         }
 
-        const result = await system.process.execFile(adapterCommand, args, {
-            cwd: this.workspaceRoot,
-            timeout: 30000,
+        const raw = await forge.request(adapterCommand, 'replyComment', params, {
+            timeout: DEFAULT_RPC_TIMEOUT_MS,
         });
-        const rawJson: unknown = JSON.parse(result.stdout);
-        const parsed = CliForgeCommentSchema.parse(rawJson);
+        const parsed = CliForgeCommentSchema.parse(raw);
 
         void this.commentsCache.delete(changeId);
         return parsed;
@@ -527,18 +793,21 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
             throw new Error(t('Code forge adapter command is not configured.'));
         }
 
-        const system = this.host.system;
-        if (!system) {
+        const forge = this.host.system?.forge;
+        if (!forge || !this.workspaceRoot) {
             throw new Error(t('Host system is unavailable.'));
         }
 
-        await system.process.execFile(
+        await forge.request(
             adapterCommand,
-            ['resolve-comment', '--change-id', changeId, '--thread-id', thread.id, '--resolved', String(resolved)],
+            'resolveComment',
             {
-                cwd: this.workspaceRoot,
-                timeout: 30000,
+                workspaceRoot: this.workspaceRoot,
+                changeId,
+                threadId: thread.id,
+                resolved,
             },
+            { timeout: DEFAULT_RPC_TIMEOUT_MS },
         );
 
         void this.commentsCache.delete(changeId);
@@ -549,29 +818,32 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
         if (!adapterCommand) {
             return undefined;
         }
-        const system = this.host.system;
-        if (!system) {
+        const forge = this.host.system?.forge;
+        if (!forge || !this.workspaceRoot) {
             return undefined;
         }
 
+        const workspaceRoot = this.workspaceRoot;
         const cleanPath = request.filePath.replace(/^\/+/, '');
-        const cacheKey = `${request.changeId}:${request.revisionId}:${cleanPath}`;
+        const cacheKey = `${request.changeId}:${request.revisionId}:${cleanPath}:${request.blobSha ?? ''}`;
         return this.uploadedFileContentCache.getOrFetch(cacheKey, async () => {
-            const result = await system.process.execFile(
-                adapterCommand,
-                [
-                    'get-file-content',
-                    '--change-id',
-                    request.changeId,
-                    '--revision',
-                    request.revisionId,
-                    '--path',
-                    cleanPath,
-                ],
-                { cwd: this.workspaceRoot, timeout: 30000 },
-            );
-            const rawJson: unknown = JSON.parse(result.stdout);
-            const parsed = CliForgeFileContentResultSchema.parse(rawJson);
+            const params: Record<string, unknown> = {
+                workspaceRoot,
+                changeId: request.changeId,
+                revision: request.revisionId,
+                path: cleanPath,
+            };
+            if (request.blobSha) {
+                params.blobSha = request.blobSha;
+            }
+            if (request.changeNumber !== undefined) {
+                params.changeNumber = request.changeNumber;
+            }
+
+            const raw = await forge.request(adapterCommand, 'getFileContent', params, {
+                timeout: DEFAULT_RPC_TIMEOUT_MS,
+            });
+            const parsed = CliForgeFileContentResultSchema.parse(raw);
             if (!parsed || parsed.found === false) {
                 return undefined;
             }
@@ -595,7 +867,9 @@ export class CustomCliForgeProvider implements CodeForgeProvider {
     public deactivate(): void {}
 
     public clearCache(): void {
+        this.cacheEpoch++;
         this.cacheByChangeId.clear();
+        this.cacheByBookmark.clear();
         this.immutableCommitCache.clear();
         void this.commentsCache.clear();
         void this.uploadedFileContentCache.clear();

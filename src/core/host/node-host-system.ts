@@ -12,9 +12,13 @@ import path from 'pathe';
 import { isNodeErrorWithCode } from '../../utils/error-utils';
 import { setRealpathSyncResolver } from '../uri-utils';
 import {
+    ALLOWED_FORGE_RPC_METHOD_SET,
     type FileStat,
+    type ForgeRpcMethod,
     HELPER_SCRIPT_TOKEN,
     type HelperScriptName,
+    type HostForgeClient,
+    type HostForgeRequestOptions,
     type HostFs,
     type HostPlatform,
     type HostProcess,
@@ -270,20 +274,536 @@ export class NodeHostWatcher implements HostWatcher {
     }
 }
 
+const DEFAULT_FORGE_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const MAX_FORGE_STDERR_TAIL_BYTES = 4096;
+const MAX_FORGE_STDOUT_LINE_BYTES = 50 * 1024 * 1024; // 50 MiB
+
+interface PendingForgeRpc {
+    readonly resolve: (value: unknown) => void;
+    readonly reject: (err: Error) => void;
+    readonly cleanup: () => void;
+}
+
+interface JsonRpcErrorPayload {
+    readonly code?: number;
+    readonly message?: string;
+}
+
+interface JsonRpcResponseEnvelope {
+    readonly id?: unknown;
+    readonly result?: unknown;
+    readonly error?: JsonRpcErrorPayload;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function parseForgeResponseEnvelope(line: string): JsonRpcResponseEnvelope | undefined {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(line);
+    } catch {
+        return undefined;
+    }
+    if (!isRecord(parsed)) {
+        return undefined;
+    }
+    const rawError = parsed.error;
+    let error: JsonRpcErrorPayload | undefined;
+    if (isRecord(rawError)) {
+        error = {
+            code: typeof rawError.code === 'number' ? rawError.code : undefined,
+            message: typeof rawError.message === 'string' ? rawError.message : undefined,
+        };
+    }
+    return {
+        id: parsed.id,
+        result: parsed.result,
+        error,
+    };
+}
+
+function resolveExecutableOnPath(command: string): string | undefined {
+    if (command.includes('/') || command.includes('\\')) {
+        return command;
+    }
+    const pathEnv = process.env.PATH ?? '';
+    const delimiter = process.platform === 'win32' ? ';' : ':';
+    const dirs = pathEnv.split(delimiter).filter((dir) => dir.length > 0);
+    const extensions =
+        process.platform === 'win32'
+            ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';').filter((ext) => ext.length > 0)
+            : [''];
+    const hasExtension = process.platform === 'win32' && /\.[a-z0-9]+$/i.test(command);
+    const candidates = hasExtension ? [''] : extensions;
+
+    for (const dir of dirs) {
+        for (const ext of candidates) {
+            const fullPath = path.join(dir, `${command}${ext}`);
+            try {
+                if (fsSync.statSync(fullPath).isFile()) {
+                    return fullPath;
+                }
+            } catch {
+                // Continue searching PATH
+            }
+        }
+    }
+    return undefined;
+}
+
+class NodeForgeSession {
+    public readonly command: string;
+    public readonly mtimeMs: number | undefined;
+    private readonly child: cp.ChildProcessWithoutNullStreams;
+    private readonly pending = new Map<number, PendingForgeRpc>();
+    private nextId = 1;
+    private stderrTail = '';
+    private stdoutChunks: Buffer[] = [];
+    private stdoutBufferedBytes = 0;
+    private dead = false;
+    private lastActivityMs = Date.now();
+    private readonly idleTimer: ReturnType<typeof setInterval> | undefined;
+    private killTimer: ReturnType<typeof setTimeout> | undefined;
+    private readonly exitPromise: Promise<void>;
+    private resolveExit!: () => void;
+
+    constructor(
+        command: string,
+        mtimeMs: number | undefined,
+        idleTimeoutMs: number,
+        private readonly onClosed: (session: NodeForgeSession) => void,
+    ) {
+        this.command = command;
+        this.mtimeMs = mtimeMs;
+        this.exitPromise = new Promise<void>((resolve) => {
+            this.resolveExit = resolve;
+        });
+
+        const isWinJsScript = process.platform === 'win32' && /\.(?:m|c)?js$/i.test(command);
+        const execTarget = isWinJsScript ? process.execPath : command;
+        const execArgs = isWinJsScript ? [command, 'serve'] : ['serve'];
+        const spawnEnv =
+            isWinJsScript && 'electron' in process.versions
+                ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+                : process.env;
+
+        this.child = cp.spawn(execTarget, execArgs, {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: spawnEnv,
+        });
+
+        this.child.stdout.on('data', (chunk: Buffer) => this.handleStdoutChunk(chunk));
+
+        this.child.stderr.on('data', (chunk: Buffer) => {
+            this.stderrTail += chunk.toString('utf8');
+            if (this.stderrTail.length > MAX_FORGE_STDERR_TAIL_BYTES) {
+                this.stderrTail = this.stderrTail.slice(-MAX_FORGE_STDERR_TAIL_BYTES);
+            }
+        });
+
+        this.child.stdin.on('error', () => {
+            // Broken pipe errors are handled via the close/exit lifecycle.
+        });
+
+        this.child.on('error', (err) => {
+            this.clearKillTimer();
+            this.handleExit(`failed to start forge daemon "${this.command}": ${err.message}`);
+            this.resolveExit();
+        });
+
+        this.child.on('close', (code, signal) => {
+            this.clearKillTimer();
+            const detail = this.stderrTail.trim();
+            const exitSummary = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`;
+            const message = detail
+                ? `forge daemon exited (${exitSummary}): ${detail}`
+                : `forge daemon exited (${exitSummary})`;
+            this.handleExit(message);
+            this.resolveExit();
+        });
+
+        if (idleTimeoutMs > 0) {
+            const checkMs = Math.max(50, Math.min(60_000, Math.floor(idleTimeoutMs / 2)));
+            this.idleTimer = setInterval(() => {
+                if (this.pending.size === 0 && Date.now() - this.lastActivityMs >= idleTimeoutMs) {
+                    void this.shutdown();
+                }
+            }, checkMs);
+            this.idleTimer.unref();
+        }
+    }
+
+    public get isDead(): boolean {
+        return this.dead;
+    }
+
+    public get inFlightCount(): number {
+        return this.pending.size;
+    }
+
+    private clearKillTimer(): void {
+        if (this.killTimer !== undefined) {
+            clearTimeout(this.killTimer);
+            this.killTimer = undefined;
+        }
+    }
+
+    private handleStdoutChunk(chunk: Buffer): void {
+        let offset = 0;
+        while (offset < chunk.length && !this.dead) {
+            const newlineIdx = chunk.indexOf(0x0a, offset);
+            if (newlineIdx === -1) {
+                const rest = offset === 0 ? chunk : chunk.subarray(offset);
+                this.stdoutBufferedBytes += rest.length;
+                if (this.stdoutBufferedBytes > MAX_FORGE_STDOUT_LINE_BYTES) {
+                    this.abortOnOversizedOutput();
+                    return;
+                }
+                this.stdoutChunks.push(rest);
+                return;
+            }
+
+            const piece = chunk.subarray(offset, newlineIdx);
+            const totalLen = this.stdoutBufferedBytes + piece.length;
+            if (totalLen > MAX_FORGE_STDOUT_LINE_BYTES) {
+                this.abortOnOversizedOutput();
+                return;
+            }
+
+            let lineBuf: Buffer;
+            if (this.stdoutChunks.length === 0) {
+                lineBuf = piece;
+            } else {
+                this.stdoutChunks.push(piece);
+                lineBuf = Buffer.concat(this.stdoutChunks, totalLen);
+                this.stdoutChunks = [];
+                this.stdoutBufferedBytes = 0;
+            }
+
+            const line = lineBuf.toString('utf8').replace(/\r$/, '');
+            this.handleStdoutLine(line);
+            offset = newlineIdx + 1;
+        }
+    }
+
+    private abortOnOversizedOutput(): void {
+        this.stdoutChunks = [];
+        this.stdoutBufferedBytes = 0;
+        this.handleExit(`forge daemon response exceeded ${MAX_FORGE_STDOUT_LINE_BYTES} bytes`);
+        try {
+            this.child.stdin.end();
+        } catch {
+            // Ignore errors closing stdin
+        }
+        if (this.child.exitCode === null && this.child.signalCode === null) {
+            this.child.kill();
+        }
+    }
+
+    private handleStdoutLine(line: string): void {
+        const trimmed = line.trim();
+        if (!trimmed) {
+            return;
+        }
+        const env = parseForgeResponseEnvelope(trimmed);
+        if (!env || typeof env.id !== 'number') {
+            return;
+        }
+
+        const entry = this.pending.get(env.id);
+        if (!entry) {
+            return;
+        }
+        this.pending.delete(env.id);
+        entry.cleanup();
+        this.lastActivityMs = Date.now();
+
+        if (env.error) {
+            entry.reject(new Error(env.error.message || `Forge adapter error (${env.error.code ?? -32000})`));
+            return;
+        }
+        entry.resolve(env.result);
+    }
+
+    private handleExit(reason: string): void {
+        if (this.dead) {
+            return;
+        }
+        this.dead = true;
+        if (this.idleTimer) {
+            clearInterval(this.idleTimer);
+        }
+        this.stdoutChunks = [];
+        this.stdoutBufferedBytes = 0;
+        const err = new Error(reason);
+        for (const [id, entry] of this.pending.entries()) {
+            this.pending.delete(id);
+            entry.cleanup();
+            entry.reject(err);
+        }
+        this.onClosed(this);
+    }
+
+    private writeRawLine(line: string): boolean {
+        if (this.dead || this.child.stdin.destroyed || !this.child.stdin.writable) {
+            return false;
+        }
+        try {
+            this.child.stdin.write(line);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    public call(
+        method: ForgeRpcMethod,
+        params: Record<string, unknown>,
+        options?: HostForgeRequestOptions,
+    ): Promise<{ value: unknown } | { retryable: true; error: Error }> {
+        if (this.dead) {
+            return Promise.resolve({ retryable: true, error: new Error('forge daemon is not running') });
+        }
+        if (options?.signal?.aborted) {
+            return Promise.reject(new Error('Operation aborted'));
+        }
+
+        const id = this.nextId++;
+        let serialized: string;
+        try {
+            serialized = `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            return Promise.reject(new Error(`Failed to serialize forge request "${method}": ${msg}`));
+        }
+
+        this.lastActivityMs = Date.now();
+
+        return new Promise((resolve, reject) => {
+            let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+
+            const cancelRequest = (reason: string): void => {
+                const entry = this.pending.get(id);
+                if (!entry) {
+                    return;
+                }
+                this.lastActivityMs = Date.now();
+                this.pending.delete(id);
+                entry.cleanup();
+                this.writeRawLine(`${JSON.stringify({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id } })}\n`);
+                reject(new Error(reason));
+            };
+
+            const onAbort = (): void => {
+                cancelRequest('Operation aborted');
+            };
+
+            const cleanup = (): void => {
+                if (timeoutHandle !== undefined) {
+                    clearTimeout(timeoutHandle);
+                    timeoutHandle = undefined;
+                }
+                if (options?.signal) {
+                    options.signal.removeEventListener('abort', onAbort);
+                }
+            };
+
+            if (options?.timeout && options.timeout > 0) {
+                timeoutHandle = setTimeout(() => {
+                    cancelRequest(`Forge daemon request "${method}" timed out after ${options.timeout}ms`);
+                }, options.timeout);
+                timeoutHandle.unref();
+            }
+
+            if (options?.signal) {
+                options.signal.addEventListener('abort', onAbort, { once: true });
+            }
+
+            this.pending.set(id, {
+                resolve: (value) => resolve({ value }),
+                reject,
+                cleanup,
+            });
+
+            const wrote = this.writeRawLine(serialized);
+
+            if (!wrote) {
+                const entry = this.pending.get(id);
+                if (entry) {
+                    this.pending.delete(id);
+                    entry.cleanup();
+                }
+                resolve({ retryable: true, error: new Error('failed to write to forge daemon stdin') });
+            }
+        });
+    }
+
+    public shutdown(): Promise<void> {
+        if (!this.dead) {
+            this.dead = true;
+            if (this.idleTimer) {
+                clearInterval(this.idleTimer);
+            }
+            this.stdoutChunks = [];
+            this.stdoutBufferedBytes = 0;
+            try {
+                this.child.stdin.end();
+            } catch {
+                // Ignore errors closing stdin
+            }
+            if (this.child.exitCode === null && this.child.signalCode === null) {
+                this.killTimer = setTimeout(() => {
+                    if (this.child.exitCode === null && this.child.signalCode === null) {
+                        this.child.kill();
+                    }
+                }, 1500);
+                this.killTimer.unref();
+            }
+
+            const err = new Error('forge daemon shut down');
+            for (const [id, entry] of this.pending.entries()) {
+                this.pending.delete(id);
+                entry.cleanup();
+                entry.reject(err);
+            }
+            this.onClosed(this);
+        }
+        return this.exitPromise;
+    }
+}
+
+export interface NodeForgeClientOptions {
+    readonly idleTimeoutMs?: number;
+}
+
+export class NodeForgeClient implements HostForgeClient {
+    private readonly idleTimeoutMs: number;
+    private activeSession: NodeForgeSession | undefined;
+    private readonly drainingSessions = new Set<Promise<void>>();
+    private disposed = false;
+
+    constructor(options?: NodeForgeClientOptions) {
+        this.idleTimeoutMs = options?.idleTimeoutMs ?? DEFAULT_FORGE_IDLE_TIMEOUT_MS;
+    }
+
+    private statMtime(command: string): number | undefined {
+        const resolved = resolveExecutableOnPath(command);
+        if (!resolved) {
+            return undefined;
+        }
+        try {
+            return fsSync.statSync(resolved).mtimeMs;
+        } catch {
+            return undefined;
+        }
+    }
+
+    private trackShutdown(session: NodeForgeSession): Promise<void> {
+        const p = session.shutdown();
+        this.drainingSessions.add(p);
+        void p.finally(() => {
+            this.drainingSessions.delete(p);
+        });
+        return p;
+    }
+
+    private getOrStartSession(command: string): NodeForgeSession {
+        if (this.disposed) {
+            throw new Error('Forge client has been disposed');
+        }
+
+        const currentMtime = this.statMtime(command);
+        if (this.activeSession) {
+            const sameCommand = this.activeSession.command === command;
+            const binaryUpgraded =
+                currentMtime !== undefined &&
+                this.activeSession.mtimeMs !== undefined &&
+                currentMtime !== this.activeSession.mtimeMs;
+
+            if (
+                !this.activeSession.isDead &&
+                sameCommand &&
+                (!binaryUpgraded || this.activeSession.inFlightCount > 0)
+            ) {
+                return this.activeSession;
+            }
+            const stale = this.activeSession;
+            this.activeSession = undefined;
+            void this.trackShutdown(stale);
+        }
+
+        const session = new NodeForgeSession(command, currentMtime, this.idleTimeoutMs, (closed) => {
+            if (this.activeSession === closed) {
+                this.activeSession = undefined;
+            }
+        });
+        this.activeSession = session;
+        return session;
+    }
+
+    public async request(
+        command: string,
+        method: ForgeRpcMethod,
+        params: Record<string, unknown>,
+        options?: HostForgeRequestOptions,
+    ): Promise<unknown> {
+        const trimmedCommand = command.trim();
+        if (!trimmedCommand) {
+            throw new Error('Forge adapter command must not be empty');
+        }
+        if (!ALLOWED_FORGE_RPC_METHOD_SET.has(method)) {
+            throw new Error(`Forge method "${method}" is not permitted`);
+        }
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const session = this.getOrStartSession(trimmedCommand);
+            const outcome = await session.call(method, params, options);
+            if ('retryable' in outcome) {
+                if (this.activeSession === session) {
+                    this.activeSession = undefined;
+                }
+                void this.trackShutdown(session);
+                if (attempt === 0 && !options?.signal?.aborted) {
+                    continue;
+                }
+                throw outcome.error;
+            }
+            return outcome.value;
+        }
+
+        throw new Error(`Forge daemon request "${method}" failed after retry`);
+    }
+
+    public async dispose(): Promise<void> {
+        this.disposed = true;
+        if (this.activeSession) {
+            const session = this.activeSession;
+            this.activeSession = undefined;
+            this.trackShutdown(session);
+        }
+        await Promise.all(Array.from(this.drainingSessions));
+    }
+}
+
 export class NodeHostSystem implements HostSystem {
     public readonly process: HostProcess;
     public readonly fs: HostFs;
     public readonly watcher: HostWatcher;
+    public readonly forge: HostForgeClient;
     public readonly platform: HostPlatform;
 
     constructor(options?: {
         process?: HostProcess;
         fs?: HostFs;
         watcher?: HostWatcher;
+        forge?: HostForgeClient;
     }) {
         this.fs = options?.fs ?? new NodeHostFs();
         this.process = options?.process ?? new NodeHostProcess(this.fs);
         this.watcher = options?.watcher ?? new NodeHostWatcher();
+        this.forge = options?.forge ?? new NodeForgeClient();
         const rawPlatform = process.platform;
         this.platform = rawPlatform === 'win32' || rawPlatform === 'darwin' ? rawPlatform : 'linux';
         setRealpathSyncResolver(fsSync.realpathSync);
