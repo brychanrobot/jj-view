@@ -1,5 +1,60 @@
 # Changelog
 
+## 4.0.0
+
+### Breaking Changes
+
+- **Custom Code Forge Adapter API (`jj-view.codeForge.adapterCommand`)**:
+    - Replaced one-shot CLI subcommand invocation (`detect`, `statuses`, `upload`, `get-file-content`, `list-comments`, `reply-comment`, `resolve-comment`) with a persistent newline-delimited JSON-RPC 2.0 stdio daemon launched via `<adapterCommand> serve`.
+    - RPC methods now use camelCase names (`detect`, `statuses`, `upload`, `prepareStack`, `syncStack`, `listComments`, `replyComment`, `resolveComment`, `getFileContent`) and support `$/cancelRequest` cancellation notifications. Existing custom code forge adapters must be updated to implement the `<adapterCommand> serve` JSON-RPC 2.0 protocol.
+
+### Features
+
+#### Common
+
+- **Code Forge**:
+    - Run custom code forge adapters as managed persistent JSON-RPC 2.0 daemons across VS Code and the standalone web server, with lazy startup, binary mtime-based recycling, request cancellation, and exponential crash backoff.
+    - Add stack-sync support (`supportsStackSync`, `prepareStack`, `syncStack`, and `remoteBaseRefName`) for custom code forge adapters, with bookmark-keyed status caching, partial error reporting, and post-sync status refreshes during stack uploads.
+- **Localization**:
+    - Localize commands, settings, SCM and log views, Commit Details, and shared webviews across 9 languages: English, Simplified Chinese (`zh-cn`), Traditional Chinese (`zh-tw`), Japanese (`ja`), Korean (`ko`), German (`de`), Spanish (`es`), French (`fr`), and Portuguese (Brazil) (`pt-br`), automatically following VS Code's display language or the browser locale.
+- **Log View**:
+    - Add dedicated handling for `root()`: render it with a solid diamond node, omit epoch-0 timestamps from tooltips, prevent opening Commit Details on the root commit, and hide inapplicable diff and duplicate actions (#719).
+- **SCM View**:
+    - Display the first line of the working copy's commit description in the SCM Working Copy group label when set, matching the ancestor group format.
+
+#### Web
+
+- **Localization**:
+    - Add an `appearance.language` setting and `Select Display Language` Quick Pick with live language switching in the standalone web app.
+- **Standalone App & CLI**:
+    - Add a standalone SVG favicon (`/favicon.ico`) and reactive browser window titles reflecting the active tab, dirty state, and disambiguated repository name.
+    - Track running standalone server instances on disk so running `jj-view` on an occupied port or running `jj-view open` registers the repository and opens it in a new browser tab without disrupting existing tabs.
+
+### Fixes
+
+#### Common
+
+- **Workspaces**:
+    - Extract workspace names reliably in workspace actions so merged workspace pills and commit contexts no longer fall back to full 32-character change IDs, and show concise workspace names and shortest change IDs in delete and forget confirmation dialogs.
+
+#### VS Code
+
+- **SCM View**:
+    - Restore repository-relative paths for ancestor revision files in the VS Code SCM view while preserving full repository paths in multi-diff comparisons and status decorations on both SCM rows and diff tabs (#714).
+
+#### Web
+
+- **Diff & File Viewers**:
+    - Fix vertical collapse of files with collapsed hunk separators in the web multi-diff viewer, restore smooth scrolling and virtualization by mounting `CodeView` directly on the bounded scroll container, render mixed text and image diffs together, auto-switch to unified view in narrow panes, and reserve header padding so the Split/Unified toggle no longer obscures diff stats.
+- **Workspaces**:
+    - Support deleting workspace directories on disk via a server-verified `workspace.delete` RPC with safety guards protecting active workspaces, ancestors, symlinks, non-`.jj` directories, and `.jj/repo`.
+
+### Chores & Internal
+
+- **Testing & Release Tooling**:
+    - Update workspace test helpers to query workspace names via `jj workspace list` JSON templates and isolate Go `jj` test helper environments.
+    - Keep `cmd/jj-view/version.generated.go` synchronized with `package.json` and decouple the update CLI test.
+
 ## 3.1.0
 
 ### Features
