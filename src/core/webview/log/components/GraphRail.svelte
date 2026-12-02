@@ -258,7 +258,7 @@ const svgHeight = $derived(height + BOTTOM_PADDING);
                     y={cy}
                     dy="0.3em"
                     text-anchor="middle"
-                    fill={node.conflict ? 'var(--vscode-charts-red)' : 'var(--vscode-editor-foreground)'}
+                    fill={node.conflict ? 'var(--vscode-jjView-conflictForeground)' : 'var(--vscode-editor-foreground)'}
                     class="node-working-copy-text"
                 >
                     @
@@ -286,7 +286,7 @@ const svgHeight = $derived(height + BOTTOM_PADDING);
                     y1={cy - 3}
                     x2={cx + 3}
                     y2={cy + 3}
-                    stroke="var(--vscode-charts-red)"
+                    stroke="var(--vscode-jjView-conflictForeground)"
                     stroke-width="2"
                     stroke-linecap="round"
                 />
@@ -295,7 +295,7 @@ const svgHeight = $derived(height + BOTTOM_PADDING);
                     y1={cy - 3}
                     x2={cx - 3}
                     y2={cy + 3}
-                    stroke="var(--vscode-charts-red)"
+                    stroke="var(--vscode-jjView-conflictForeground)"
                     stroke-width="2"
                     stroke-linecap="round"
                 />

@@ -1227,7 +1227,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
     }
 
     .change-id-offset {
-        color: var(--vscode-charts-purple);
+        color: var(--vscode-jjView-divergent);
     }
 
     .copy-button {
@@ -1736,14 +1736,14 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
     }
 
     .file-status-badge.status-unuploaded {
-        --unuploaded-accent: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground));
+        --unuploaded-accent: var(--vscode-jjView-unuploaded);
         --unuploaded-fg: color-mix(in srgb, var(--unuploaded-accent) 55%, var(--vscode-foreground));
         color: var(--unuploaded-fg);
         background: color-mix(in srgb, var(--unuploaded-accent) 12%, transparent);
     }
 
     .code-forge-banner {
-        --unuploaded-accent: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground));
+        --unuploaded-accent: var(--vscode-jjView-unuploaded);
         --unuploaded-fg: color-mix(in srgb, var(--unuploaded-accent) 55%, var(--vscode-foreground));
         display: flex;
         align-items: center;
@@ -1794,7 +1794,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
     }
 
     .diff-badge-button {
-        --unuploaded-accent: var(--vscode-charts-orange, var(--vscode-editorWarning-foreground));
+        --unuploaded-accent: var(--vscode-jjView-unuploaded);
         --unuploaded-fg: color-mix(in srgb, var(--unuploaded-accent) 55%, var(--vscode-foreground));
         display: inline-flex;
         align-items: center;
@@ -1828,7 +1828,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
     .unuploaded-diff-button .codicon {
         color: color-mix(
             in srgb,
-            var(--vscode-charts-orange, var(--vscode-editorWarning-foreground)) 55%,
+            var(--vscode-jjView-unuploaded) 55%,
             var(--vscode-foreground)
         );
     }
