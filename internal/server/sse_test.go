@@ -231,3 +231,76 @@ func TestSSE_HandleEvents(t *testing.T) {
 		t.Errorf("expected client to be removed from sseClients after disconnect")
 	}
 }
+
+func TestSSE_ReconnectWithSameClientIDPreservesLiveClient(t *testing.T) {
+	srv := &Server{
+		cfg: Config{
+			SessionToken: "test-token",
+		},
+		watcherHub: watcher.NewHub(),
+		sseClients: make(map[string]*sseClient),
+	}
+	defer srv.watcherHub.Close()
+
+	// Start first SSE stream with a stable clientId.
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	req1 := httptest.NewRequest(http.MethodGet, "/api/events?clientId=reconnect-client&token=test-token", nil).WithContext(ctx1)
+	rec1 := httptest.NewRecorder()
+	done1 := make(chan struct{})
+	go func() {
+		defer close(done1)
+		srv.handleEvents(rec1, req1)
+	}()
+
+	var firstClient *sseClient
+	for range 50 {
+		srv.clientsMu.Lock()
+		firstClient = srv.sseClients["reconnect-client"]
+		srv.clientsMu.Unlock()
+		if firstClient != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if firstClient == nil {
+		t.Fatal("first SSE client was not registered")
+	}
+
+	// Reconnect with the same clientId before the stale handler exits.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	req2 := httptest.NewRequest(http.MethodGet, "/api/events?clientId=reconnect-client&token=test-token", nil).WithContext(ctx2)
+	rec2 := httptest.NewRecorder()
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done2)
+		srv.handleEvents(rec2, req2)
+	}()
+
+	// Stale handler should exit promptly because the replacement closes it.
+	select {
+	case <-done1:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected replaced SSE handler to exit promptly")
+	}
+
+	// Live replacement client must remain registered and receive broadcasts.
+	if !srv.hasSSEClients() {
+		t.Fatal("expected hasSSEClients() to remain true after stale handler exited")
+	}
+	srv.broadcastNotification("system/updateAvailable", map[string]any{"latestVersion": "4.1.0"})
+
+	cancel2()
+	select {
+	case <-done2:
+	case <-time.After(2 * time.Second):
+		t.Fatal("replacement SSE handler did not exit on cancel")
+	}
+
+	if !strings.Contains(rec2.Body.String(), "system/updateAvailable") {
+		t.Fatalf("expected replacement SSE client to receive broadcast, got: %s", rec2.Body.String())
+	}
+	if srv.hasSSEClients() {
+		t.Fatal("expected hasSSEClients() to be false after replacement client disconnected")
+	}
+}

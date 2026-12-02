@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1343,6 +1344,288 @@ func TestSystemCheckAndApplyUpdateRPC(t *testing.T) {
 	case <-reloaded:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for OnReload after system.applyUpdate")
+	}
+}
+
+func TestBackgroundUpdatePollerBroadcastsNewRelease(t *testing.T) {
+	const assetName = "jj-view-linux-amd64"
+
+	var (
+		requestCount atomic.Int32
+		tagMu        sync.RWMutex
+		currentTag   = "v3.0.0"
+		polledCh     = make(chan struct{}, 1)
+	)
+
+	var mockURL string
+	mockReleases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases" {
+			http.NotFound(w, r)
+			return
+		}
+		requestCount.Add(1)
+		select {
+		case polledCh <- struct{}{}:
+		default:
+		}
+		tagMu.RLock()
+		tag := currentTag
+		tagMu.RUnlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `[{
+			"tag_name": %q,
+			"draft": false,
+			"prerelease": false,
+			"html_url": "https://github.com/brychanrobot/jj-view/releases/tag/%s",
+			"body": "Release %s notes",
+			"published_at": "2026-12-02T02:00:00Z",
+			"assets": [
+				{"name": %q, "browser_download_url": %q, "size": 128},
+				{"name": "checksums.txt", "browser_download_url": %q, "size": 90}
+			]
+		}]`, tag, tag, tag, assetName, mockURL+"/download/"+assetName, mockURL+"/download/checksums.txt")
+	}))
+	// Register mock teardown before startServerWithConfig so LIFO t.Cleanup stops srv first.
+	t.Cleanup(mockReleases.Close)
+	mockURL = mockReleases.URL
+
+	tempDir := t.TempDir()
+	binPath := filepath.Join(tempDir, "jj-view")
+	if err := os.WriteFile(binPath, []byte("binary-3.0.0"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := startServerWithConfig(t, Config{
+		Host:                "127.0.0.1",
+		Port:                0,
+		RepoRoot:            tempDir,
+		Version:             "3.0.0",
+		ReleaseAsset:        assetName,
+		ExecutablePath:      binPath,
+		ReleasesURL:         mockReleases.URL + "/releases",
+		UpdateCheckInterval: 15 * time.Millisecond,
+		UpdateCacheTTL:      5 * time.Millisecond,
+	})
+
+	// 1. With no SSE clients connected, background ticks should not hit the releases endpoint.
+	time.Sleep(60 * time.Millisecond)
+	if got := requestCount.Load(); got != 0 {
+		t.Fatalf("expected 0 release checks without SSE clients, got %d", got)
+	}
+
+	// 2. Connect an SSE client; polling starts and sees v3.0.0 (up to date, no update notification).
+	eventsURL := fmt.Sprintf("http://127.0.0.1:%d/api/events?token=%s&clientId=bg-update-test", srv.Port(), srv.SessionToken())
+	sseCtx, cancelSSE := context.WithCancel(context.Background())
+	sseReq, err := http.NewRequestWithContext(sseCtx, http.MethodGet, eventsURL, nil)
+	if err != nil {
+		cancelSSE()
+		t.Fatalf("failed to build SSE request: %v", err)
+	}
+	sseResp, err := http.DefaultClient.Do(sseReq)
+	if err != nil {
+		cancelSSE()
+		t.Fatalf("SSE connect failed: %v", err)
+	}
+
+	notifCh := make(chan map[string]any, 4)
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		reader := bufio.NewReader(sseResp.Body)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				return
+			}
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "data:") {
+				continue
+			}
+			dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			var notif protocol.Notification
+			if err := json.Unmarshal([]byte(dataStr), &notif); err == nil && notif.Method == "system/updateAvailable" {
+				if m, ok := notif.Params.(map[string]any); ok {
+					select {
+					case notifCh <- m:
+					case <-sseCtx.Done():
+						return
+					default:
+					}
+				}
+			}
+		}
+	}()
+	var closeSSEOnce sync.Once
+	closeSSE := func() {
+		closeSSEOnce.Do(func() {
+			cancelSSE()
+			<-readerDone
+			_ = sseResp.Body.Close()
+		})
+	}
+	t.Cleanup(closeSSE)
+
+	select {
+	case <-polledCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for first background update check after SSE client connected")
+	}
+
+	select {
+	case notif := <-notifCh:
+		t.Fatalf("unexpected system/updateAvailable while already up to date: %+v", notif)
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	// 3. Publish a newer release; background poller broadcasts system/updateAvailable without any RPC call.
+	tagMu.Lock()
+	currentTag = "v3.1.0"
+	tagMu.Unlock()
+
+	select {
+	case notif := <-notifCh:
+		if notif["latestVersion"] != "3.1.0" || notif["updateAvailable"] != true {
+			t.Fatalf("unexpected background system/updateAvailable payload: %+v", notif)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for background system/updateAvailable SSE notification")
+	}
+
+	// 4. After the SSE client disconnects, polling pauses again.
+	closeSSE()
+	deadline := time.Now().Add(2 * time.Second)
+	for srv.hasSSEClients() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if srv.hasSSEClients() {
+		t.Fatal("expected SSE client to deregister after disconnect")
+	}
+	// Allow any check that started just before deregistration to finish.
+	time.Sleep(25 * time.Millisecond)
+	countAfterDisconnect := requestCount.Load()
+	time.Sleep(60 * time.Millisecond)
+	if got := requestCount.Load(); got != countAfterDisconnect {
+		t.Fatalf("expected polling to pause after SSE disconnect: count grew from %d to %d", countAfterDisconnect, got)
+	}
+}
+
+func TestBackgroundUpdatePollerSkipsWhenDisabledOrNotSelfUpdatable(t *testing.T) {
+	cases := []struct {
+		name         string
+		releaseAsset string
+		interval     time.Duration
+	}{
+		{
+			name:         "NotSelfUpdatable",
+			releaseAsset: "",
+			interval:     10 * time.Millisecond,
+		},
+		{
+			name:         "DisabledByNegativeInterval",
+			releaseAsset: "jj-view-linux-amd64",
+			interval:     -1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var requestCount atomic.Int32
+			mockReleases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requestCount.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`[]`))
+			}))
+			t.Cleanup(mockReleases.Close)
+
+			tempDir := t.TempDir()
+			binPath := filepath.Join(tempDir, "jj-view")
+			if err := os.WriteFile(binPath, []byte("binary"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			srv := startServerWithConfig(t, Config{
+				Host:                "127.0.0.1",
+				Port:                0,
+				RepoRoot:            tempDir,
+				Version:             "3.0.0",
+				ReleaseAsset:        tc.releaseAsset,
+				ExecutablePath:      binPath,
+				ReleasesURL:         mockReleases.URL + "/releases",
+				UpdateCheckInterval: tc.interval,
+			})
+
+			eventsURL := fmt.Sprintf("http://127.0.0.1:%d/api/events?token=%s&clientId=disabled-poll-test", srv.Port(), srv.SessionToken())
+			sseResp, err := http.Get(eventsURL)
+			if err != nil {
+				t.Fatalf("SSE connect failed: %v", err)
+			}
+			t.Cleanup(func() { _ = sseResp.Body.Close() })
+
+			time.Sleep(60 * time.Millisecond)
+			if got := requestCount.Load(); got != 0 {
+				t.Fatalf("expected 0 release checks for %s, got %d", tc.name, got)
+			}
+		})
+	}
+}
+
+func TestBackgroundUpdatePollerCancelsInFlightCheckOnClose(t *testing.T) {
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	mockReleases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-r.Context().Done()
+		select {
+		case canceled <- struct{}{}:
+		default:
+		}
+	}))
+	t.Cleanup(mockReleases.Close)
+
+	tempDir := t.TempDir()
+	binPath := filepath.Join(tempDir, "jj-view")
+	if err := os.WriteFile(binPath, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := startServerWithConfig(t, Config{
+		Host:                "127.0.0.1",
+		Port:                0,
+		RepoRoot:            tempDir,
+		Version:             "3.0.0",
+		ReleaseAsset:        "jj-view-linux-amd64",
+		ExecutablePath:      binPath,
+		ReleasesURL:         mockReleases.URL + "/releases",
+		UpdateCheckInterval: 10 * time.Millisecond,
+	})
+
+	eventsURL := fmt.Sprintf("http://127.0.0.1:%d/api/events?token=%s&clientId=cancel-poll-test", srv.Port(), srv.SessionToken())
+	sseResp, err := http.Get(eventsURL)
+	if err != nil {
+		t.Fatalf("SSE connect failed: %v", err)
+	}
+	t.Cleanup(func() { _ = sseResp.Body.Close() })
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for background update check to start")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := srv.Close(ctx); err != nil {
+		t.Fatalf("srv.Close failed: %v", err)
+	}
+
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected in-flight background update check request context to be canceled on Close")
 	}
 }
 

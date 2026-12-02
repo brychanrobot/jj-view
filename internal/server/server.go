@@ -33,25 +33,33 @@ import (
 	"github.com/brychanrobot/jj-view/web"
 )
 
+const (
+	// DefaultUpdateCheckInterval is the default cadence for periodic background update checks.
+	DefaultUpdateCheckInterval = 1 * time.Hour
+	updateCheckTimeout         = 30 * time.Second
+)
+
 // Config configures the server instance.
 type Config struct {
-	Host              string
-	Port              int
-	RepoRoot          string
-	SessionToken      string
-	SidecarToken      string
-	CSRFToken         string
-	Version           string
-	ReleaseAsset      string
-	ExecutablePath    string
-	ReleasesURL       string
-	OnReload          func() error
-	UserDataDir       string
-	UserConfigPath    string
-	UserStatePath     string
-	UserSecretPath    string
-	AllowedOrigins    []string
-	ExtraAllowedRoots []string
+	Host                string
+	Port                int
+	RepoRoot            string
+	SessionToken        string
+	SidecarToken        string
+	CSRFToken           string
+	Version             string
+	ReleaseAsset        string
+	ExecutablePath      string
+	ReleasesURL         string
+	UpdateCheckInterval time.Duration // 0 uses DefaultUpdateCheckInterval; negative disables periodic checks. Periodic checks reuse UpdateCacheTTL.
+	UpdateCacheTTL      time.Duration // <= 0 uses update.DefaultCacheTTL.
+	OnReload            func() error
+	UserDataDir         string
+	UserConfigPath      string
+	UserStatePath       string
+	UserSecretPath      string
+	AllowedOrigins      []string
+	ExtraAllowedRoots   []string
 }
 
 // Server provides HTTP and WebSocket services for the JJ View web UI.
@@ -72,6 +80,7 @@ type Server struct {
 	closed       bool
 	bgCtx        context.Context
 	bgCancel     context.CancelFunc
+	bgWg         sync.WaitGroup
 	fileServer   http.Handler
 	assetVersion string
 	instancePath string
@@ -158,6 +167,7 @@ func NewServer(cfg Config) (*Server, error) {
 			ReleaseAsset:   cfg.ReleaseAsset,
 			ExecutablePath: cfg.ExecutablePath,
 			ReleasesURL:    cfg.ReleasesURL,
+			CacheTTL:       cfg.UpdateCacheTTL,
 			OnReload:       cfg.OnReload,
 		}),
 		fileServer:   http.FileServer(http.FS(web.FS)),
@@ -345,8 +355,60 @@ func (s *Server) Listen() error {
 		_ = s.procMgr.EnsureScriptsExtracted()
 	}()
 
+	s.startBackgroundUpdateCheckerLocked()
+
 	close(s.readyCh)
 	return nil
+}
+
+// startBackgroundUpdateCheckerLocked starts the periodic background update
+// check loop when self-update is enabled. Caller must hold s.mu and have
+// verified !s.closed.
+func (s *Server) startBackgroundUpdateCheckerLocked() {
+	if s.updater == nil || !s.updater.CanSelfUpdate() {
+		return
+	}
+	interval := s.cfg.UpdateCheckInterval
+	if interval == 0 {
+		interval = DefaultUpdateCheckInterval
+	}
+	if interval < 0 {
+		return
+	}
+
+	s.bgWg.Add(1)
+	go func() {
+		defer s.bgWg.Done()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-s.bgCtx.Done():
+				return
+			case <-ticker.C:
+				if s.bgCtx.Err() != nil {
+					return
+				}
+				if !s.hasSSEClients() {
+					continue
+				}
+				checkCtx, cancel := context.WithTimeout(s.bgCtx, updateCheckTimeout)
+				info, err := s.updater.Check(checkCtx, update.CheckOptions{})
+				cancel()
+				if err != nil {
+					if s.bgCtx.Err() != nil {
+						return
+					}
+					log.Printf("[Update] background update check failed: %v", err)
+					continue
+				}
+				if info != nil && info.UpdateAvailable && s.bgCtx.Err() == nil {
+					s.broadcastNotification("system/updateAvailable", info)
+				}
+			}
+		}
+	}()
 }
 
 // Start begins listening and serving.
@@ -472,11 +534,23 @@ func (s *Server) Close(ctx context.Context) error {
 		ws.close()
 	}
 
+	bgDone := make(chan struct{})
+	go func() {
+		s.bgWg.Wait()
+		close(bgDone)
+	}()
+	var bgErr error
+	select {
+	case <-bgDone:
+	case <-ctx.Done():
+		bgErr = ctx.Err()
+	}
+
 	if httpSrv != nil {
 		if err := httpSrv.Shutdown(ctx); err != nil {
 			_ = httpSrv.Close()
 			return err
 		}
 	}
-	return nil
+	return bgErr
 }

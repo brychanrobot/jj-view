@@ -93,6 +93,12 @@ func (c *sseClient) cleanup(s *Server) {
 	}
 }
 
+func (s *Server) hasSSEClients() bool {
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+	return len(s.sseClients) > 0
+}
+
 func (s *Server) broadcastNotification(method string, params any) {
 	s.clientsMu.Lock()
 	clients := make([]*sseClient, 0, len(s.sseClients))
@@ -195,8 +201,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	client := newSSEClient(clientID, w, flusher)
 
 	s.clientsMu.Lock()
+	prev := s.sseClients[clientID]
 	s.sseClients[clientID] = client
 	s.clientsMu.Unlock()
+	if prev != nil {
+		prev.close()
+	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -215,7 +225,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		s.clientsMu.Lock()
-		delete(s.sseClients, clientID)
+		if s.sseClients[clientID] == client {
+			delete(s.sseClients, clientID)
+		}
 		s.clientsMu.Unlock()
 
 		client.cleanup(s)
