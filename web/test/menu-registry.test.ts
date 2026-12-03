@@ -406,6 +406,11 @@ describe('MenuRegistry & Icon Resolution', () => {
         expect(
             registry.getContextActions('editor/context', noRepoEditor).flatMap((g) => g.items.map((i) => i.command)),
         ).not.toContain('jj-view.copyRemoteFileUrl');
+        expect(
+            registry
+                .getContextActions('editor/lineNumber/context', noRepoEditor)
+                .flatMap((g) => g.items.map((i) => i.command)),
+        ).not.toContain('jj-view.copyRemoteFileUrl');
 
         for (const scheme of ['file', 'jj-view', 'jj-edit']) {
             const ctx = rootContext.createScoped({ 'jj.hasRepository': true, resourceScheme: scheme });
@@ -414,6 +419,12 @@ describe('MenuRegistry & Icon Resolution', () => {
                 .flatMap((g) => g.items.map((i) => i.command));
             expect(editorCmds).toContain('jj-view.openFileOnRemote');
             expect(editorCmds).toContain('jj-view.copyRemoteFileUrl');
+
+            const lineNumberCmds = registry
+                .getContextActions('editor/lineNumber/context', ctx)
+                .flatMap((g) => g.items.map((i) => i.command));
+            expect(lineNumberCmds).toContain('jj-view.openFileOnRemote');
+            expect(lineNumberCmds).toContain('jj-view.copyRemoteFileUrl');
 
             const paletteCmds = registry.getMenuItems('commandPalette', ctx).map((i) => i.command);
             expect(paletteCmds).toContain('jj-view.openFileOnRemote');

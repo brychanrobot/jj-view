@@ -779,5 +779,17 @@ export const DEFAULT_PACKAGE_JSON_CONTRIBUTES: PackageJsonContributes = {
                 when: "jj.hasRepository && (resourceScheme == 'file' || resourceScheme == 'jj-view' || resourceScheme == 'jj-edit')",
             },
         ],
+        'editor/lineNumber/context': [
+            {
+                command: 'jj-view.openFileOnRemote',
+                group: 'jj-view_remote@1',
+                when: "jj.hasRepository && (resourceScheme == 'file' || resourceScheme == 'jj-view' || resourceScheme == 'jj-edit')",
+            },
+            {
+                command: 'jj-view.copyRemoteFileUrl',
+                group: 'jj-view_remote@2',
+                when: "jj.hasRepository && (resourceScheme == 'file' || resourceScheme == 'jj-view' || resourceScheme == 'jj-edit')",
+            },
+        ],
     },
 };

@@ -43,6 +43,7 @@ describe('resolveRepository', () => {
 
     afterEach(async () => {
         await repoManager.dispose();
+        await repo.dispose();
     });
 
     it('resolves repository from SourceControlResourceState argument', () => {
@@ -124,5 +125,27 @@ describe('resolveRepository', () => {
         const result = resolveRepository(repoManager, { args: [mockState] });
 
         expect(result).toBe(resolvedRepo);
+    });
+
+    it('resolves owning repository from { uri, lineNumber } editor/lineNumber/context args in multi-repo workspace', async () => {
+        const secondRepo = new TestRepo();
+        try {
+            secondRepo.init();
+            host.workspace.addFolder(Uri.file(secondRepo.path));
+            const registeredSecond = await repoManager.maybeRegisterRepositoryContainingUri(Uri.file(secondRepo.path));
+            if (!registeredSecond) {
+                throw new Error('Failed to register second repository');
+            }
+
+            repoManager.setFocusedRepository(resolvedRepo);
+            const secondFileUri = Uri.file(path.join(secondRepo.path, 'nested', 'file.ts'));
+            const result = resolveRepository(repoManager, {
+                args: [{ uri: secondFileUri, lineNumber: 12 }],
+            });
+
+            expect(result).toBe(registeredSecond);
+        } finally {
+            await secondRepo.dispose();
+        }
     });
 });
