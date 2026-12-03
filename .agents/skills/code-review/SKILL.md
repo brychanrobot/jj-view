@@ -135,6 +135,7 @@ categories:
         nesting 4–5 levels of `if` statements.
     -   Place all imports at the top of the file.
 -   **Share Host-Agnostic Payload Extraction in `src/core/commands/command-utils.ts`**: Extract pure helpers taking `readonly string[]` (e.g. `extractSelectedOrArgRevisions`) so VS Code and Web payload adapters share identical single-commit, multi-selection, SCM group, and Command Palette behavior without duplication.
+-   **Normalize Trailing Column-0 Selections & Tag Core Extractor Sources**: When mapping VS Code `Selection`s to 1-based line ranges, decrement `end.line` if `end.line > start.line && end.character === 0`; when host payload adapters need branch-specific post-processing, return an explicit `sourceKind` tag from `src/core/commands/command-utils.ts` instead of duplicating negative `'prop' in arg` guards.
 -   **Never Fall Back to `extractRevision` in Entity-Specific Context Extractors (Anti-Pattern)**: Because `MenuRegistry` merges ancestor `CommitNode` `data-vscode-context` (`changeId`, `commitId`) into child pill contexts, dedicated extractors (`extractWorkspaceName`, `extractBookmarkName`) must check entity-specific keys and return `undefined` when missing rather than falling back to `extractRevision`.
 -   **Keep Destructive Safety Guards Symmetric Across Host Paths**: Never enforce pre-deletion checks (active workspace, `.jj/repo` store, symlink, filesystem-root guards) solely in the Go daemon RPC while leaving the TypeScript/Node fallback unguarded.
 

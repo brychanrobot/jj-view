@@ -489,6 +489,12 @@ export function extractUriFromArgs(args: unknown[]): Uri | undefined {
         if (hasResourceUri(arg)) {
             return arg.resourceUri;
         }
+        if (typeof arg === 'object' && arg !== null && 'uri' in arg) {
+            const revived = reviveUriLike(arg.uri);
+            if (revived) {
+                return revived;
+            }
+        }
     }
     return undefined;
 }
@@ -518,9 +524,12 @@ export function reviveUriLike(value: unknown): Uri | undefined {
     });
 }
 
+export type RemoteFileUrlSourceKind = 'explicit' | 'resourceState' | 'lineNumber' | 'uri' | 'none';
+
 export interface ExtractedRemoteFileUrlArgs {
     payload: RemoteFileUrlPayload;
     hasExplicitSource: boolean;
+    sourceKind: RemoteFileUrlSourceKind;
 }
 
 /**
@@ -554,6 +563,7 @@ export function extractRemoteFileUrlPayload(args: unknown[]): ExtractedRemoteFil
 
             return {
                 hasExplicitSource: true,
+                sourceKind: 'explicit',
                 payload: {
                     fileUri: explicitUri,
                     filePath: rawFilePath,
@@ -585,12 +595,42 @@ export function extractRemoteFileUrlPayload(args: unknown[]): ExtractedRemoteFil
                         : rawRevision;
                 return {
                     hasExplicitSource: true,
+                    sourceKind: 'resourceState',
                     payload: {
                         fileUri: resourceUri,
                         revision,
                         fileStatus:
                             'status' in firstArg && typeof firstArg.status === 'string' ? firstArg.status : undefined,
                         skipActiveSelection: true,
+                    },
+                };
+            }
+        }
+
+        if ('uri' in firstArg) {
+            const lineUri = reviveUriLike(firstArg.uri);
+            if (lineUri) {
+                const rawLineNumber = 'lineNumber' in firstArg ? firstArg.lineNumber : undefined;
+                const lineRange =
+                    typeof rawLineNumber === 'number' && Number.isFinite(rawLineNumber) && rawLineNumber >= 1
+                        ? { startLine: Math.floor(rawLineNumber) }
+                        : undefined;
+                const rawRevision =
+                    'revision' in firstArg && typeof firstArg.revision === 'string'
+                        ? firstArg.revision
+                        : extractRevision(args);
+                const revision =
+                    lineUri.scheme === 'file' || (rawRevision && isWorkingCopyRevision(rawRevision))
+                        ? undefined
+                        : rawRevision;
+                return {
+                    hasExplicitSource: true,
+                    sourceKind: 'lineNumber',
+                    payload: {
+                        fileUri: lineUri,
+                        revision,
+                        lineRange,
+                        skipActiveSelection: lineRange !== undefined,
                     },
                 };
             }
@@ -602,6 +642,7 @@ export function extractRemoteFileUrlPayload(args: unknown[]): ExtractedRemoteFil
         const coreUri = reviveUriLike(argUri) ?? argUri;
         return {
             hasExplicitSource: true,
+            sourceKind: 'uri',
             payload: {
                 fileUri: coreUri,
                 revision: coreUri.scheme === 'file' ? undefined : extractRevision(args),
@@ -609,7 +650,7 @@ export function extractRemoteFileUrlPayload(args: unknown[]): ExtractedRemoteFil
         };
     }
 
-    return { hasExplicitSource: false, payload: {} };
+    return { hasExplicitSource: false, sourceKind: 'none', payload: {} };
 }
 
 export { getErrorMessage, toError } from '../../utils/error-utils';

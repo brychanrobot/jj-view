@@ -698,6 +698,92 @@ describe('vscode payloads', () => {
             }
         });
 
+        it('handles editor/lineNumber/context { uri, lineNumber } and trailing-column-0 selections', () => {
+            const fileUri = Uri.file('/workspace/repo/src/app.ts');
+            const diffLeftUri = Uri.parse('jj-view:///workspace/repo/src/app.ts#mode=diff&base=abc&side=left');
+            const prevEditor = vscode.window.activeTextEditor;
+
+            try {
+                // Cursor on line 1, right-click line number 12 -> links #L12 (ignores cursor line)
+                vscode.window.activeTextEditor = createMock<vscode.TextEditor>({
+                    document: createMock<vscode.TextDocument>({ uri: fileUri }),
+                    selection: new vscode.Selection(new vscode.Position(0, 0), new vscode.Position(0, 0)),
+                });
+                expect(createRemoteFileUrlPayload([{ uri: fileUri, lineNumber: 12 }])).toEqual({
+                    fileUri,
+                    revision: undefined,
+                    lineRange: { startLine: 12 },
+                    skipActiveSelection: true,
+                });
+
+                // Multi-line selection (lines 4..6) with mid-line end and clicked line inside range -> preserves #L4-L6
+                vscode.window.activeTextEditor = createMock<vscode.TextEditor>({
+                    document: createMock<vscode.TextDocument>({ uri: fileUri }),
+                    selection: new vscode.Selection(new vscode.Position(3, 0), new vscode.Position(5, 8)),
+                });
+                expect(createRemoteFileUrlPayload([{ uri: fileUri, lineNumber: 5 }])).toEqual({
+                    fileUri,
+                    revision: undefined,
+                    lineRange: { startLine: 4, endLine: 6 },
+                    skipActiveSelection: true,
+                });
+
+                // Gutter-drag selection across lines 4..6 ends at Position(6, 0) (trailing column 0 on line 7)
+                vscode.window.activeTextEditor = createMock<vscode.TextEditor>({
+                    document: createMock<vscode.TextDocument>({ uri: fileUri }),
+                    selection: new vscode.Selection(new vscode.Position(3, 0), new vscode.Position(6, 0)),
+                });
+                expect(createRemoteFileUrlPayload([{ uri: fileUri, lineNumber: 5 }])).toEqual({
+                    fileUri,
+                    revision: undefined,
+                    lineRange: { startLine: 4, endLine: 6 },
+                    skipActiveSelection: true,
+                });
+                expect(createRemoteFileUrlPayload([fileUri]).lineRange).toEqual({ startLine: 4, endLine: 6 });
+                expect(createRemoteFileUrlPayload([]).lineRange).toEqual({ startLine: 4, endLine: 6 });
+
+                // Right-click line number outside active selection -> uses clicked line only
+                expect(createRemoteFileUrlPayload([{ uri: fileUri, lineNumber: 2 }])).toEqual({
+                    fileUri,
+                    revision: undefined,
+                    lineRange: { startLine: 2 },
+                    skipActiveSelection: true,
+                });
+
+                // Line number context on another editor/diff pane ignores activeTextEditor for a different URI
+                expect(createRemoteFileUrlPayload([{ uri: diffLeftUri, lineNumber: 7 }])).toEqual({
+                    fileUri: diffLeftUri,
+                    revision: undefined,
+                    lineRange: { startLine: 7 },
+                    skipActiveSelection: true,
+                });
+
+                // Fractional lineNumber is floored cleanly
+                expect(createRemoteFileUrlPayload([{ uri: fileUri, lineNumber: 2.8 }])).toEqual({
+                    fileUri,
+                    revision: undefined,
+                    lineRange: { startLine: 2 },
+                    skipActiveSelection: true,
+                });
+
+                // Invalid lineNumber (<= 0 or NaN) falls back to active editor selection
+                expect(createRemoteFileUrlPayload([{ uri: fileUri, lineNumber: 0 }])).toEqual({
+                    fileUri,
+                    revision: undefined,
+                    lineRange: { startLine: 4, endLine: 6 },
+                    skipActiveSelection: false,
+                });
+                expect(createRemoteFileUrlPayload([{ uri: fileUri, lineNumber: Number.NaN }])).toEqual({
+                    fileUri,
+                    revision: undefined,
+                    lineRange: { startLine: 4, endLine: 6 },
+                    skipActiveSelection: false,
+                });
+            } finally {
+                vscode.window.activeTextEditor = prevEditor;
+            }
+        });
+
         it('extracts SCM resource state and explicit Commit Details payloads without active editor selection', () => {
             const revUri = Uri.parse('jj-view:///src/a.ts#root=/repo&jj-revision=xyz&revision=xyz');
             const fromScm = createRemoteFileUrlPayload([

@@ -7,10 +7,15 @@ import * as vscode from 'vscode';
 import { extractRemoteFileUrlPayload, reviveUriLike } from '../../core/commands/command-utils';
 import type { RemoteFileUrlPayload } from '../../core/commands/remote-file-url';
 import type { Uri } from '../../core/uri-utils';
-import { toOneBasedLineRange } from '../../utils/remote-url-utils';
+import { type RemoteLineRange, toOneBasedLineRange } from '../../utils/remote-url-utils';
 import { getActiveDocumentUriFromWindow } from './payload-helpers';
 
-function getActiveEditorSelectionForUri(uri: Uri) {
+function toOneBasedSelectionLineRange(sel: vscode.Selection): RemoteLineRange {
+    const endLine = sel.end.line > sel.start.line && sel.end.character === 0 ? sel.end.line - 1 : sel.end.line;
+    return toOneBasedLineRange({ startLine: sel.start.line, endLine });
+}
+
+function getActiveEditorSelectionForUri(uri: Uri): RemoteLineRange | undefined {
     const editor = vscode.window.activeTextEditor;
     if (!editor?.document?.uri) {
         return undefined;
@@ -23,16 +28,29 @@ function getActiveEditorSelectionForUri(uri: Uri) {
     if (!sel) {
         return undefined;
     }
-    return toOneBasedLineRange({ startLine: sel.start.line, endLine: sel.end.line });
+    return toOneBasedSelectionLineRange(sel);
 }
 
 /**
  * Builds a `RemoteFileUrlPayload` from VS Code command arguments across active editors,
- * Explorer context menus, SCM resource items, and Commit Details RPC calls.
+ * editor line number context menus, Explorer context menus, SCM resource items, and Commit Details RPC calls.
  */
 export function createRemoteFileUrlPayload(args: unknown[]): RemoteFileUrlPayload {
-    const { hasExplicitSource, payload } = extractRemoteFileUrlPayload(args);
+    const { hasExplicitSource, sourceKind, payload } = extractRemoteFileUrlPayload(args);
     if (hasExplicitSource) {
+        if (sourceKind === 'lineNumber' && payload.fileUri && payload.lineRange) {
+            const activeRange = getActiveEditorSelectionForUri(payload.fileUri);
+            const clickedLine = payload.lineRange.startLine;
+            if (
+                activeRange &&
+                activeRange.endLine !== undefined &&
+                clickedLine >= activeRange.startLine &&
+                clickedLine <= activeRange.endLine
+            ) {
+                return { ...payload, lineRange: activeRange };
+            }
+            return payload;
+        }
         if (!payload.fileUri || payload.skipActiveSelection || payload.lineRange) {
             return payload;
         }
@@ -51,12 +69,7 @@ export function createRemoteFileUrlPayload(args: unknown[]): RemoteFileUrlPayloa
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor?.document?.uri) {
         const coreUri = reviveUriLike(activeEditor.document.uri);
-        const lineRange = activeEditor.selection
-            ? toOneBasedLineRange({
-                  startLine: activeEditor.selection.start.line,
-                  endLine: activeEditor.selection.end.line,
-              })
-            : undefined;
+        const lineRange = activeEditor.selection ? toOneBasedSelectionLineRange(activeEditor.selection) : undefined;
         return {
             fileUri: coreUri,
             lineRange,
