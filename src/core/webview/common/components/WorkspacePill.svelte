@@ -12,7 +12,7 @@ interface Props {
 
 let { workspace, style = '' }: Props = $props();
 
-const accentColor = 'var(--vscode-charts-yellow)';
+const accentColor = 'var(--vscode-jjView-workspacePill)';
 const backgroundColor = `color-mix(in srgb, ${accentColor}, transparent 90%)`;
 const borderColor = `color-mix(in srgb, ${accentColor}, transparent 50%)`;
 
@@ -57,4 +57,3 @@ let vscodeContext = $derived(
         unicode-bidi: isolate;
     }
 </style>
-

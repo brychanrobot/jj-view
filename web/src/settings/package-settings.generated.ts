@@ -205,7 +205,8 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
     {
         key: 'logTheme',
         title: 'Log Theme',
-        description: 'Color theme for the graph lanes in the JJ Log view.',
+        description:
+            "Color theme for the graph lanes in the JJ Log view. The 'default' theme takes its colors from the jjView.graphLane0 to jjView.graphLane6 theme colors.",
         descriptionKey: 'config.logTheme.description',
         category: 'Log Graph',
         type: 'string',
