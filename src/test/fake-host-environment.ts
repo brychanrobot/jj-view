@@ -533,9 +533,22 @@ export class FakeHostSecrets implements HostSecrets {
 export class FakeHostAuth implements HostAuth {
     public supportsOAuth = true;
     private readonly sessions = new Map<string, HostAuthSession>();
+    private readonly providerHosts = new Map<string, string>();
 
     setSession(providerId: string, session: HostAuthSession): void {
         this.sessions.set(providerId, session);
+    }
+
+    setProviderHost(providerId: string, host: string | undefined): void {
+        if (host === undefined) {
+            this.providerHosts.delete(providerId);
+            return;
+        }
+        this.providerHosts.set(providerId, host);
+    }
+
+    getProviderHost(providerId: string): string | undefined {
+        return this.providerHosts.get(providerId);
     }
 
     async getSession(

@@ -9,6 +9,7 @@ import { AsyncCache } from '../utils/async-cache';
 import { Duration } from '../utils/duration';
 import { LruCache } from '../utils/lru-cache';
 import type { LoggerChannel } from '../utils/output-channel';
+import { isGheCloudHostname, normalizeGheCloudHostname, normalizeRemoteHttpUrl } from '../utils/remote-url-utils';
 import type { AuthCredential, AuthResult, CodeForgeAuthManager } from './code-forge-auth';
 import type {
     AuthManageItem,
@@ -335,9 +336,11 @@ export class GitHubProvider implements CodeForgeProvider {
         maxEntries: 200,
         keepStaleOnError: true,
     });
+    private githubHost: string | undefined;
     private owner: string | undefined;
     private repo: string | undefined;
     private allowedOwners = new Set<string>();
+    private lastOAuthHostMatch = false;
     private forkCheck: { key: string; isFork: Promise<boolean> } | undefined;
 
     private _onDidUpdate = new EventEmitter<void>();
@@ -385,55 +388,211 @@ export class GitHubProvider implements CodeForgeProvider {
             }
             return 2;
         };
+        const configuredHost = this.getConfiguredHost();
         const prioritized = [...remotes].sort((a, b) => remotePriority(a.name) - remotePriority(b.name));
 
-        this.allowedOwners.clear();
-        for (const remote of remotes) {
-            const parsed = this.parseGitHubUrl(remote.url);
-            if (parsed) {
-                this.allowedOwners.add(parsed.owner.toLowerCase());
-            }
-        }
-
-        let owner: string | undefined;
-        let repo: string | undefined;
-
+        let detected: { host: string; owner: string; repo: string } | undefined;
         for (const remote of prioritized) {
-            const parsed = this.parseGitHubUrl(remote.url);
+            const parsed = this.parseGitHubUrl(remote.url, configuredHost);
             if (parsed) {
-                owner = parsed.owner;
-                repo = parsed.repo;
+                detected = parsed;
                 break;
             }
         }
 
-        if (owner && repo) {
-            if (this.owner !== owner || this.repo !== repo) {
+        if (!detected) {
+            if (this.githubHost || this.owner || this.repo) {
                 this.clearCache();
             }
-            this.owner = owner;
-            this.repo = repo;
-            this.outputChannel?.info(`[GitHubProvider] Detected GitHub repo: ${this.owner}/${this.repo}`);
-            return true;
+            this.githubHost = undefined;
+            this.owner = undefined;
+            this.repo = undefined;
+            this.allowedOwners.clear();
+            this.lastOAuthHostMatch = false;
+            return false;
         }
 
-        this.owner = undefined;
-        this.repo = undefined;
-        return false;
+        const nextAllowedOwners = new Set<string>();
+        for (const remote of remotes) {
+            const parsed = this.parseGitHubUrl(remote.url, configuredHost);
+            if (parsed && parsed.host === detected.host) {
+                nextAllowedOwners.add(parsed.owner.toLowerCase());
+            }
+        }
+        this.allowedOwners = nextAllowedOwners;
+
+        const shouldClearCache =
+            (this.githubHost ?? 'https://github.com') !== detected.host ||
+            this.owner !== detected.owner ||
+            this.repo !== detected.repo;
+        const hostTransitioned = this.githubHost !== detected.host;
+        if (shouldClearCache) {
+            this.clearCache();
+        }
+        this.githubHost = detected.host;
+        this.owner = detected.owner;
+        this.repo = detected.repo;
+
+        const scopeId = this.authScopeId;
+        this.authManager.registerProvider(scopeId);
+        const oauthMatch = this.isEnterpriseOAuthHostMatch(detected.host);
+        if (hostTransitioned || oauthMatch !== this.lastOAuthHostMatch) {
+            this.authManager.setProviderUnavailable(scopeId, false);
+        }
+        this.lastOAuthHostMatch = oauthMatch;
+
+        this.outputChannel?.info(
+            `[GitHubProvider] Detected GitHub repo: ${this.owner}/${this.repo} (${this.githubHost})`,
+        );
+        return true;
     }
 
-    private parseGitHubUrl(url: string): { owner: string; repo: string } | undefined {
-        let cleanUrl = url.trim();
-        if (cleanUrl.endsWith('.git')) {
-            cleanUrl = cleanUrl.slice(0, -4);
+    private getConfiguredHost(): string | undefined {
+        const configured =
+            this.host.config.get<string>('github.host')?.trim() ||
+            this.host.auth.getProviderHost?.('github-enterprise')?.trim();
+        if (!configured) {
+            return undefined;
         }
-        const match = cleanUrl.match(/(?:^|[^a-zA-Z0-9-])github\.com[:/]([^/]+)\/([^/]+?)\/?$/);
-        if (match) {
-            return {
-                owner: match[1],
-                repo: match[2],
-            };
+        return normalizeRemoteHttpUrl(configured);
+    }
+
+    private isEnterpriseHost(hostUrl: string | undefined = this.githubHost): boolean {
+        if (!hostUrl) {
+            return false;
         }
+        try {
+            return new URL(hostUrl).hostname.toLowerCase() !== 'github.com';
+        } catch {
+            return false;
+        }
+    }
+
+    private getHostKey(hostUrl: string | undefined = this.githubHost): string | undefined {
+        if (!hostUrl) {
+            return undefined;
+        }
+        try {
+            return new URL(hostUrl).host.toLowerCase();
+        } catch {
+            return undefined;
+        }
+    }
+
+    private getScopeId(hostUrl: string | undefined = this.githubHost): string {
+        const hostKey = this.getHostKey(hostUrl);
+        if (this.isEnterpriseHost(hostUrl) && hostKey) {
+            return `${this.id}:${hostKey}`;
+        }
+        return this.id;
+    }
+
+    public get authScopeId(): string {
+        return this.getScopeId(this.githubHost);
+    }
+
+    private getSecretTokenKey(hostUrl: string | undefined = this.githubHost): string {
+        const hostKey = this.getHostKey(hostUrl);
+        if (this.isEnterpriseHost(hostUrl) && hostKey) {
+            return `github_token:${hostKey}`;
+        }
+        return 'github_token';
+    }
+
+    private getEnvTokenKey(hostUrl: string | undefined = this.githubHost): string {
+        return this.isEnterpriseHost(hostUrl) ? 'JJ_VIEW_GITHUB_ENTERPRISE_TOKEN' : 'JJ_VIEW_GITHUB_TOKEN';
+    }
+
+    private isEnterpriseOAuthHostMatch(hostUrl: string | undefined = this.githubHost): boolean {
+        if (!this.isEnterpriseHost(hostUrl) || !hostUrl) {
+            return false;
+        }
+        const rawProviderHost = this.host.auth.getProviderHost?.('github-enterprise')?.trim();
+        const normalizedProviderHost = rawProviderHost ? normalizeRemoteHttpUrl(rawProviderHost) : undefined;
+        if (!normalizedProviderHost) {
+            return false;
+        }
+        try {
+            return new URL(normalizedProviderHost).origin.toLowerCase() === new URL(hostUrl).origin.toLowerCase();
+        } catch {
+            return false;
+        }
+    }
+
+    private parseOwnerRepoSegments(rawPath: string): { owner: string; repo: string } | undefined {
+        const cleanPath = rawPath.replace(/^\/+|\/+$/g, '');
+        const parts = cleanPath.split('/');
+        if (parts.length !== 2 || !parts[0] || !parts[1]) {
+            return undefined;
+        }
+        return { owner: parts[0], repo: parts[1] };
+    }
+
+    private parseGitHubUrl(
+        url: string,
+        configuredHost?: string,
+    ): { host: string; owner: string; repo: string } | undefined {
+        let cleanUrl = url.trim().replace(/\/+$/, '');
+        if (!cleanUrl) {
+            return undefined;
+        }
+        if (cleanUrl.toLowerCase().endsWith('.git')) {
+            cleanUrl = cleanUrl.slice(0, -4).replace(/\/+$/, '');
+        }
+
+        let urlHost: string;
+        let rawPath: string;
+        if (/^(?:https?|ssh|git):\/\//i.test(cleanUrl)) {
+            try {
+                const parsed = new URL(cleanUrl);
+                urlHost = parsed.hostname;
+                rawPath = parsed.pathname;
+            } catch {
+                return undefined;
+            }
+        } else if (!cleanUrl.includes('://')) {
+            const scpMatch = /^(?:[^:/@\s]+@)?([^:/\s]+):(.+)$/.exec(cleanUrl);
+            if (!scpMatch || scpMatch[1].length <= 1) {
+                return undefined;
+            }
+            urlHost = scpMatch[1];
+            rawPath = scpMatch[2];
+        } else {
+            return undefined;
+        }
+
+        const lowerHost = urlHost.toLowerCase();
+        if (configuredHost) {
+            try {
+                const configuredUrl = new URL(configuredHost);
+                if (lowerHost === configuredUrl.hostname.toLowerCase()) {
+                    const configuredPath = configuredUrl.pathname.replace(/^\/+|\/+$/g, '');
+                    let relativePath = rawPath.replace(/^\/+|\/+$/g, '');
+                    if (configuredPath) {
+                        if (!relativePath.toLowerCase().startsWith(`${configuredPath.toLowerCase()}/`)) {
+                            return undefined;
+                        }
+                        relativePath = relativePath.slice(configuredPath.length + 1);
+                    }
+                    const ownerRepo = this.parseOwnerRepoSegments(relativePath);
+                    return ownerRepo ? { host: configuredHost, ...ownerRepo } : undefined;
+                }
+            } catch {
+                // Ignore invalid configured host URL and fall back to public GitHub / *.ghe.com detection.
+            }
+        }
+
+        if (lowerHost === 'github.com') {
+            const ownerRepo = this.parseOwnerRepoSegments(rawPath);
+            return ownerRepo ? { host: 'https://github.com', ...ownerRepo } : undefined;
+        }
+
+        const gheCloudHost = normalizeGheCloudHostname(lowerHost);
+        if (gheCloudHost) {
+            const ownerRepo = this.parseOwnerRepoSegments(rawPath);
+            return ownerRepo ? { host: `https://${gheCloudHost}`, ...ownerRepo } : undefined;
+        }
+
         return undefined;
     }
 
@@ -542,18 +701,19 @@ export class GitHubProvider implements CodeForgeProvider {
         bookmarkToCommitId: Map<string, string>,
     ): Promise<Map<string, CodeForgeChangeInfo>> {
         const results = new Map<string, CodeForgeChangeInfo>();
-        const credential = await this.getSessionCredential();
-        if (!credential) {
-            return results;
-        }
-        // Snapshot: detect() can switch repos while the fork check is awaited.
-        const { owner, repo } = this;
+        // Snapshot host/repo before awaiting credentials so concurrent detect() cannot send a token to the wrong host.
+        const { owner, repo, githubHost } = this;
         if (!owner || !repo) {
             return results;
         }
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost || this.owner !== owner || this.repo !== repo) {
+            return results;
+        }
 
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
-        const includeParent = await this.isForkRepo(apiUrl, credential, owner, repo);
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
+        const scopeId = this.getScopeId(githubHost);
+        const includeParent = await this.isForkRepo(apiUrl, credential, owner, repo, scopeId);
 
         const aliasQueries = bookmarkNames.map((name, index) => {
             const alias = `pr_${index}`;
@@ -624,7 +784,7 @@ export class GitHubProvider implements CodeForgeProvider {
         });
 
         if (response.status === 401) {
-            await this.clearInvalidCredential(credential);
+            await this.clearInvalidCredential(credential, scopeId);
         }
 
         if (!response.ok) {
@@ -724,7 +884,7 @@ export class GitHubProvider implements CodeForgeProvider {
 
     private resolvePrOwnerRepo(info?: { url?: string }): { owner: string; repo: string } | undefined {
         if (info?.url) {
-            const match = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/pull\/\d+/.exec(info.url);
+            const match = /^https?:\/\/.+\/([^/]+)\/([^/]+)\/pull\/\d+/.exec(info.url);
             if (match) {
                 return { owner: match[1], repo: match[2] };
             }
@@ -751,14 +911,16 @@ export class GitHubProvider implements CodeForgeProvider {
         }
         this.prOwnerRepoByKey.set(String(info.number), target);
 
-        const credential = await this.getSessionCredential();
-        if (!credential) {
+        const githubHost = this.githubHost;
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost) {
             return undefined;
         }
 
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
         const restBaseUrl = this.getRestApiBaseUrl(apiUrl);
-        const cacheKey = `${target.owner}/${target.repo}#${info.number}@${info.currentRevision}:${info.remoteBaseRevision ?? ''}`;
+        const scopeId = this.getScopeId(githubHost);
+        const cacheKey = `${githubHost ?? ''}:${target.owner}/${target.repo}#${info.number}@${info.currentRevision}:${info.remoteBaseRevision ?? ''}`;
 
         return this.uploadedDetailsCache.getOrFetch(cacheKey, async () => {
             const files: Record<string, UploadedRevisionFile> = {};
@@ -772,7 +934,7 @@ export class GitHubProvider implements CodeForgeProvider {
                     },
                 });
                 if (response.status === 401) {
-                    await this.clearInvalidCredential(credential);
+                    await this.clearInvalidCredential(credential, scopeId);
                     throw new Error('GitHub PR files request failed: 401 Unauthorized');
                 }
                 if (response.status === 404) {
@@ -824,15 +986,17 @@ export class GitHubProvider implements CodeForgeProvider {
         if (!target) {
             return undefined;
         }
-        const credential = await this.getSessionCredential();
-        if (!credential) {
+        const githubHost = this.githubHost;
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost) {
             return undefined;
         }
 
         const cleanPath = request.filePath.replace(/^\/+/, '');
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
         const restBaseUrl = this.getRestApiBaseUrl(apiUrl);
-        const cacheKey = `${target.owner}/${target.repo}:${request.revisionId}:${cleanPath}:${request.blobSha ?? ''}`;
+        const scopeId = this.getScopeId(githubHost);
+        const cacheKey = `${githubHost ?? ''}:${target.owner}/${target.repo}:${request.revisionId}:${cleanPath}:${request.blobSha ?? ''}`;
 
         return this.uploadedBlobCache.getOrFetch(cacheKey, async () => {
             if (request.blobSha && /^[0-9a-fA-F]{4,64}$/.test(request.blobSha)) {
@@ -845,7 +1009,7 @@ export class GitHubProvider implements CodeForgeProvider {
                     },
                 });
                 if (blobResp.status === 401) {
-                    await this.clearInvalidCredential(credential);
+                    await this.clearInvalidCredential(credential, scopeId);
                     throw new Error('GitHub git blob request failed: 401 Unauthorized');
                 }
                 if (blobResp.ok) {
@@ -873,7 +1037,7 @@ export class GitHubProvider implements CodeForgeProvider {
                 },
             });
             if (contentsResp.status === 401) {
-                await this.clearInvalidCredential(credential);
+                await this.clearInvalidCredential(credential, scopeId);
                 throw new Error('GitHub file content request failed: 401 Unauthorized');
             }
             if (contentsResp.status === 404) {
@@ -900,16 +1064,17 @@ export class GitHubProvider implements CodeForgeProvider {
     }
 
     public async prepareStackedChanges(stack: StackCommitNode[]): Promise<void> {
-        if (stack.length <= 1 || !this.owner || !this.repo) {
+        const { owner, repo, githubHost } = this;
+        if (stack.length <= 1 || !owner || !repo) {
             return;
         }
 
-        const credential = await this.getSessionCredential();
-        if (!credential) {
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost || this.owner !== owner || this.repo !== repo) {
             return;
         }
 
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
         const { defaultBranch } = await this.fetchRepositoryMetadata(apiUrl, credential);
         const existingPrs = await this.fetchExistingPrs(apiUrl, credential, stack);
 
@@ -948,16 +1113,17 @@ export class GitHubProvider implements CodeForgeProvider {
 
     public async syncStackedChanges(stack: StackCommitNode[]): Promise<StackSyncResult> {
         const result: StackSyncResult = { created: [], retargeted: [], unchanged: [] };
-        if (stack.length === 0 || !this.owner || !this.repo) {
+        const { owner, repo, githubHost } = this;
+        if (stack.length === 0 || !owner || !repo) {
             return result;
         }
 
-        const credential = await this.getSessionCredential();
-        if (!credential) {
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost || this.owner !== owner || this.repo !== repo) {
             return result;
         }
 
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
         const { repositoryId, defaultBranch } = await this.fetchRepositoryMetadata(apiUrl, credential);
         const existingPrs = await this.fetchExistingPrs(apiUrl, credential, stack);
 
@@ -1031,12 +1197,15 @@ export class GitHubProvider implements CodeForgeProvider {
         return result;
     }
 
-    private async clearInvalidCredential(credential: AuthCredential): Promise<void> {
+    private async clearInvalidCredential(
+        credential: AuthCredential,
+        providerId: string = this.authScopeId,
+    ): Promise<void> {
         this.outputChannel?.error(
             `[GitHubProvider] Request failed with 401 Unauthorized using token. Stored token may be invalid or expired.`,
         );
         await this.authManager.clearInvalidCredential({
-            providerId: 'github',
+            providerId,
             credential,
         });
     }
@@ -1045,12 +1214,18 @@ export class GitHubProvider implements CodeForgeProvider {
      * Whether the repo is a fork, so PRs may live in its parent. Cached per owner/repo; on failure returns
      * true (without caching) so fork PRs are never missed. A 401 clears the token and rejects instead.
      */
-    private isForkRepo(apiUrl: string, credential: AuthCredential, owner: string, repo: string): Promise<boolean> {
+    private isForkRepo(
+        apiUrl: string,
+        credential: AuthCredential,
+        owner: string,
+        repo: string,
+        scopeId: string = this.authScopeId,
+    ): Promise<boolean> {
         const key = `${apiUrl} ${owner}/${repo}`;
         if (this.forkCheck?.key !== key) {
             const entry = {
                 key,
-                isFork: this.fetchIsFork(apiUrl, credential, owner, repo).catch((err: unknown) => {
+                isFork: this.fetchIsFork(apiUrl, credential, owner, repo, scopeId).catch((err: unknown) => {
                     if (this.forkCheck === entry) {
                         this.forkCheck = undefined;
                     }
@@ -1074,6 +1249,7 @@ export class GitHubProvider implements CodeForgeProvider {
         credential: AuthCredential,
         owner: string,
         repo: string,
+        scopeId: string = this.authScopeId,
     ): Promise<boolean> {
         const response = await this.githubFetch(apiUrl, credential, {
             method: 'POST',
@@ -1083,7 +1259,7 @@ export class GitHubProvider implements CodeForgeProvider {
             }),
         });
         if (response.status === 401) {
-            await this.clearInvalidCredential(credential);
+            await this.clearInvalidCredential(credential, scopeId);
             throw new GitHubUnauthorizedError('Fork check failed: 401 Unauthorized');
         }
         if (!response.ok) {
@@ -1303,19 +1479,56 @@ export class GitHubProvider implements CodeForgeProvider {
         return createJson.data?.createPullRequest?.pullRequest ?? undefined;
     }
 
+    private getGraphqlApiUrl(hostUrl: string | undefined = this.githubHost): string {
+        const customApiUrl = typeof process !== 'undefined' ? process.env?.JJ_VIEW_GITHUB_API_URL?.trim() : undefined;
+        if (customApiUrl) {
+            return customApiUrl;
+        }
+        if (!hostUrl) {
+            return 'https://api.github.com/graphql';
+        }
+        try {
+            const parsed = new URL(hostUrl);
+            const hostname = parsed.hostname.toLowerCase();
+            if (hostname === 'github.com') {
+                return 'https://api.github.com/graphql';
+            }
+            if (isGheCloudHostname(hostname)) {
+                return `${parsed.protocol}//api.${parsed.host}/graphql`;
+            }
+            if (/^api\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/i.test(hostname)) {
+                return `${parsed.protocol}//${parsed.host}/graphql`;
+            }
+            const cleanPath = parsed.pathname.replace(/\/+$/, '');
+            return `${parsed.origin}${cleanPath}/api/graphql`;
+        } catch {
+            return 'https://api.github.com/graphql';
+        }
+    }
+
     private getRestApiBaseUrl(gqlUrl: string): string {
-        const customRestUrl = process.env.JJ_VIEW_GITHUB_REST_API_URL;
-        if (customRestUrl && customRestUrl.trim().length > 0) {
-            return customRestUrl.trim();
+        const customRestUrl =
+            typeof process !== 'undefined' ? process.env?.JJ_VIEW_GITHUB_REST_API_URL?.trim() : undefined;
+        if (customRestUrl) {
+            return customRestUrl.replace(/\/+$/, '');
         }
         try {
             const parsed = new URL(gqlUrl);
-            if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
+            const hostname = parsed.hostname.toLowerCase();
+            if (hostname === 'api.github.com') {
+                return 'https://api.github.com';
+            }
+            if (hostname.endsWith('.ghe.com')) {
                 return `${parsed.protocol}//${parsed.host}`;
             }
-            if (parsed.hostname !== 'api.github.com') {
-                return `${parsed.protocol}//${parsed.host}/api/v3`;
+            const cleanPath = parsed.pathname.replace(/\/+$/, '');
+            if (cleanPath.endsWith('/api/graphql')) {
+                return `${parsed.origin}${cleanPath.slice(0, -'/api/graphql'.length)}/api/v3`;
             }
+            if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1' || hostname === '[::1]') {
+                return `${parsed.protocol}//${parsed.host}`;
+            }
+            return `${parsed.origin}/api/v3`;
         } catch {
             // Fall back to default GitHub REST API
         }
@@ -1460,8 +1673,9 @@ export class GitHubProvider implements CodeForgeProvider {
      * and the first 100 comments per thread. It does not perform cursor-based pagination.
      */
     public async getCommentThreads(changeId: string, signal?: AbortSignal): Promise<CodeForgeCommentThread[]> {
-        const credential = await this.getSessionCredential();
-        if (!credential) {
+        const githubHost = this.githubHost;
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost) {
             return [];
         }
 
@@ -1493,7 +1707,7 @@ export class GitHubProvider implements CodeForgeProvider {
         }
         `;
 
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
         const response = await this.githubFetch(apiUrl, credential, {
             method: 'POST',
             body: JSON.stringify({
@@ -1559,8 +1773,9 @@ export class GitHubProvider implements CodeForgeProvider {
         body: string,
         resolved?: boolean,
     ): Promise<CodeForgeComment> {
-        const credential = await this.getSessionCredential();
-        if (!credential) {
+        const githubHost = this.githubHost;
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost) {
             throw new Error(t('Not authenticated'));
         }
 
@@ -1603,7 +1818,7 @@ export class GitHubProvider implements CodeForgeProvider {
             }
             `;
 
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
         const response = await this.githubFetch(apiUrl, credential, {
             method: 'POST',
             body: JSON.stringify({
@@ -1643,8 +1858,9 @@ export class GitHubProvider implements CodeForgeProvider {
         thread: CodeForgeCommentThread,
         resolved: boolean,
     ): Promise<void> {
-        const credential = await this.getSessionCredential();
-        if (!credential) {
+        const githubHost = this.githubHost;
+        const credential = await this.getSessionCredential(githubHost);
+        if (!credential || this.githubHost !== githubHost) {
             throw new Error(t('Not authenticated'));
         }
 
@@ -1666,7 +1882,7 @@ export class GitHubProvider implements CodeForgeProvider {
                 }
             }`;
 
-        const apiUrl = process.env.JJ_VIEW_GITHUB_API_URL || 'https://api.github.com/graphql';
+        const apiUrl = this.getGraphqlApiUrl(githubHost);
         const response = await this.githubFetch(apiUrl, credential, {
             method: 'POST',
             body: JSON.stringify({
@@ -1708,53 +1924,138 @@ export class GitHubProvider implements CodeForgeProvider {
         this._onDidUpdate.dispose();
     }
 
-    private async getSessionCredential(): Promise<AuthCredential | undefined> {
-        return this.authManager.getSessionCredential(this.id, {
+    private async getSessionCredential(
+        hostUrl: string | undefined = this.githubHost,
+    ): Promise<AuthCredential | undefined> {
+        if (!this.isEnterpriseHost(hostUrl)) {
+            return this.authManager.getSessionCredential(this.id, {
+                scopes: ['repo'],
+                envTokenKey: 'JJ_VIEW_GITHUB_TOKEN',
+                secretTokenKey: 'github_token',
+                promptMessage: t('GitHub authentication is required to fetch PR status.'),
+                signInLabel: t('Sign In (OAuth)'),
+                prompt: true,
+                alternativeChoice: {
+                    label: t('Enter PAT'),
+                    execute: () => this.promptForPat(hostUrl),
+                },
+            });
+        }
+
+        const scopeId = this.getScopeId(hostUrl);
+        const hostKey = this.getHostKey(hostUrl) ?? '';
+        const oauthMatches = this.isEnterpriseOAuthHostMatch(hostUrl);
+        return this.authManager.getSessionCredential(scopeId, {
             scopes: ['repo'],
-            envTokenKey: 'JJ_VIEW_GITHUB_TOKEN',
-            secretTokenKey: 'github_token',
-            promptMessage: t('GitHub authentication is required to fetch PR status.'),
+            envTokenKey: this.getEnvTokenKey(hostUrl),
+            secretTokenKey: this.getSecretTokenKey(hostUrl),
+            promptMessage: t('GitHub Enterprise authentication is required to fetch PR status for {0}.', hostKey),
             signInLabel: t('Sign In (OAuth)'),
             prompt: true,
+            oauthProviderId: 'github-enterprise',
+            disableOAuth: !oauthMatches,
+            displayName: this.displayName,
             alternativeChoice: {
                 label: t('Enter PAT'),
-                execute: () => this.promptForPat(),
+                execute: () => this.promptForPat(hostUrl),
             },
         });
     }
 
-    public async promptForPat(): Promise<AuthResult> {
+    public async promptForPat(hostUrl: string | undefined = this.githubHost): Promise<AuthResult> {
+        if (!this.isEnterpriseHost(hostUrl)) {
+            return this.authManager.promptForPat({
+                providerId: this.id,
+                displayName: this.displayName,
+                secretTokenKey: 'github_token',
+                prompt: t("Enter your GitHub Personal Access Token (PAT). Requires 'repo' scope."),
+                placeHolder: 'ghp_...',
+                clearCache: () => this.clearCache(),
+            });
+        }
+
+        const hostKey = this.getHostKey(hostUrl) ?? '';
         return this.authManager.promptForPat({
-            providerId: this.id,
+            providerId: this.getScopeId(hostUrl),
             displayName: this.displayName,
-            secretTokenKey: 'github_token',
-            prompt: t("Enter your GitHub Personal Access Token (PAT). Requires 'repo' scope."),
+            secretTokenKey: this.getSecretTokenKey(hostUrl),
+            prompt: t(
+                "Enter your GitHub Enterprise Personal Access Token (PAT) for {0}. Requires 'repo' scope.",
+                hostKey,
+            ),
             placeHolder: 'ghp_...',
             clearCache: () => this.clearCache(),
         });
     }
 
     public async hasAuth(): Promise<boolean> {
-        if (process.env.JJ_VIEW_GITHUB_TOKEN) {
+        const envTokenKey = this.getEnvTokenKey();
+        if (typeof process !== 'undefined' && process.env?.[envTokenKey]) {
             return true;
         }
+        const secretTokenKey = this.getSecretTokenKey();
+        this.authManager.registerSecretKey?.(secretTokenKey);
         try {
-            if (await this.authManager.secrets.has('github_token')) {
+            if (await this.authManager.secrets.has(secretTokenKey)) {
                 return true;
             }
         } catch {}
-        return this.authManager.hasOAuthSession(this.id, ['repo']);
+
+        if (!this.isEnterpriseHost()) {
+            return this.authManager.hasOAuthSession(this.id, ['repo']);
+        }
+        if (!this.isEnterpriseOAuthHostMatch()) {
+            return false;
+        }
+        return this.authManager.hasOAuthSession(this.authScopeId, ['repo'], {
+            oauthProviderId: 'github-enterprise',
+        });
     }
 
     public async getAuthManageItems(): Promise<AuthManageItem[]> {
-        return this.authManager.getAuthManageItems(this.id, {
+        if (!this.isEnterpriseHost()) {
+            return this.authManager.getAuthManageItems(this.id, {
+                displayName: this.displayName,
+                scopes: ['repo'],
+                envTokenKey: 'JJ_VIEW_GITHUB_TOKEN',
+                secretTokenKey: 'github_token',
+                hasAuth: () => this.hasAuth(),
+                clearCache: () => this.clearCache(),
+                promptForPat: () => this.promptForPat(),
+            });
+        }
+
+        const currentHost = this.githubHost;
+        const oauthMatches = this.isEnterpriseOAuthHostMatch(currentHost);
+        const items = await this.authManager.getAuthManageItems(this.getScopeId(currentHost), {
             displayName: this.displayName,
             scopes: ['repo'],
-            envTokenKey: 'JJ_VIEW_GITHUB_TOKEN',
-            secretTokenKey: 'github_token',
+            envTokenKey: this.getEnvTokenKey(currentHost),
+            secretTokenKey: this.getSecretTokenKey(currentHost),
             hasAuth: () => this.hasAuth(),
             clearCache: () => this.clearCache(),
-            promptForPat: () => this.promptForPat(),
+            promptForPat: () => this.promptForPat(currentHost),
+            oauthProviderId: 'github-enterprise',
+            disableOAuth: !oauthMatches,
         });
+
+        if (this.host.auth.supportsOAuth !== false && !oauthMatches) {
+            const hostKey = this.getHostKey() ?? '';
+            return [
+                {
+                    label: `$(gear) ${t('Configure GitHub Enterprise OAuth URI')}`,
+                    description: t(
+                        "Set VS Code's github-enterprise.uri to {0} to enable OAuth",
+                        this.githubHost ?? hostKey,
+                    ),
+                    execute: async () => {
+                        await this.host.nav.openSettings('github-enterprise.uri');
+                    },
+                },
+                ...items,
+            ];
+        }
+
+        return items;
     }
 }

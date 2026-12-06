@@ -18,6 +18,7 @@
     "config.gerrit.host.description": "Gerrit-Host-URL (z. B. https://gerrit-review.googlesource.com). Wenn nicht festgelegt, versucht die Erweiterung, sie aus .gitreview oder Git-Remotes zu ermitteln.",
     "config.gerrit.project.description": "Gerrit-Projektname. Wenn nicht festgelegt, versucht die Erweiterung, ihn aus Git-Remotes zu ermitteln.",
     "config.gitlab.host.description": "GitLab-Host-URL (z. B. https://gitlab.com). Wenn nicht festgelegt, versucht die Erweiterung, sie aus Git-Remotes zu ermitteln.",
+    "config.github.host.description": "GitHub-Enterprise-Host-URL (z. B. https://github.example.com oder https://company.ghe.com). Wenn nicht festgelegt, erkennt die Erweiterung github.com, *.ghe.com oder die VS-Code-Einstellung github-enterprise.uri.",
     "config.alwaysUploadStack.description": "Änderungen immer als gestapelte Pull Requests oder Merge Requests hochladen. Wenn aktiviert, wird der zusätzliche Kontextmenüeintrag „Stack hochladen“ ausgeblendet und alle Upload-Aktionen laden den gesamten Stack hoch.",
     "config.uploadCommand.description": "Benutzerdefinierter Befehl für den Upload. Beispiel: „git push“. Dem Befehl wird „jj“ vorangestellt und „-r <revision>“ bzw. wiederholte „-r“/„-c“-Argumente für gestapelte Uploads angehängt.",
     "config.syncCommand.description": "Befehl für die Synchronisierung (mit vorangestelltem „jj“). Standard ist „git fetch“. Beispiel: „sync -a“.",

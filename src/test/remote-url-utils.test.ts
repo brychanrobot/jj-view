@@ -19,6 +19,9 @@ describe('remote-url-utils', () => {
         it('normalizes trailing slashes and defaults missing scheme to https', () => {
             expect(normalizeRemoteHttpUrl('gerrit.example.com/r/')).toBe('https://gerrit.example.com/r');
             expect(normalizeRemoteHttpUrl('http://gitlab.local:8080/')).toBe('http://gitlab.local:8080');
+            expect(normalizeRemoteHttpUrl('https://ssh.company.ghe.com/org/service')).toBe(
+                'https://company.ghe.com/org/service',
+            );
         });
 
         it('rejects empty or local filesystem paths', () => {
@@ -45,6 +48,12 @@ describe('remote-url-utils', () => {
             );
             expect(parseRemoteUrlToWebBaseUrl('sso://chromium/a/chromium/src.git')).toBe(
                 'https://chromium.googlesource.com/chromium/src',
+            );
+            expect(parseRemoteUrlToWebBaseUrl('git@ssh.company.ghe.com:org/service.git')).toBe(
+                'https://company.ghe.com/org/service',
+            );
+            expect(parseRemoteUrlToWebBaseUrl('ssh://git@ssh.company.ghe.com:443/org/service.git')).toBe(
+                'https://company.ghe.com/org/service',
             );
         });
 
@@ -73,6 +82,61 @@ describe('remote-url-utils', () => {
             ).toEqual({
                 kind: 'gitlab',
                 baseUrl: 'https://gitlab.com/group/sub/project',
+            });
+        });
+
+        it('honors jj-view.github.host and *.ghe.com without Gerrit hijacking SSH ports', () => {
+            expect(
+                resolveRemoteTarget({
+                    remoteUrl: 'ssh://git@github.internal.corp:2222/eng/my-app.git',
+                    settings: {
+                        githubHost: 'https://github.internal.corp',
+                        gerritHost: 'https://gerrit.example.com',
+                        gerritProject: 'other/proj',
+                    },
+                }),
+            ).toEqual({
+                kind: 'github',
+                baseUrl: 'https://github.internal.corp/eng/my-app',
+            });
+
+            expect(
+                resolveRemoteTarget({
+                    gitWebUrl: 'https://github.internal.corp/gh/eng/my-app',
+                    settings: {
+                        githubHost: 'https://github.internal.corp/gh',
+                    },
+                }),
+            ).toEqual({
+                kind: 'github',
+                baseUrl: 'https://github.internal.corp/gh/eng/my-app',
+            });
+
+            expect(
+                resolveRemoteTarget({
+                    remoteUrl: 'git@ssh.company.ghe.com:org/service.git',
+                    settings: {
+                        gerritHost: 'https://gerrit.example.com',
+                        gerritProject: 'other/proj',
+                    },
+                }),
+            ).toEqual({
+                kind: 'github',
+                baseUrl: 'https://company.ghe.com/org/service',
+            });
+
+            expect(
+                resolveRemoteTarget({
+                    gitWebUrl: 'https://ssh.company.ghe.com/org/service',
+                    remoteUrl: 'ssh://git@ssh.company.ghe.com:443/org/service.git',
+                    settings: {
+                        gerritHost: 'https://gerrit.example.com',
+                        gerritProject: 'other/proj',
+                    },
+                }),
+            ).toEqual({
+                kind: 'github',
+                baseUrl: 'https://company.ghe.com/org/service',
             });
         });
 

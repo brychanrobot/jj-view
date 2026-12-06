@@ -771,6 +771,14 @@ export class VsCodeHostAuth implements HostAuth {
     ): Promise<HostAuthSession | undefined> {
         return await vscode.authentication.getSession(providerId, scopes, options);
     }
+
+    getProviderHost(providerId: string): string | undefined {
+        if (providerId === 'github-enterprise') {
+            const uri = vscode.workspace.getConfiguration('github-enterprise').get<string>('uri')?.trim();
+            return uri || undefined;
+        }
+        return undefined;
+    }
 }
 
 export class VsCodeHostExtensions implements HostExtensions {

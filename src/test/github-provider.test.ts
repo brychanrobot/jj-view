@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as vscode from 'vscode';
-import type { AuthCredential, CodeForgeAuthManager } from '../core/code-forge-auth';
+import type { AuthCredential, AuthResult, CodeForgeAuthManager } from '../core/code-forge-auth';
 import type { AuthManageItem, ChangeStatusRequest, StackCommitNode } from '../core/code-forge-provider';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import { CodeForgeService } from '../core/code-forge-service';
@@ -82,7 +82,9 @@ describe('GitHubProvider', () => {
             hasPromptedThisSession: vi.fn().mockReturnValue(false),
             markPromptedThisSession: vi.fn(),
             setAuthSkipped: vi.fn(),
+            setProviderUnavailable: vi.fn(),
             registerProvider: vi.fn(),
+            registerSecretKey: vi.fn(),
             getSessionCredential: vi.fn().mockResolvedValue({ kind: 'bearer', token: 'test-token' }),
             clearInvalidCredential: vi.fn().mockResolvedValue(undefined),
             hasOAuthSession: vi.fn().mockResolvedValue(false),
@@ -108,17 +110,44 @@ describe('GitHubProvider', () => {
 
     test('parseGitHubUrl correctly parses standard and dotted repo URLs', () => {
         const priv = exposePrivate<{
-            parseGitHubUrl(url: string): { owner: string; repo: string } | undefined;
+            parseGitHubUrl(
+                url: string,
+                configuredHost?: string,
+            ): { host: string; owner: string; repo: string } | undefined;
         }>(provider);
         const parseUrl = priv.parseGitHubUrl.bind(provider);
 
-        expect(parseUrl('https://github.com/owner/repo.git')).toEqual({ owner: 'owner', repo: 'repo' });
-        expect(parseUrl('git@github.com:owner/repo.git')).toEqual({ owner: 'owner', repo: 'repo' });
-        expect(parseUrl('https://github.com/owner/repo')).toEqual({ owner: 'owner', repo: 'repo' });
-        expect(parseUrl('https://github.com/owner/my.repo.git')).toEqual({ owner: 'owner', repo: 'my.repo' });
-        expect(parseUrl('https://github.com/owner/my.repo')).toEqual({ owner: 'owner', repo: 'my.repo' });
+        expect(parseUrl('https://github.com/owner/repo.git')).toEqual({
+            host: 'https://github.com',
+            owner: 'owner',
+            repo: 'repo',
+        });
+        expect(parseUrl('git@github.com:owner/repo.git')).toEqual({
+            host: 'https://github.com',
+            owner: 'owner',
+            repo: 'repo',
+        });
+        expect(parseUrl('https://github.com/owner/repo')).toEqual({
+            host: 'https://github.com',
+            owner: 'owner',
+            repo: 'repo',
+        });
+        expect(parseUrl('https://github.com/owner/my.repo.git')).toEqual({
+            host: 'https://github.com',
+            owner: 'owner',
+            repo: 'my.repo',
+        });
+        expect(parseUrl('https://github.com/owner/my.repo')).toEqual({
+            host: 'https://github.com',
+            owner: 'owner',
+            repo: 'my.repo',
+        });
         // Trailing slash should not bleed into the repo name
-        expect(parseUrl('https://github.com/owner/repo/')).toEqual({ owner: 'owner', repo: 'repo' });
+        expect(parseUrl('https://github.com/owner/repo/')).toEqual({
+            host: 'https://github.com',
+            owner: 'owner',
+            repo: 'repo',
+        });
         expect(parseUrl('invalid-url')).toBeUndefined();
     });
 
@@ -2064,6 +2093,292 @@ describe('GitHubProvider', () => {
                 }),
             ).rejects.toThrow('401 Unauthorized');
             expect(mockAuthManager.clearInvalidCredential).toHaveBeenCalled();
+        });
+    });
+
+    describe('GitHub Enterprise support', () => {
+        let originalEnterpriseToken: string | undefined;
+
+        beforeEach(() => {
+            originalEnterpriseToken = process.env.JJ_VIEW_GITHUB_ENTERPRISE_TOKEN;
+        });
+
+        afterEach(() => {
+            if (originalEnterpriseToken === undefined) {
+                delete process.env.JJ_VIEW_GITHUB_ENTERPRISE_TOKEN;
+            } else {
+                process.env.JJ_VIEW_GITHUB_ENTERPRISE_TOKEN = originalEnterpriseToken;
+            }
+        });
+
+        test('detects GHES remotes via jj-view.github.host, handles ports/subpaths, and rejects 3-segment subgroups', async () => {
+            host.config.set('github.host', 'ghe.corp.com:8443/git');
+
+            expect(
+                await provider.detect('/ws', [{ name: 'origin', url: 'https://ghe.corp.com/git/eng/my-app.git' }]),
+            ).toBe(true);
+            expect(provider.authScopeId).toBe('github:ghe.corp.com:8443');
+
+            expect(
+                await provider.detect('/ws', [
+                    { name: 'origin', url: 'ssh://git@ghe.corp.com:2222/git/eng/my-app.git' },
+                ]),
+            ).toBe(true);
+
+            // Reject multi-level GitLab subgroups
+            expect(
+                await provider.detect('/ws', [{ name: 'origin', url: 'git@ghe.corp.com:git/team/sub/repo.git' }]),
+            ).toBe(false);
+            expect(accessPrivate<string | undefined>(provider, 'githubHost')).toBeUndefined();
+        });
+
+        test('falls back to github-enterprise.uri, prefers jj-view.github.host, and preserves github.com coexistence', async () => {
+            host.auth.setProviderHost('github-enterprise', 'https://uri.corp.com');
+            expect(await provider.detect('/ws', [{ name: 'origin', url: 'git@uri.corp.com:org/app.git' }])).toBe(true);
+            expect(provider.authScopeId).toBe('github:uri.corp.com');
+
+            // jj-view.github.host takes precedence over github-enterprise.uri
+            host.config.set('github.host', 'https://override.corp.com');
+            expect(
+                await provider.detect('/ws', [{ name: 'origin', url: 'https://override.corp.com/org/app.git' }]),
+            ).toBe(true);
+            expect(provider.authScopeId).toBe('github:override.corp.com');
+
+            // Public github.com still works when global jj-view.github.host is set
+            expect(
+                await provider.detect('/ws', [{ name: 'origin', url: 'https://github.com/octocat/hello.git' }]),
+            ).toBe(true);
+            expect(provider.authScopeId).toBe('github');
+        });
+
+        test('auto-detects *.ghe.com and ssh.<tenant>.ghe.com without configuration', async () => {
+            expect(
+                await provider.detect('/ws', [{ name: 'origin', url: 'git@ssh.acme.ghe.com:platform/core.git' }]),
+            ).toBe(true);
+            expect(provider.authScopeId).toBe('github:acme.ghe.com');
+            expect(accessPrivate<string | undefined>(provider, 'githubHost')).toBe('https://acme.ghe.com');
+        });
+
+        test('derives GraphQL and REST API URLs for github.com, *.ghe.com, GHES, and loopback servers', () => {
+            const priv = exposePrivate<{
+                getGraphqlApiUrl(hostUrl?: string): string;
+                getRestApiBaseUrl(gqlUrl: string): string;
+            }>(provider);
+            const getGql = priv.getGraphqlApiUrl.bind(provider);
+            const getRest = priv.getRestApiBaseUrl.bind(provider);
+
+            expect(getGql('https://github.com')).toBe('https://api.github.com/graphql');
+            expect(getRest('https://api.github.com/graphql')).toBe('https://api.github.com');
+
+            expect(getGql('https://acme.ghe.com')).toBe('https://api.acme.ghe.com/graphql');
+            expect(getGql('https://api.acme.ghe.com')).toBe('https://api.acme.ghe.com/graphql');
+            expect(getRest('https://api.acme.ghe.com/graphql')).toBe('https://api.acme.ghe.com');
+
+            expect(getGql('https://ghe.corp.com:8443')).toBe('https://ghe.corp.com:8443/api/graphql');
+            expect(getRest('https://ghe.corp.com:8443/api/graphql')).toBe('https://ghe.corp.com:8443/api/v3');
+
+            expect(getGql('https://ghe.corp.com/sub')).toBe('https://ghe.corp.com/sub/api/graphql');
+            expect(getRest('https://ghe.corp.com/sub/api/graphql')).toBe('https://ghe.corp.com/sub/api/v3');
+
+            expect(getRest('http://127.0.0.1:4321')).toBe('http://127.0.0.1:4321');
+            expect(getRest('http://127.0.0.1:4321/api/graphql')).toBe('http://127.0.0.1:4321/api/v3');
+        });
+
+        test('scopes allowedOwners to winning host and clears caches when switching hosts', async () => {
+            host.config.set('github.host', 'https://ghe.corp.com');
+            await provider.detect('/ws', [
+                { name: 'origin', url: 'https://ghe.corp.com/corp-owner/repo.git' },
+                { name: 'upstream', url: 'https://ghe.corp.com/main-owner/repo.git' },
+                { name: 'other', url: 'https://github.com/unrelated-owner/repo.git' },
+            ]);
+            const allowedOwners = accessPrivate<Set<string>>(provider, 'allowedOwners');
+            expect(allowedOwners).toEqual(new Set(['corp-owner', 'main-owner']));
+
+            const cache = accessPrivate<Map<string, CodeForgeChangeInfo>>(provider, 'cache');
+            cache.set('bm', createMock<CodeForgeChangeInfo>({ id: '1', number: 1 }));
+
+            // Same owner/repo on github.com must still clear cache when host changes
+            await provider.detect('/ws', [{ name: 'origin', url: 'https://github.com/main-owner/repo.git' }]);
+            expect(cache.size).toBe(0);
+        });
+
+        test('isolates per-host secrets, JJ_VIEW_GITHUB_ENTERPRISE_TOKEN, and OAuth host matching', async () => {
+            host.config.set('github.host', 'https://ghe.corp.com');
+            await provider.detect('/ws', [{ name: 'origin', url: 'https://ghe.corp.com/org/app.git' }]);
+
+            // JJ_VIEW_GITHUB_TOKEN for github.com must NOT count as auth for GHE
+            process.env.JJ_VIEW_GITHUB_TOKEN = 'dotcom-token';
+            delete process.env.JJ_VIEW_GITHUB_ENTERPRISE_TOKEN;
+            vi.mocked(mockAuthManager.secrets.has).mockResolvedValue(false);
+            expect(await provider.hasAuth()).toBe(false);
+
+            // Setting JJ_VIEW_GITHUB_ENTERPRISE_TOKEN enables GHE auth
+            process.env.JJ_VIEW_GITHUB_ENTERPRISE_TOKEN = 'ghe-env-token';
+            expect(await provider.hasAuth()).toBe(true);
+            delete process.env.JJ_VIEW_GITHUB_ENTERPRISE_TOKEN;
+
+            // Mismatched github-enterprise.uri disables OAuth and prepends Settings shortcut in VS Code
+            host.auth.setProviderHost('github-enterprise', 'https://other.corp.com');
+            vi.mocked(mockAuthManager.hasOAuthSession).mockResolvedValue(true);
+            expect(await provider.hasAuth()).toBe(false);
+            expect(mockAuthManager.hasOAuthSession).not.toHaveBeenCalled();
+
+            vi.mocked(mockAuthManager.getAuthManageItems).mockResolvedValue([]);
+            const mismatchItems = await provider.getAuthManageItems();
+            expect(mismatchItems[0].label).toContain('Configure GitHub Enterprise OAuth URI');
+            await mismatchItems[0].execute();
+            expect(host.nav.settingsOpened).toContain('github-enterprise.uri');
+
+            // Standalone web mode (supportsOAuth === false) omits the VS Code Settings shortcut
+            host.auth.supportsOAuth = false;
+            const webItems = await provider.getAuthManageItems();
+            expect(webItems).toEqual([]);
+            host.auth.supportsOAuth = true;
+
+            // Matching github-enterprise.uri enables github-enterprise OAuth
+            host.auth.setProviderHost('github-enterprise', 'https://ghe.corp.com');
+            expect(await provider.hasAuth()).toBe(true);
+            expect(mockAuthManager.hasOAuthSession).toHaveBeenCalledWith('github:ghe.corp.com', ['repo'], {
+                oauthProviderId: 'github-enterprise',
+            });
+
+            // getSessionCredential uses host-scoped key, env var, and github-enterprise OAuth provider
+            const getSession = exposePrivate<{ getSessionCredential(): Promise<AuthCredential | undefined> }>(
+                provider,
+            ).getSessionCredential.bind(provider);
+            await getSession();
+            expect(mockAuthManager.getSessionCredential).toHaveBeenCalledWith(
+                'github:ghe.corp.com',
+                expect.objectContaining({
+                    envTokenKey: 'JJ_VIEW_GITHUB_ENTERPRISE_TOKEN',
+                    secretTokenKey: 'github_token:ghe.corp.com',
+                    oauthProviderId: 'github-enterprise',
+                    disableOAuth: false,
+                    displayName: 'GitHub',
+                }),
+            );
+        });
+
+        test('fetches PR statuses, uploaded details, and clears host-scoped secret on 401 using jj-view.github.host only', async () => {
+            const gheServer = new FakeGitHubServer();
+            const gheUrl = await gheServer.start();
+            const testRepo = new TestRepo();
+            const originalApiUrl = process.env.JJ_VIEW_GITHUB_API_URL;
+            delete process.env.JJ_VIEW_GITHUB_API_URL;
+
+            try {
+                testRepo.init();
+                testRepo.addRemote('origin', `${gheUrl}/corp-org/corp-repo.git`);
+                testRepo.new(['root()'], 'GHE commit');
+                testRepo.writeFile('ghe.ts', 'export const ghe = true;\n');
+                const ids = testRepo.getChangeAndCommitId('@');
+                testRepo.bookmark('ghe-feature', '@');
+
+                gheServer.registerPR('ghe-feature', {
+                    id: 'PR_ghe_1',
+                    number: 77,
+                    state: 'OPEN',
+                    mergeable: 'MERGEABLE',
+                    url: `${gheUrl}/corp-org/corp-repo/pull/77`,
+                    currentRevision: ids.commitId,
+                    commitMessage: 'GHE commit',
+                    headOwner: 'corp-org',
+                    files: [{ filename: 'ghe.ts', status: 'added', sha: 'a'.repeat(40) }],
+                });
+
+                host.config.set('github.host', gheUrl);
+                const detected = await provider.detect(testRepo.path, [
+                    { name: 'origin', url: `${gheUrl}/corp-org/corp-repo.git` },
+                ]);
+                expect(detected).toBe(true);
+
+                const jj = new JjService(testRepo.path, NO_OP_LOGGER);
+                const changed = await provider.fetchStatuses(
+                    [
+                        {
+                            commitId: ids.commitId,
+                            changeId: ids.changeId,
+                            description: 'GHE commit',
+                            bookmarks: ['ghe-feature'],
+                        },
+                    ],
+                    jj,
+                );
+                expect(changed).toBe(true);
+                expect(gheServer.requests.some((r) => r.url === '/api/graphql')).toBe(true);
+
+                const cached = provider.getCachedChangeInfo(ids.changeId, 'GHE commit', ['ghe-feature'], ids.commitId);
+                expect(cached?.number).toBe(77);
+                if (!cached) {
+                    throw new Error('Expected cached change info to be defined');
+                }
+
+                // REST 401 invalidates the host-scoped providerId
+                gheServer.failRestWithStatus = 401;
+                await expect(
+                    provider.fetchUploadedRevisionDetails({
+                        ...cached,
+                        files: undefined,
+                    }),
+                ).rejects.toThrow('401 Unauthorized');
+                expect(mockAuthManager.clearInvalidCredential).toHaveBeenCalledWith({
+                    providerId: `github:${new URL(gheUrl).host}`,
+                    credential: { kind: 'bearer', token: 'test-token' },
+                });
+            } finally {
+                if (originalApiUrl === undefined) {
+                    delete process.env.JJ_VIEW_GITHUB_API_URL;
+                } else {
+                    process.env.JJ_VIEW_GITHUB_API_URL = originalApiUrl;
+                }
+                await testRepo.dispose();
+                await gheServer.stop();
+            }
+        });
+
+        test('clears caches on non-GitHub transition and resets unavailable state on re-detection', async () => {
+            await provider.detect('/ws', [{ name: 'origin', url: 'https://github.com/org/repo.git' }]);
+            const cache = accessPrivate<Map<string, CodeForgeChangeInfo>>(provider, 'cache');
+            cache.set('bm', createMock<CodeForgeChangeInfo>({ id: '1', number: 1 }));
+
+            expect(await provider.detect('/ws', [{ name: 'origin', url: 'https://gitlab.com/org/repo.git' }])).toBe(
+                false,
+            );
+            expect(cache.size).toBe(0);
+
+            vi.mocked(mockAuthManager.setProviderUnavailable).mockClear();
+            expect(await provider.detect('/ws', [{ name: 'origin', url: 'https://github.com/org/repo.git' }])).toBe(
+                true,
+            );
+            expect(mockAuthManager.setProviderUnavailable).toHaveBeenCalledWith('github', false);
+        });
+
+        test('detached PAT callback from getSessionCredential stores token under the snapshotted host', async () => {
+            host.config.set('github.host', 'https://ghe-a.corp.com');
+            await provider.detect('/ws', [{ name: 'origin', url: 'https://ghe-a.corp.com/org/repo.git' }]);
+
+            let capturedAlternative: { execute: () => Promise<AuthResult> } | undefined;
+            vi.mocked(mockAuthManager.getSessionCredential).mockImplementation(async (_id, opts) => {
+                capturedAlternative = opts.alternativeChoice;
+                return undefined;
+            });
+
+            const getSession = exposePrivate<{ getSessionCredential(): Promise<AuthCredential | undefined> }>(
+                provider,
+            ).getSessionCredential.bind(provider);
+            await getSession();
+
+            // Switch provider to a different host before the user clicks "Enter PAT"
+            host.config.set('github.host', 'https://ghe-b.corp.com');
+            await provider.detect('/ws', [{ name: 'origin', url: 'https://ghe-b.corp.com/org/other.git' }]);
+
+            await capturedAlternative?.execute();
+            expect(mockAuthManager.promptForPat).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    providerId: 'github:ghe-a.corp.com',
+                    secretTokenKey: 'github_token:ghe-a.corp.com',
+                }),
+            );
         });
     });
 });

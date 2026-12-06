@@ -105,11 +105,18 @@ export class CodeForgeService implements Disposable {
                     if (
                         e.affectsConfiguration('jj-view.gerrit') ||
                         e.affectsConfiguration('jj-view.github') ||
+                        e.affectsConfiguration('github-enterprise.uri') ||
                         e.affectsConfiguration('jj-view.gitlab') ||
                         e.affectsConfiguration('jj-view.codeForge.provider') ||
                         e.affectsConfiguration('jj-view.codeForge.adapterCommand')
                     ) {
-                        this.detectActiveProvider(true);
+                        const isGithubHostChange =
+                            e.affectsConfiguration('jj-view.github') || e.affectsConfiguration('github-enterprise.uri');
+                        void this.detectActiveProvider(true).then((changed) => {
+                            if (isGithubHostChange && !changed && this.activeProviderInstance?.id === 'github') {
+                                this.forceRefresh();
+                            }
+                        });
                     }
                     if (e.affectsConfiguration('jj-view.codeForge.pollIntervalSeconds')) {
                         this.schedulePoller();
@@ -373,6 +380,7 @@ export class CodeForgeService implements Disposable {
             const preferredId = this.host.config.get<string>('codeForge.provider');
             const prevActive = this.activeProviderInstance;
             const prevActiveId = prevActive?.id;
+            const prevActiveScopeId = prevActive?.authScopeId;
 
             let detectedProvider: CodeForgeProvider | undefined;
 
@@ -403,7 +411,10 @@ export class CodeForgeService implements Disposable {
                 this.providers.set(this.customCliProvider.id, this.customCliProvider);
             }
 
-            const changed = prevActive !== detectedProvider || prevActiveId !== detectedProvider?.id;
+            const changed =
+                prevActive !== detectedProvider ||
+                prevActiveId !== detectedProvider?.id ||
+                prevActiveScopeId !== detectedProvider?.authScopeId;
             if (changed) {
                 this.statusFetchEpoch++;
                 this.lastStatusFetchAt = undefined;

@@ -232,6 +232,8 @@ export function getLocalizedSettingTitle(setting: SettingDefinition): string {
             return t('Gerrit Project');
         case 'gitlab.host':
             return t('Gitlab Host');
+        case 'github.host':
+            return t('GitHub Host');
         case 'alwaysUploadStack':
             return t('Always Upload Stack');
         case 'uploadCommand':

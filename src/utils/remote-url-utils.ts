@@ -10,6 +10,7 @@ export interface RemoteHostSettings {
     gerritHost?: string;
     gerritProject?: string;
     gitlabHost?: string;
+    githubHost?: string;
 }
 
 /**
@@ -70,6 +71,10 @@ export function normalizeRemoteHttpUrl(rawUrl: string): string | undefined {
         }
         parsed.username = '';
         parsed.password = '';
+        const normalizedGhe = normalizeGheCloudHostname(parsed.hostname);
+        if (normalizedGhe && normalizedGhe !== parsed.hostname.toLowerCase()) {
+            parsed.hostname = normalizedGhe;
+        }
         const cleanPath = parsed.pathname.replace(/\/+$/, '');
         return `${parsed.origin}${cleanPath}`;
     } catch {
@@ -97,13 +102,17 @@ export function parseRemoteUrlToWebBaseUrl(remoteUrl: string): string | undefine
             if (protocol === 'sso:') {
                 hostname = `${hostname}.googlesource.com`;
                 protocol = 'https:';
-            } else if (protocol !== 'http:' && protocol !== 'https:') {
-                protocol = 'https:';
+            } else {
+                if (protocol !== 'http:' && protocol !== 'https:') {
+                    protocol = 'https:';
+                }
+                hostname = normalizeGheCloudHostname(hostname) ?? hostname;
             }
 
             const cleanedPath = trimSlashes(stripTrailingGitSuffix(rawPath.replace(/\/+$/, '')));
             const finalPath = stripAuthenticatedGerritPrefix(hostname, cleanedPath);
-            const hostWithPort = parsed.port && protocol === parsed.protocol.toLowerCase() ? parsed.host : hostname;
+            const hostWithPort =
+                parsed.port && protocol === parsed.protocol.toLowerCase() ? `${hostname}:${parsed.port}` : hostname;
             return finalPath ? `${protocol}//${hostWithPort}/${finalPath}` : `${protocol}//${hostWithPort}`;
         } catch {
             return undefined;
@@ -112,14 +121,14 @@ export function parseRemoteUrlToWebBaseUrl(remoteUrl: string): string | undefine
 
     const sshMatch = trimmed.match(SSH_REMOTE_REGEX);
     if (sshMatch) {
-        const hostname = sshMatch[1];
+        const hostname = normalizeGheCloudHostname(sshMatch[1]) ?? sshMatch[1];
         const cleanedPath = stripAuthenticatedGerritPrefix(hostname, trimSlashes(stripTrailingGitSuffix(sshMatch[2])));
         return cleanedPath ? `https://${hostname}/${cleanedPath}` : `https://${hostname}`;
     }
 
     const gitMatch = trimmed.match(GIT_REMOTE_REGEX);
     if (gitMatch) {
-        const hostname = gitMatch[1];
+        const hostname = normalizeGheCloudHostname(gitMatch[1]) ?? gitMatch[1];
         const cleanedPath = trimSlashes(stripTrailingGitSuffix(gitMatch[2]));
         return cleanedPath ? `https://${hostname}/${cleanedPath}` : `https://${hostname}`;
     }
@@ -127,7 +136,7 @@ export function parseRemoteUrlToWebBaseUrl(remoteUrl: string): string | undefine
     if (!trimmed.includes('://')) {
         const scpMatch = trimmed.match(SCP_REMOTE_REGEX);
         if (scpMatch && scpMatch[1].length > 1) {
-            const hostname = scpMatch[1];
+            const hostname = normalizeGheCloudHostname(scpMatch[1]) ?? scpMatch[1];
             const cleanedPath = stripAuthenticatedGerritPrefix(
                 hostname,
                 trimSlashes(stripTrailingGitSuffix(scpMatch[2])),
@@ -151,9 +160,28 @@ function isGooglesourceHost(hostname: string): boolean {
     return lower === 'googlesource.com' || lower.endsWith('.googlesource.com');
 }
 
+const GHE_CLOUD_HOST_REGEX = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/i;
+const GHE_CLOUD_SSH_HOST_REGEX = /^ssh\.([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com)$/i;
+
+export function isGheCloudHostname(hostname: string): boolean {
+    return GHE_CLOUD_HOST_REGEX.test(hostname);
+}
+
+export function normalizeGheCloudHostname(hostname: string): string | undefined {
+    const lower = hostname.toLowerCase();
+    const sshMatch = GHE_CLOUD_SSH_HOST_REGEX.exec(lower);
+    if (sshMatch) {
+        return sshMatch[1];
+    }
+    if (GHE_CLOUD_HOST_REGEX.test(lower)) {
+        return lower;
+    }
+    return undefined;
+}
+
 function isGitHubHost(hostname: string): boolean {
     const lower = hostname.toLowerCase();
-    return lower === 'github.com' || lower.endsWith('.github.com');
+    return lower === 'github.com' || lower.endsWith('.github.com') || isGheCloudHostname(lower);
 }
 
 function isGitLabHost(hostname: string): boolean {
@@ -251,6 +279,9 @@ export function resolveRemoteTarget(options: {
     const webBaseUrl = normalizedWebUrl ?? fallbackWebUrl;
     const webParts = webBaseUrl ? extractUrlParts(webBaseUrl) : undefined;
 
+    const configuredGithubHost = options.settings?.githubHost
+        ? normalizeRemoteHttpUrl(options.settings.githubHost)
+        : undefined;
     const configuredGitlabHost = options.settings?.gitlabHost
         ? normalizeRemoteHttpUrl(options.settings.gitlabHost)
         : undefined;
@@ -259,7 +290,16 @@ export function resolveRemoteTarget(options: {
         : undefined;
     const configuredGerritProject = sanitizeGerritProject(options.settings?.gerritProject);
 
-    // 1. Check configured GitLab host if applicable to this remote.
+    // 1. Check configured GitHub or GitLab host if applicable to this remote.
+    if (configuredGithubHost && webParts) {
+        const githubParts = extractUrlParts(configuredGithubHost);
+        if (githubParts && webParts.hostname === githubParts.hostname) {
+            const projectPath = extractRelativeProjectPath(webParts.pathname, configuredGithubHost);
+            const baseUrl = projectPath ? `${configuredGithubHost}/${projectPath}` : configuredGithubHost;
+            return { kind: 'github', baseUrl };
+        }
+    }
+
     if (configuredGitlabHost && webParts) {
         const gitlabParts = extractUrlParts(configuredGitlabHost);
         if (gitlabParts && webParts.hostname === gitlabParts.hostname) {

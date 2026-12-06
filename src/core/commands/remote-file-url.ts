@@ -424,6 +424,10 @@ export async function resolveRemoteFileUrl(
     const gerritHost = ctx.host.config.get<string>('gerrit.host');
     const gerritProject = ctx.host.config.get<string>('gerrit.project');
     const gitlabHost = ctx.host.config.get<string>('gitlab.host');
+    const githubHost =
+        ctx.host.config.get<string>('github.host')?.trim() ||
+        ctx.host.auth.getProviderHost?.('github-enterprise')?.trim() ||
+        undefined;
 
     const remotes = await jj.getGitRemotes();
     const preferredRemote = remotes.find((r) => r.name === 'origin') ?? remotes[0];
@@ -437,7 +441,7 @@ export async function resolveRemoteFileUrl(
     const remoteTarget = resolveRemoteTarget({
         gitWebUrl,
         remoteUrl: preferredRemote?.url,
-        settings: { gerritHost, gerritProject, gitlabHost },
+        settings: { gerritHost, gerritProject, gitlabHost, githubHost },
     });
     if (!remoteTarget) {
         void ctx.host.ui.showWarning(t('Could not determine a remote web URL for this repository.'));

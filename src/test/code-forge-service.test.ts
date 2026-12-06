@@ -22,6 +22,9 @@ class MockProvider implements CodeForgeProvider {
     public dispose?: () => void;
     public priority?: number;
 
+    public authScopeId?: string;
+    public detectCallCount = 0;
+
     constructor(
         public readonly id = 'mock-provider',
         public readonly displayName = 'Mock',
@@ -29,6 +32,7 @@ class MockProvider implements CodeForgeProvider {
     ) {}
 
     async detect(_workspaceRoot: string, _remotes: GitRemote[]): Promise<boolean> {
+        this.detectCallCount++;
         return this.detectResult;
     }
 
@@ -598,6 +602,36 @@ describe('CodeForgeService Tests', () => {
         expect(commits[0].codeForgeChange?.draftResponses).toBe(1);
 
         service.dispose();
+    });
+
+    test('triggers provider change when authScopeId changes and forces refresh when github-enterprise.uri changes', async () => {
+        const ghProvider = new MockProvider('github', 'GitHub', true);
+        ghProvider.authScopeId = 'github:ghe-a.corp.com';
+        registry.register({ id: 'github', create: () => ghProvider });
+
+        const service = new CodeForgeService(repo1.path, jjService1, registry, host, NO_OP_LOGGER);
+        try {
+            await service.awaitReady();
+            let refreshCount = 0;
+            service.onRequestRefresh(() => {
+                refreshCount++;
+            });
+
+            // Changing github-enterprise.uri while authScopeId stays the same must still trigger forceRefresh()
+            host.config.set('github-enterprise.uri', 'https://ghe-a.corp.com');
+            await vi.waitFor(() => {
+                expect(refreshCount).toBe(1);
+            });
+
+            // Switching authScopeId (e.g. jj-view.github.host) must emit a provider change + refresh request
+            ghProvider.authScopeId = 'github:ghe-b.corp.com';
+            host.config.set('github.host', 'https://ghe-b.corp.com');
+            await vi.waitFor(() => {
+                expect(refreshCount).toBe(2);
+            });
+        } finally {
+            service.dispose();
+        }
     });
 });
 

@@ -18,6 +18,7 @@
     "config.gerrit.host.description": "Gerrit ホスト URL（例: https://gerrit-review.googlesource.com）。設定しない場合、拡張機能は .gitreview または git リモートから検出を試みます。",
     "config.gerrit.project.description": "Gerrit プロジェクト名。設定しない場合、拡張機能は git リモートから検出を試みます。",
     "config.gitlab.host.description": "GitLab ホスト URL（例: https://gitlab.com）。設定しない場合、拡張機能は git リモートから検出を試みます。",
+    "config.github.host.description": "GitHub Enterprise ホスト URL（例: https://github.example.com または https://company.ghe.com）。設定しない場合、拡張機能は github.com、*.ghe.com、または VS Code の github-enterprise.uri 設定を検出します。",
     "config.alwaysUploadStack.description": "変更を常にスタックされたプルリクエストまたはマージリクエストとしてアップロードします。有効にすると、追加の「スタックをアップロード」コンテキストメニュー項目が非表示になり、すべてのアップロード操作でスタック全体がアップロードされます。",
     "config.uploadCommand.description": "アップロード時に実行するカスタムコマンド（例: 'git push'）。コマンドの先頭に 'jj' が付加され、末尾に '-r <revision>'、またはスタックアップロード用の '-r'/'-c' 引数が付加されます。",
     "config.syncCommand.description": "同期時に実行するコマンド（先頭に 'jj' が付加されます）。既定値は 'git fetch' です。例: 'sync -a'。",

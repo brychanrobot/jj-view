@@ -18,6 +18,7 @@
     "config.gerrit.host.description": "Gerrit 主機 URL（例如 https://gerrit-review.googlesource.com）。若未設定，擴充功能將嘗試從 .gitreview 或 git 遠端偵測。",
     "config.gerrit.project.description": "Gerrit 專案名稱。若未設定，擴充功能將嘗試從 git 遠端偵測。",
     "config.gitlab.host.description": "GitLab 主機 URL（例如 https://gitlab.com）。若未設定，擴充功能將嘗試從 git 遠端偵測。",
+    "config.github.host.description": "GitHub Enterprise 主機 URL（例如 https://github.example.com 或 https://company.ghe.com）。若未設定，擴充功能將偵測 github.com、*.ghe.com 或 VS Code 的 github-enterprise.uri 設定。",
     "config.alwaysUploadStack.description": "始終以堆疊提取要求或合併要求形式上傳變更。啟用後，額外的「上傳堆疊」右鍵選單項目將隱藏，且所有上傳操作皆會上傳整個堆疊。",
     "config.uploadCommand.description": "用於上傳的自訂命令（例如 'git push'）。命令將加上 'jj' 前綴，並附加 '-r <revision>' 或重複的 '-r'/'-c' 引數以進行堆疊上傳。",
     "config.syncCommand.description": "用於同步的命令（加上 'jj' 前綴）。預設為 'git fetch'。例如：'sync -a'。",

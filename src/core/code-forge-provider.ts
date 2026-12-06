@@ -89,6 +89,8 @@ export interface CodeForgeProvider {
     clearCache(): void;
     /** Check if authentication is currently configured/available for this provider */
     hasAuth?(): Promise<boolean>;
+    /** Optional per-host auth preference scope ID (defaults to `id` when omitted) */
+    readonly authScopeId?: string;
     /** True if this provider supports managing authentication preferences/tokens */
     readonly isAuthManageable?: boolean;
     /** Returns custom authentication management items for this provider */
