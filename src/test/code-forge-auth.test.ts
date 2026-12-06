@@ -816,7 +816,7 @@ describe('CodeForgeAuthManager', () => {
                 scopes: ['api'],
                 envTokenKey: 'NON_EXISTENT_ENV_KEY',
                 secretTokenKey: 'gitlab_token',
-                hasAuth: () => authManager.hasOAuthSession('gitlab', ['api'], gitlabInstaller),
+                hasAuth: () => authManager.hasOAuthSession('gitlab', ['api'], { extensionInstaller: gitlabInstaller }),
                 promptForPat: vi.fn(),
                 clearCache: vi.fn(),
                 extensionInstaller: gitlabInstaller,
@@ -836,7 +836,9 @@ describe('CodeForgeAuthManager', () => {
             authManager.registerProvider('gitlab', gitlabInstaller);
             const getSessionSpy = vi.spyOn(host.auth, 'getSession');
 
-            expect(await authManager.hasOAuthSession('gitlab', ['api'], gitlabInstaller)).toBe(true);
+            expect(await authManager.hasOAuthSession('gitlab', ['api'], { extensionInstaller: gitlabInstaller })).toBe(
+                true,
+            );
             expect(getSessionSpy).toHaveBeenCalledWith('gitlab', ['api'], { silent: true });
             expect(authManager.isProviderUnavailable('gitlab')).toBe(false);
         });
@@ -852,7 +854,9 @@ describe('CodeForgeAuthManager', () => {
             authManager.registerProvider('gitlab', gitlabInstaller);
             const getSessionSpy = vi.spyOn(host.auth, 'getSession');
 
-            expect(await authManager.hasOAuthSession('gitlab', ['api'], gitlabInstaller)).toBe(true);
+            expect(await authManager.hasOAuthSession('gitlab', ['api'], { extensionInstaller: gitlabInstaller })).toBe(
+                true,
+            );
             expect(getSessionSpy).toHaveBeenCalledWith('gitlab', ['api'], { silent: true });
         });
 
@@ -873,6 +877,130 @@ describe('CodeForgeAuthManager', () => {
             expect(getSessionSpy).not.toHaveBeenCalled();
             expect(authManager.isProviderUnavailable('gitlab')).toBe(true);
             expect(host.ui.warningMessages).toHaveLength(0);
+        });
+    });
+
+    describe('per-host authScopeId, oauthProviderId, and disableOAuth', () => {
+        test('separates oauthProviderId from auth scope providerId across silent check, prompt, and manage items', async () => {
+            const scopeId = 'github:ghe.corp.com';
+            host.auth.setSession('github-enterprise', {
+                id: 'ghe-1',
+                accessToken: 'ghe-oauth-token',
+                account: { id: 'u1', label: 'Corp User' },
+                scopes: ['repo'],
+            });
+            const getSessionSpy = vi.spyOn(host.auth, 'getSession');
+
+            const cred = await authManager.getSessionCredential(scopeId, {
+                scopes: ['repo'],
+                envTokenKey: 'NON_EXISTENT_ENV_KEY',
+                secretTokenKey: 'github_token:ghe.corp.com',
+                promptMessage: 'Auth required',
+                oauthProviderId: 'github-enterprise',
+                displayName: 'GitHub',
+            });
+            expect(cred).toEqual({ kind: 'bearer', token: 'ghe-oauth-token' });
+            expect(getSessionSpy).toHaveBeenCalledWith('github-enterprise', ['repo'], { silent: true });
+
+            expect(await authManager.hasOAuthSession(scopeId, ['repo'], { oauthProviderId: 'github-enterprise' })).toBe(
+                true,
+            );
+
+            const items = await authManager.getAuthManageItems(scopeId, {
+                displayName: 'GitHub',
+                scopes: ['repo'],
+                envTokenKey: 'NON_EXISTENT_ENV_KEY',
+                secretTokenKey: 'github_token:ghe.corp.com',
+                hasAuth: () => authManager.hasOAuthSession(scopeId, ['repo'], { oauthProviderId: 'github-enterprise' }),
+                clearCache: vi.fn(),
+                promptForPat: vi.fn(),
+                oauthProviderId: 'github-enterprise',
+            });
+            expect(items[0].label).toBe('$(sign-in) Sign In Again (OAuth)');
+            await items[0].execute();
+            expect(getSessionSpy).toHaveBeenCalledWith('github-enterprise', ['repo'], {
+                createIfNone: true,
+                forceNewSession: true,
+            });
+            expect(host.ui.infoMessages).toContain('Successfully authenticated with GitHub.');
+        });
+
+        test('disableOAuth skips silent OAuth, omits Sign In from prompt and manage items, and uses displayName on error', async () => {
+            const scopeId = 'github:ghe.corp.com';
+            host.auth.setSession('github-enterprise', {
+                id: 'ghe-1',
+                accessToken: 'wrong-host-token',
+                account: { id: 'u1', label: 'Corp User' },
+                scopes: ['repo'],
+            });
+            const getSessionSpy = vi.spyOn(host.auth, 'getSession');
+            const showWarningSpy = vi.spyOn(host.ui, 'showWarning').mockResolvedValue("Don't Sign In (Skip)");
+
+            const cred = await authManager.getSessionCredential(scopeId, {
+                scopes: ['repo'],
+                envTokenKey: 'NON_EXISTENT_ENV_KEY',
+                secretTokenKey: 'github_token:ghe.corp.com',
+                promptMessage: 'GitHub Enterprise authentication is required.',
+                signInLabel: 'Sign In (OAuth)',
+                oauthProviderId: 'github-enterprise',
+                disableOAuth: true,
+                displayName: 'GitHub',
+                alternativeChoice: {
+                    label: 'Enter PAT',
+                    execute: vi.fn().mockResolvedValue({ status: 'cancelled' }),
+                },
+            });
+
+            expect(cred).toBeUndefined();
+            expect(getSessionSpy).not.toHaveBeenCalled();
+            await vi.waitFor(() => {
+                expect(showWarningSpy).toHaveBeenCalledWith(
+                    'GitHub Enterprise authentication is required.',
+                    'Enter PAT',
+                    "Don't Sign In (Skip)",
+                );
+            });
+
+            const items = await authManager.getAuthManageItems(scopeId, {
+                displayName: 'GitHub',
+                scopes: ['repo'],
+                envTokenKey: 'NON_EXISTENT_ENV_KEY',
+                secretTokenKey: 'github_token:ghe.corp.com',
+                hasAuth: async () => false,
+                clearCache: vi.fn(),
+                promptForPat: vi.fn(),
+                oauthProviderId: 'github-enterprise',
+                disableOAuth: true,
+            });
+            expect(items.some((item) => item.label.includes('OAuth'))).toBe(false);
+            expect(items.some((item) => item.label.includes('Personal Access Token'))).toBe(true);
+
+            await authManager.handleAuthError(scopeId, new Error('boom'), { displayName: 'GitHub' });
+            expect(host.ui.errorMessages).toContain('Authentication failed for GitHub: Error: boom');
+        });
+
+        test('clearTrackedSecrets deletes all tracked per-host secret keys', async () => {
+            await host.secrets.store('github_token', 'dotcom-pat');
+            await host.secrets.store('github_token:ghe.corp.com', 'ghe-pat');
+
+            await authManager.getSessionCredential('github', {
+                scopes: ['repo'],
+                envTokenKey: 'NON_EXISTENT_ENV_KEY',
+                secretTokenKey: 'github_token',
+                promptMessage: 'Auth',
+                prompt: false,
+            });
+            await authManager.getSessionCredential('github:ghe.corp.com', {
+                scopes: ['repo'],
+                envTokenKey: 'NON_EXISTENT_ENV_KEY',
+                secretTokenKey: 'github_token:ghe.corp.com',
+                promptMessage: 'Auth',
+                prompt: false,
+            });
+
+            await authManager.clearTrackedSecrets();
+            expect(await host.secrets.has('github_token')).toBe(false);
+            expect(await host.secrets.has('github_token:ghe.corp.com')).toBe(false);
         });
     });
 

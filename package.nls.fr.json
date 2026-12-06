@@ -18,6 +18,7 @@
     "config.gerrit.host.description": "URL de l'hôte Gerrit (par ex. https://gerrit-review.googlesource.com). S'il n'est pas défini, l'extension tente de le détecter depuis .gitreview ou les dépôts distants git.",
     "config.gerrit.project.description": "Nom du projet Gerrit. S'il n'est pas défini, l'extension tente de le détecter depuis les dépôts distants git.",
     "config.gitlab.host.description": "URL de l'hôte GitLab (par ex. https://gitlab.com). S'il n'est pas défini, l'extension tente de le détecter depuis les dépôts distants git.",
+    "config.github.host.description": "URL de l'hôte GitHub Enterprise (par ex. https://github.example.com ou https://company.ghe.com). S'il n'est pas défini, l'extension détecte github.com, *.ghe.com ou le paramètre github-enterprise.uri de VS Code.",
     "config.alwaysUploadStack.description": "Toujours envoyer les changements sous forme de pull requests ou merge requests empilées. Lorsque cette option est activée, l'élément supplémentaire « Envoyer la pile » du menu contextuel est masqué et toutes les actions d'envoi envoient la pile complète.",
     "config.uploadCommand.description": "Commande personnalisée à exécuter pour l'envoi. Exemple : 'git push'. La commande sera préfixée par 'jj' et suffixée par '-r <revision>' ou des arguments '-r'/'-c' répétés pour les envois empilés.",
     "config.syncCommand.description": "Commande à exécuter pour la synchronisation (préfixée par 'jj'). Par défaut : 'git fetch'. Exemple : 'sync -a'.",

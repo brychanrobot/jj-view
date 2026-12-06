@@ -42,6 +42,7 @@ export class CodeForgeAuthManager implements Disposable {
     private unavailableProviders = new Set<string>();
     private registeredProviderIds = new Set<string>();
     private providerExtensions = new Map<string, ExtensionInstaller>();
+    private trackedSecretKeys = new Set<string>();
 
     private readonly _onDidAuthenticate = new EventEmitter<string>();
     public readonly onDidAuthenticate: Event<string> = this._onDidAuthenticate.event;
@@ -109,6 +110,19 @@ export class CodeForgeAuthManager implements Disposable {
         }
     }
 
+    public registerSecretKey(key: string): void {
+        this.trackedSecretKeys.add(key);
+    }
+
+    public async clearTrackedSecrets(): Promise<void> {
+        for (const key of this.trackedSecretKeys) {
+            try {
+                await this.secrets.delete(key);
+            } catch {}
+        }
+        this.trackedSecretKeys.clear();
+    }
+
     public async resetAllChoices(): Promise<void> {
         this.promptedThisSession.clear();
         this.unavailableProviders.clear();
@@ -130,18 +144,19 @@ export class CodeForgeAuthManager implements Disposable {
     public async hasOAuthSession(
         providerId: string,
         scopes: string[],
-        extensionInstaller?: ExtensionInstaller,
+        options?: { extensionInstaller?: ExtensionInstaller; oauthProviderId?: string },
     ): Promise<boolean> {
         if (this.host.auth.supportsOAuth === false || this.isProviderUnavailable(providerId)) {
             return false;
         }
-        if (this.isExtensionMissing(providerId, extensionInstaller)) {
+        if (this.isExtensionMissing(providerId, options?.extensionInstaller)) {
             this.setProviderUnavailable(providerId, true);
             return false;
         }
+        const oauthProviderId = options?.oauthProviderId ?? providerId;
         try {
             const session = await this.withTimeout(
-                this.host.auth.getSession(providerId, scopes, { silent: true }),
+                this.host.auth.getSession(oauthProviderId, scopes, { silent: true }),
                 2000,
                 `${providerId} session check timed out`,
             );
@@ -184,12 +199,15 @@ export class CodeForgeAuthManager implements Disposable {
             alternativeChoice?: AlternativeChoice;
             shouldSkipPrompt?: () => boolean;
             extensionInstaller?: ExtensionInstaller;
+            oauthProviderId?: string;
+            disableOAuth?: boolean;
+            displayName?: string;
         },
     ): Promise<AuthCredential | undefined> {
         this.registerProvider(providerId, options.extensionInstaller);
 
         // 1. Check environment variables
-        const envToken = process.env[options.envTokenKey];
+        const envToken = typeof process !== 'undefined' ? process.env?.[options.envTokenKey] : undefined;
         if (envToken) {
             return { kind: 'bearer', token: envToken };
         }
@@ -197,6 +215,7 @@ export class CodeForgeAuthManager implements Disposable {
         // 2. Check for a stored PAT. Only its presence is read; the host
         // attaches the value when the request is made.
         if (options.secretTokenKey) {
+            this.trackedSecretKeys.add(options.secretTokenKey);
             try {
                 if (await this.secrets.has(options.secretTokenKey)) {
                     return { kind: 'secret', key: options.secretTokenKey };
@@ -217,12 +236,13 @@ export class CodeForgeAuthManager implements Disposable {
 
         // Always try silently first to see if an active session exists (if OAuth is supported
         // and any required provider extension is installed).
-        if (this.host.auth.supportsOAuth !== false) {
+        if (this.host.auth.supportsOAuth !== false && !options.disableOAuth) {
             if (this.isExtensionMissing(providerId, options.extensionInstaller)) {
                 this.setProviderUnavailable(providerId, true);
             } else {
+                const oauthProviderId = options.oauthProviderId ?? providerId;
                 try {
-                    const silentPromise = this.host.auth.getSession(providerId, options.scopes, { silent: true });
+                    const silentPromise = this.host.auth.getSession(oauthProviderId, options.scopes, { silent: true });
                     const session = await this.withTimeout(
                         silentPromise,
                         5000,
@@ -281,9 +301,13 @@ export class CodeForgeAuthManager implements Disposable {
             signInLabel?: string;
             extensionInstaller?: ExtensionInstaller;
             alternativeChoice?: AlternativeChoice;
+            oauthProviderId?: string;
+            disableOAuth?: boolean;
+            displayName?: string;
         },
     ): Promise<void> {
-        const supportsOAuth = this.host.auth.supportsOAuth !== false;
+        const supportsOAuth = this.host.auth.supportsOAuth !== false && !options.disableOAuth;
+        const oauthProviderId = options.oauthProviderId ?? providerId;
         const signInLabel = options.signInLabel ?? t('Sign In');
         const skipLabel = t("Don't Sign In (Skip)");
         const choices: string[] = [];
@@ -309,7 +333,7 @@ export class CodeForgeAuthManager implements Disposable {
                     await this.promptInstallOrPat(options.extensionInstaller, options.alternativeChoice);
                     return;
                 }
-                const session = await this.host.auth.getSession(providerId, options.scopes, {
+                const session = await this.host.auth.getSession(oauthProviderId, options.scopes, {
                     createIfNone: true,
                 });
                 if (session?.accessToken) {
@@ -326,6 +350,7 @@ export class CodeForgeAuthManager implements Disposable {
             await this.handleAuthError(providerId, e, {
                 extensionInstaller: options.extensionInstaller,
                 alternativeChoice: options.alternativeChoice,
+                displayName: options.displayName,
             });
         }
     }
@@ -345,6 +370,8 @@ export class CodeForgeAuthManager implements Disposable {
             clearCache: () => void;
             extensionInstaller?: ExtensionInstaller;
             alternativeChoice?: AlternativeChoice;
+            oauthProviderId?: string;
+            displayName?: string;
         },
     ): Promise<void> {
         if (
@@ -355,14 +382,16 @@ export class CodeForgeAuthManager implements Disposable {
             await this.promptInstallOrPat(options.extensionInstaller, options.alternativeChoice);
             return;
         }
+        const oauthProviderId = options.oauthProviderId ?? providerId;
         try {
-            const session = await this.host.auth.getSession(providerId, scopes, {
+            const session = await this.host.auth.getSession(oauthProviderId, scopes, {
                 createIfNone: true,
                 forceNewSession: options.hasOAuth ? true : undefined,
             });
             if (session) {
                 this.setProviderUnavailable(providerId, false);
                 const providerName =
+                    options.displayName ||
                     options.extensionInstaller?.providerName ||
                     providerId.charAt(0).toUpperCase() + providerId.slice(1);
                 void this.host.ui.showInformation(t('Successfully authenticated with {0}.', providerName));
@@ -373,6 +402,7 @@ export class CodeForgeAuthManager implements Disposable {
             await this.handleAuthError(providerId, e, {
                 extensionInstaller: options.extensionInstaller,
                 alternativeChoice: options.alternativeChoice,
+                displayName: options.displayName,
             });
         }
     }
@@ -428,6 +458,7 @@ export class CodeForgeAuthManager implements Disposable {
         options?: {
             extensionInstaller?: ExtensionInstaller;
             alternativeChoice?: AlternativeChoice;
+            displayName?: string;
         },
     ): Promise<AuthCredential | undefined> {
         const errorStr = String(error);
@@ -444,7 +475,9 @@ export class CodeForgeAuthManager implements Disposable {
         if (isUnregistered && options?.extensionInstaller) {
             return this.promptInstallOrPat(options.extensionInstaller, options.alternativeChoice);
         } else {
-            void this.host.ui.showErrorMessage(t('Authentication failed for {0}: {1}', providerId, String(error)));
+            void this.host.ui.showErrorMessage(
+                t('Authentication failed for {0}: {1}', options?.displayName ?? providerId, String(error)),
+            );
         }
         return undefined;
     }
@@ -465,14 +498,17 @@ export class CodeForgeAuthManager implements Disposable {
             clearCache: () => void;
             promptForPat: () => Promise<AuthResult>;
             extensionInstaller?: ExtensionInstaller;
+            oauthProviderId?: string;
+            disableOAuth?: boolean;
         },
     ): Promise<AuthManageItem[]> {
-        const supportsOAuth = this.host.auth.supportsOAuth !== false;
+        this.trackedSecretKeys.add(options.secretTokenKey);
+        const supportsOAuth = this.host.auth.supportsOAuth !== false && !options.disableOAuth;
         let hasPat = false;
         try {
             hasPat = await this.secrets.has(options.secretTokenKey);
         } catch {}
-        const hasEnv = !!process.env[options.envTokenKey];
+        const hasEnv = !!(typeof process !== 'undefined' ? process.env?.[options.envTokenKey] : undefined);
         const hasOAuth =
             supportsOAuth &&
             !this.isExtensionMissing(providerId, options.extensionInstaller) &&
@@ -492,6 +528,8 @@ export class CodeForgeAuthManager implements Disposable {
                         hasOAuth,
                         clearCache: options.clearCache,
                         extensionInstaller: options.extensionInstaller,
+                        oauthProviderId: options.oauthProviderId,
+                        displayName: options.displayName,
                         alternativeChoice: {
                             label: t('Enter PAT'),
                             execute: options.promptForPat,
@@ -570,6 +608,7 @@ export class CodeForgeAuthManager implements Disposable {
         placeHolder: string;
         clearCache: () => void;
     }): Promise<AuthResult> {
+        this.trackedSecretKeys.add(options.secretTokenKey);
         const token = await this.host.ui.showInputBox({
             prompt: options.prompt,
             placeHolder: options.placeHolder,

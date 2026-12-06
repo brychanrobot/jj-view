@@ -485,7 +485,7 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
             return;
         }
 
-        const providerId = activeProvider.id;
+        const providerId = activeProvider.authScopeId ?? activeProvider.id;
         const isSkipped = authManager ? await authManager.isAuthSkipped(providerId) : false;
         const items: { label: string; description?: string; detail?: string; execute: () => Promise<void> }[] = [];
 

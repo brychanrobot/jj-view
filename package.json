@@ -157,6 +157,10 @@
                     "type": "string",
                     "description": "%config.gitlab.host.description%"
                 },
+                "jj-view.github.host": {
+                    "type": "string",
+                    "description": "%config.github.host.description%"
+                },
                 "jj-view.alwaysUploadStack": {
                     "type": "boolean",
                     "default": false,

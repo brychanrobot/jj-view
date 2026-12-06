@@ -18,6 +18,7 @@
     "config.gerrit.host.description": "Gerrit 主机 URL（例如 https://gerrit-review.googlesource.com）。若未设置，扩展将尝试从 .gitreview 或 git 远程仓库检测。",
     "config.gerrit.project.description": "Gerrit 项目名称。若未设置，扩展将尝试从 git 远程仓库检测。",
     "config.gitlab.host.description": "GitLab 主机 URL（例如 https://gitlab.com）。若未设置，扩展将尝试从 git 远程仓库检测。",
+    "config.github.host.description": "GitHub Enterprise 主机 URL（例如 https://github.example.com 或 https://company.ghe.com）。若未设置，扩展将检测 github.com、*.ghe.com 或 VS Code 的 github-enterprise.uri 设置。",
     "config.alwaysUploadStack.description": "始终以堆叠的拉取请求或合并请求形式上传变更。启用后，额外的“上传提交栈”右键菜单项将被隐藏，所有上传操作都将上传整个提交栈。",
     "config.uploadCommand.description": "用于上传的自定义命令（例如 'git push'）。命令将以 'jj' 为前缀，并附加 '-r <revision>' 或重复的 '-r'/'-c' 参数用于堆叠上传。",
     "config.syncCommand.description": "用于同步的命令（以 'jj' 为前缀）。默认为 'git fetch'。例如：'sync -a'。",

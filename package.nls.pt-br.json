@@ -18,6 +18,7 @@
     "config.gerrit.host.description": "URL do host do Gerrit (ex.: https://gerrit-review.googlesource.com). Se não definido, a extensão tenta detectá-lo a partir de .gitreview ou dos remotos git.",
     "config.gerrit.project.description": "Nome do projeto Gerrit. Se não definido, a extensão tenta detectá-lo a partir dos remotos git.",
     "config.gitlab.host.description": "URL do host do GitLab (ex.: https://gitlab.com). Se não definido, a extensão tenta detectá-lo a partir dos remotos git.",
+    "config.github.host.description": "URL do host do GitHub Enterprise (ex.: https://github.example.com ou https://company.ghe.com). Se não definido, a extensão detecta github.com, *.ghe.com ou a configuração github-enterprise.uri do VS Code.",
     "config.alwaysUploadStack.description": "Sempre enviar alterações como pull requests ou merge requests empilhados. Quando ativado, o item extra 'Enviar Pilha' do menu de contexto é ocultado e todas as ações de envio enviam a pilha completa.",
     "config.uploadCommand.description": "Comando personalizado a ser executado para envio. Exemplo: 'git push'. O comando receberá o prefixo 'jj' e o sufixo '-r <revision>' ou argumentos '-r'/'-c' repetidos para envios em pilha.",
     "config.syncCommand.description": "Comando a ser executado para sincronização (com prefixo 'jj'). O padrão é 'git fetch'. Exemplo: 'sync -a'.",

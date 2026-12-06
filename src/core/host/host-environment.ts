@@ -183,6 +183,7 @@ export interface HostAuth {
         scopes: string[],
         options?: { silent?: boolean; createIfNone?: boolean; forceNewSession?: boolean },
     ): Promise<HostAuthSession | undefined>;
+    getProviderHost?(providerId: string): string | undefined;
 }
 
 export interface HostExtensions {

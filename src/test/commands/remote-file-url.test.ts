@@ -197,6 +197,29 @@ describe('remote file link commands (non-colocated TestRepo)', () => {
         expect(ctx.host.nav.clipboardText).toBe(
             `https://code.internal.org/team/service/-/blob/${pushedSha}/lib/core.ts#L4-10`,
         );
+
+        // 3. Self-hosted GitHub Enterprise SSH remote + configured github.host (or github-enterprise.uri fallback)
+        ctx.host.config.set('gitlab.host', undefined);
+        ctx.host.config.set('github.host', 'https://github.internal.corp:8443');
+        setRemoteUrl(repo.path, 'origin', 'ssh://git@github.internal.corp:2222/team/service.git');
+
+        await copyRemoteFileUrlCommand(ctx, {
+            fileUri: revUri,
+            lineRange: { startLine: 3, endLine: 6 },
+        });
+        expect(ctx.host.nav.clipboardText).toBe(
+            `https://github.internal.corp:8443/team/service/blob/${pushedSha}/lib/core.ts#L3-L6`,
+        );
+
+        ctx.host.config.set('github.host', undefined);
+        ctx.host.auth.setProviderHost('github-enterprise', 'https://github.internal.corp');
+        await copyRemoteFileUrlCommand(ctx, {
+            fileUri: revUri,
+            lineRange: { startLine: 2 },
+        });
+        expect(ctx.host.nav.clipboardText).toBe(
+            `https://github.internal.corp/team/service/blob/${pushedSha}/lib/core.ts#L2`,
+        );
     });
 
     it('warns clearly on missing remotes, files outside the repository, and directories', async () => {

@@ -960,4 +960,53 @@ test.describe('GitHub Integration E2E', () => {
         await expectBadgeLink(row1, 'PR #100', 'https://github.com/test-owner/test-repo/pull/100');
         await expectBadgeLink(row2, 'PR #101', 'https://github.com/test-owner/test-repo/pull/101');
     });
+
+    test('Detects GitHub Enterprise PRs via jj-view.github.host and authenticates with PAT', async ({ vscode }) => {
+        const repo = new TestRepo();
+        repo.init();
+        repo.addRemote('origin', `${github.url}/test-owner/test-repo.git`);
+
+        const graph: CommitDefinition[] = [
+            { label: 'base', description: 'base' },
+            { label: 'ghe-commit', parents: ['base'], description: 'GHE PR Commit', bookmarks: ['ghe-branch'] },
+        ];
+        const commits = await buildGraph(repo, graph);
+
+        github.registerPR('ghe-branch', {
+            id: 'ghe_pr_node_1',
+            number: 88,
+            state: 'OPEN',
+            mergeable: 'MERGEABLE',
+            url: `${github.url}/test-owner/test-repo/pull/88`,
+            currentRevision: commits['ghe-commit'].commitId,
+            unresolvedComments: 2,
+        });
+
+        const { page } = await vscode.openWorkspace(repo, {
+            'jj-view.codeForge.provider': 'github',
+            'jj-view.github.host': github.url,
+        });
+
+        await focusSCM(page);
+        const manageAuthButton = page.getByRole('button', { name: 'Manage Code Forge Authentication' }).first();
+        await expect(manageAuthButton).toBeVisible({ timeout: 15000 });
+        await manageAuthButton.click();
+
+        const quickPick = locateQuickInputWidget(page).filter({ visible: true });
+        await expect(locateQuickInputItem(page, 'Configure GitHub Enterprise OAuth URI')).toBeVisible();
+        await expect(locateQuickInputItem(page, 'Sign In (OAuth)')).not.toBeVisible();
+
+        await pickQuickPickItem(page, /Enter Personal Access Token/);
+        const input = await waitForQuickInput(page);
+        await input.focus();
+        await input.fill('ghp_ghe_e2e_token');
+        await input.press('Enter');
+        await expect(quickPick).not.toBeVisible();
+
+        await focusJJLog(page);
+        const row = await waitForLogCommitRow(page, 'GHE PR Commit');
+        await expectBadgeLink(row, 'PR #88', `${github.url}/test-owner/test-repo/pull/88`);
+        await expect(row.getByTitle('2 Unresolved Comments')).toBeVisible();
+        expect(github.requests.some((req) => req.url === '/api/graphql')).toBe(true);
+    });
 });

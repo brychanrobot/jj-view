@@ -155,6 +155,16 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         default: '',
     },
     {
+        key: 'github.host',
+        title: 'Github Host',
+        description:
+            "GitHub Enterprise host URL (e.g., https://github.example.com or https://company.ghe.com). If not set, the extension detects github.com, *.ghe.com, or VS Code's github-enterprise.uri setting.",
+        descriptionKey: 'config.github.host.description',
+        category: 'General',
+        type: 'string',
+        default: '',
+    },
+    {
         key: 'alwaysUploadStack',
         title: 'Always Upload Stack',
         description:
