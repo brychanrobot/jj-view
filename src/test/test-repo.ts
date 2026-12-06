@@ -99,6 +99,37 @@ export class TestRepo {
 
     static readonly getGitBinary = memoize((): string => which.sync('git'));
 
+    static readonly getJjVersion = memoize((): { major: number; minor: number; patch: number } | null => {
+        const res = cp.spawnSync(TestRepo.getJjBinary(), ['--version'], {
+            encoding: 'utf-8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
+        });
+        const match = (res.stdout || '').match(/\bjj\s+(\d+)\.(\d+)\.(\d+)/i);
+        if (!match) {
+            return null;
+        }
+        return {
+            major: Number(match[1]),
+            minor: Number(match[2]),
+            patch: Number(match[3]),
+        };
+    });
+
+    static isJjVersionAtLeast(major: number, minor: number, patch: number = 0): boolean {
+        const version = TestRepo.getJjVersion();
+        if (!version) {
+            return false;
+        }
+        if (version.major !== major) {
+            return version.major > major;
+        }
+        if (version.minor !== minor) {
+            return version.minor > minor;
+        }
+        return version.patch >= patch;
+    }
+
     public readonly path: string;
     private readonly execTmpDir: string;
     private configId?: string;
@@ -389,15 +420,15 @@ export class TestRepo {
     }
 
     bookmark(name: string, revision: string) {
-        this.exec(['bookmark', 'create', '--ignore-working-copy', name, '-r', revision]);
+        this.exec(['bookmark', 'create', name, '-r', revision]);
     }
 
     bookmarkMove(name: string, revision: string) {
-        this.exec(['bookmark', 'set', '--ignore-working-copy', name, '-r', revision]);
+        this.exec(['bookmark', 'set', name, '-r', revision]);
     }
 
     tag(name: string, revision: string) {
-        this.exec(['tag', 'set', '--ignore-working-copy', name, '-r', revision]);
+        this.exec(['tag', 'set', name, '-r', revision]);
     }
 
     abandon(revision: string) {
@@ -544,9 +575,9 @@ export class TestRepo {
         }
         for (const op of ops) {
             if (op.type === 'bookmark') {
-                this.exec(['bookmark', 'create', '--ignore-working-copy', op.name, '-r', op.revision]);
+                this.exec(['bookmark', 'create', op.name, '-r', op.revision]);
             } else if (op.type === 'tag') {
-                this.exec(['tag', 'set', '--ignore-working-copy', op.name, '-r', op.revision]);
+                this.exec(['tag', 'set', op.name, '-r', op.revision]);
             }
         }
         if (workingCopyChangeId) {
