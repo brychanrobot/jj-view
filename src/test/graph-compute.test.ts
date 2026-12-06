@@ -11,7 +11,12 @@ import { type GraphLayout, type GraphNode, isElisionRow } from '../core/webview/
 import { buildGraph, TestRepo } from './test-repo';
 
 // Helper: ASCII renderer to verify layout against jj log output
-function renderToAscii(layout: GraphLayout, headId: string): string {
+function renderToAscii(
+    layout: GraphLayout,
+    headId: string,
+    options: { verticalCrossingPriority?: boolean } = {},
+): string {
+    const verticalCrossingPriority = options.verticalCrossingPriority ?? TestRepo.isJjVersionAtLeast(0, 48, 0);
     const rows: string[] = [];
     const nodesById = new Map<string, GraphNode>(layout.nodes.map((n: GraphNode) => [n.changeId, n]));
 
@@ -357,6 +362,8 @@ function renderToAscii(layout: GraphLayout, headId: string): string {
 
                     let symbol = ' ';
                     if (up && down && !left && !right) {
+                        symbol = '│';
+                    } else if (up && down && left && right && verticalCrossingPriority) {
                         symbol = '│';
                     } else if (left && right) {
                         symbol = '─';
@@ -800,6 +807,8 @@ describe('Graph Layout Integration Tests (Real jj output)', () => {
         const generatedOutput = renderToAscii(layout, headId).trim();
 
         expect(generatedOutput).toBe(expectedOutput);
+        expect(renderToAscii(layout, headId, { verticalCrossingPriority: true })).toContain('├─│─╯');
+        expect(renderToAscii(layout, headId, { verticalCrossingPriority: false })).toContain('├───╯');
     });
 
     test('History Elision Marker', async () => {
