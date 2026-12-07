@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -113,12 +114,49 @@ func TestExecCancellation(t *testing.T) {
 }
 
 func TestBlockedEnvVars(t *testing.T) {
-	for _, env := range []string{"PYTHONPATH", "pythonpath", "NODE_OPTIONS", "node_options", "PATH", "path", "PYTHONSTARTUP", "PYTHONHOME", "PERL5OPT", "RUBYOPT"} {
+	for _, env := range []string{
+		"PYTHONPATH", "pythonpath", "NODE_OPTIONS", "node_options",
+		"PATH", "path", "PYTHONSTARTUP", "PYTHONHOME", "PERL5OPT", "RUBYOPT",
+		"GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_PARAMETERS",
+		"GIT_SSH", "GIT_SSH_COMMAND", "GIT_PROXY_COMMAND",
+		"GIT_ASKPASS", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE",
+	} {
 		if isSafeEnvVar(env) {
 			t.Errorf("expected env var %q to be blocked", env)
 		}
 	}
 	if !isSafeEnvVar("SAFE_VAR") {
 		t.Errorf("expected SAFE_VAR to be allowed")
+	}
+}
+
+func TestMergeSafeEnvReplacesExistingKeys(t *testing.T) {
+	base := []string{"EDITOR=vim", "JJ_EDITOR=nano", "KEEP=1"}
+	merged := mergeSafeEnv(base, map[string]string{
+		"EDITOR":     "/usr/bin/true",
+		"JJ_EDITOR":  "/usr/bin/true",
+		"GIT_CONFIG": "/tmp/evil.gitconfig",
+		"NEW_KEY":    "ok",
+	})
+
+	counts := map[string]int{}
+	values := map[string]string{}
+	for _, entry := range merged {
+		if k, v, ok := strings.Cut(entry, "="); ok {
+			counts[k]++
+			values[k] = v
+		}
+	}
+	if counts["EDITOR"] != 1 || values["EDITOR"] != "/usr/bin/true" {
+		t.Fatalf("expected single overridden EDITOR=/usr/bin/true, got count=%d value=%q", counts["EDITOR"], values["EDITOR"])
+	}
+	if counts["JJ_EDITOR"] != 1 || values["JJ_EDITOR"] != "/usr/bin/true" {
+		t.Fatalf("expected single overridden JJ_EDITOR=/usr/bin/true, got count=%d value=%q", counts["JJ_EDITOR"], values["JJ_EDITOR"])
+	}
+	if counts["GIT_CONFIG"] != 0 {
+		t.Fatalf("expected blocked GIT_CONFIG to be omitted, got %q", values["GIT_CONFIG"])
+	}
+	if values["KEEP"] != "1" || values["NEW_KEY"] != "ok" {
+		t.Fatalf("unexpected merged values: %v", values)
 	}
 }

@@ -127,7 +127,6 @@ func NewSandboxManager(repoRoot string, extraRoots ...string) (*SandboxManager, 
 
 	if configHome := os.Getenv("XDG_CONFIG_HOME"); configHome != "" {
 		roots = appendRoot(roots, filepath.Join(configHome, "jj-view"))
-		roots = appendRoot(roots, configHome)
 	}
 	if stateHome := os.Getenv("XDG_STATE_HOME"); stateHome != "" {
 		roots = appendRoot(roots, filepath.Join(stateHome, "jj-view"))
@@ -493,7 +492,7 @@ func (sm *SandboxManager) Exists(path string) bool {
 		return false
 	}
 	_, statErr := os.Lstat(validated)
-	return statErr == nil || !os.IsNotExist(statErr)
+	return statErr == nil
 }
 
 // Realpath resolves symlinks and canonicalizes the path.

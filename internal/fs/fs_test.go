@@ -320,3 +320,44 @@ func TestValidatePathSymlinkContainmentAndLexicalPrefix(t *testing.T) {
 		t.Fatalf("expected non-existent file through escaping intermediate symlink to be rejected")
 	}
 }
+
+func TestSandboxManager_XDGConfigHomeScopedToJJView(t *testing.T) {
+	repoDir := t.TempDir()
+	xdgConfig := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdgConfig)
+
+	jjViewCfg := filepath.Join(xdgConfig, "jj-view", "config.json")
+	unrelatedCfg := filepath.Join(xdgConfig, "gh", "hosts.yml")
+	if err := os.MkdirAll(filepath.Dir(jjViewCfg), 0755); err != nil {
+		t.Fatalf("mkdir jj-view: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(unrelatedCfg), 0755); err != nil {
+		t.Fatalf("mkdir gh: %v", err)
+	}
+	if err := os.WriteFile(jjViewCfg, []byte("{}"), 0644); err != nil {
+		t.Fatalf("write jjViewCfg: %v", err)
+	}
+	if err := os.WriteFile(unrelatedCfg, []byte("secret"), 0644); err != nil {
+		t.Fatalf("write unrelatedCfg: %v", err)
+	}
+
+	sm, err := NewSandboxManager(repoDir)
+	if err != nil {
+		t.Fatalf("NewSandboxManager: %v", err)
+	}
+	if _, err := sm.ValidatePath(jjViewCfg); err != nil {
+		t.Fatalf("expected XDG_CONFIG_HOME/jj-view/config.json to be allowed, got: %v", err)
+	}
+	if _, err := sm.ValidatePath(unrelatedCfg); err == nil {
+		t.Fatalf("expected unrelated XDG_CONFIG_HOME/gh/hosts.yml to be rejected by sandbox")
+	}
+
+	// Exists must return false on non-ENOENT stat errors (e.g. ENOTDIR when traversing through a regular file).
+	regularFile := filepath.Join(repoDir, "not-a-dir")
+	if err := os.WriteFile(regularFile, []byte("x"), 0644); err != nil {
+		t.Fatalf("write regularFile: %v", err)
+	}
+	if sm.Exists(filepath.Join(regularFile, "child")) {
+		t.Fatalf("expected Exists to return false for path traversing through a regular file")
+	}
+}
