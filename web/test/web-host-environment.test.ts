@@ -443,6 +443,47 @@ describe('WebHostEnvironment', () => {
                 });
             }
         });
+
+        it('openExternal allows http/https with noopener,noreferrer and rejects unsafe schemes', async () => {
+            const nav = new WebHostNavigation();
+            const originalWindow = globalThis.window;
+            const mockWindowOpen = vi.fn();
+
+            try {
+                globalThis.window = createMock<Window & typeof globalThis>({
+                    open: mockWindowOpen,
+                });
+
+                await nav.openExternal(Uri.parse('https://example.com/pull/123'));
+                expect(mockWindowOpen).toHaveBeenCalledWith(
+                    'https://example.com/pull/123',
+                    '_blank',
+                    'noopener,noreferrer',
+                );
+
+                mockWindowOpen.mockClear();
+                await nav.openExternal(Uri.parse('http://localhost:8080/status'));
+                expect(mockWindowOpen).toHaveBeenCalledWith(
+                    'http://localhost:8080/status',
+                    '_blank',
+                    'noopener,noreferrer',
+                );
+
+                mockWindowOpen.mockClear();
+                await expect(nav.openExternal(Uri.parse('javascript:alert(1)'))).rejects.toThrow(
+                    'Unsupported external URL scheme: javascript',
+                );
+                await expect(nav.openExternal(Uri.parse('data:text/html,<script>alert(1)</script>'))).rejects.toThrow(
+                    'Unsupported external URL scheme: data',
+                );
+                await expect(nav.openExternal(Uri.file('/etc/passwd'))).rejects.toThrow(
+                    'Unsupported external URL scheme: file',
+                );
+                expect(mockWindowOpen).not.toHaveBeenCalled();
+            } finally {
+                globalThis.window = originalWindow;
+            }
+        });
     });
 
     describe('WebHostDocuments', () => {

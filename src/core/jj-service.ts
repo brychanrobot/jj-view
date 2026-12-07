@@ -773,7 +773,7 @@ export class JjService {
     }
 
     async moveBookmark(name: string, toRevision: string): Promise<string> {
-        return this.run('bookmark', ['set', name, '-r', toRevision, '--allow-backwards'], {
+        return this.run('bookmark', ['set', '-r', toRevision, '--allow-backwards', '--', name], {
             isMutation: true,
             label: 'moveBookmark',
         });
@@ -782,7 +782,7 @@ export class JjService {
     async advanceBookmark(toRevision: string, names?: string[]): Promise<string> {
         const args = ['advance', '--to', toRevision];
         if (names && names.length > 0) {
-            args.push(...names);
+            args.push('--', ...names);
         }
         return this.run('bookmark', args, {
             isMutation: true,
@@ -791,7 +791,7 @@ export class JjService {
     }
 
     async deleteBookmark(name: string): Promise<string> {
-        return this.run('bookmark', ['delete', name], {
+        return this.run('bookmark', ['delete', '--', name], {
             isMutation: true,
             label: 'deleteBookmark',
         });
@@ -1527,13 +1527,13 @@ export class JjService {
         if (options.onto) {
             args.push('-o', options.onto);
         }
-        args.push(revision);
+        args.push('--', revision);
         return this.run('duplicate', args, { isMutation: true, label: 'duplicate' });
     }
 
     async abandon(revisions: string | string[]): Promise<string> {
         const revs = Array.isArray(revisions) ? revisions : [revisions];
-        return this.run('abandon', revs, { isMutation: true, label: 'abandon' });
+        return this.run('abandon', ['--', ...revs], { isMutation: true, label: 'abandon' });
     }
 
     async simplifyParents(revisions: string[]): Promise<string> {
@@ -1688,7 +1688,9 @@ export class JjService {
         }
 
         // Standard usage: parents are positional arguments
-        args.push(...parents);
+        if (parents.length > 0) {
+            args.push('--', ...parents);
+        }
 
         await this.run('new', args, { isMutation: true, label: 'new' });
         const output = await this.run('log', ['-r', '@', '--no-graph', '-T', 'change_id'], {
@@ -1699,10 +1701,11 @@ export class JjService {
     }
 
     async workspaceAdd(destination: string, name?: string): Promise<string> {
-        const args = [destination];
+        const args: string[] = [];
         if (name) {
-            args.push('--name', name);
+            args.push(`--name=${name}`);
         }
+        args.push('--', destination);
         return this.run('workspace', ['add', ...args], { isMutation: true, label: 'workspaceAdd' });
     }
 
@@ -1822,7 +1825,7 @@ export class JjService {
     }
 
     async resolve(revision: string): Promise<void> {
-        await this.run('new', [revision], { isMutation: true, label: 'resolve' });
+        await this.run('new', ['--', revision], { isMutation: true, label: 'resolve' });
     }
 
     async getConflictedFiles(): Promise<string[]> {
@@ -1845,7 +1848,7 @@ export class JjService {
     async describe(message: string, revision?: string): Promise<void> {
         const cmdArgs = ['-m', message];
         if (revision) {
-            cmdArgs.push(revision);
+            cmdArgs.push('--', revision);
         }
         await this.run('describe', cmdArgs, { isMutation: true, label: 'describe' });
     }
@@ -2039,7 +2042,7 @@ export class JjService {
     }
 
     async edit(revision: string): Promise<string> {
-        return this.run('edit', [revision], { isMutation: true, label: 'edit' });
+        return this.run('edit', ['--', revision], { isMutation: true, label: 'edit' });
     }
 
     async showDetails(revision: string): Promise<string> {
