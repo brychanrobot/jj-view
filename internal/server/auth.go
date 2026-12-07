@@ -74,12 +74,7 @@ func (s *Server) isOriginAllowed(origin string, reqHost ...string) bool {
 		return true
 	}
 	if origin == "null" {
-		return true
-	}
-	// In sidecar mode, all requests are gated by the sidecar UI token (ANTIGRAVITY_SIDECAR_UI_TOKEN).
-	// Allow any origin so the sidecar works across Antigravity Web, Desktop, proxies, and tunnels.
-	if s.cfg.SidecarToken != "" {
-		return true
+		return false
 	}
 
 	parsedOrigin, err := url.Parse(origin)
@@ -94,7 +89,10 @@ func (s *Server) isOriginAllowed(origin string, reqHost ...string) bool {
 		return false
 	}
 	originHost := strings.ToLower(parsedOrigin.Hostname())
-	if originHost == "localhost" || originHost == "127.0.0.1" || originHost == "::1" || originHost == strings.ToLower(s.cfg.Host) {
+	if originHost == "" {
+		return false
+	}
+	if originHost == "localhost" || originHost == "127.0.0.1" || originHost == "::1" || (s.cfg.Host != "" && originHost == strings.ToLower(s.cfg.Host)) {
 		return true
 	}
 	for _, rh := range reqHost {
@@ -131,14 +129,11 @@ func originHostMatches(originHost, pattern string) bool {
 }
 
 func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Add("Vary", "Origin")
 	origin := r.Header.Get("Origin")
-	if s.isOriginAllowed(origin, r.Host) {
-		if origin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", origin)
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-		} else {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-		}
+	if origin != "" && s.isOriginAllowed(origin, r.Host) {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Sidecar-Token, X-CSRF-Token, X-Antigravity-CSRF-Token, Cache-Control, X-Client-ID")
 		w.Header().Set("Access-Control-Allow-Private-Network", "true")

@@ -82,13 +82,13 @@ func TestAuth_AuthenticateRequest(t *testing.T) {
 			allowed: true,
 		},
 		{
-			name: "URL query param token",
-			req:  httptest.NewRequest(http.MethodGet, "/?token=session-token-xyz", nil),
+			name:    "URL query param token",
+			req:     httptest.NewRequest(http.MethodGet, "/?token=session-token-xyz", nil),
 			allowed: true,
 		},
 		{
-			name: "URL query param sidecar_token",
-			req:  httptest.NewRequest(http.MethodGet, "/?sidecar_token=sidecar-token-abc", nil),
+			name:    "URL query param sidecar_token",
+			req:     httptest.NewRequest(http.MethodGet, "/?sidecar_token=sidecar-token-abc", nil),
 			allowed: true,
 		},
 		{
@@ -218,18 +218,24 @@ func TestAuth_IsOriginAllowed(t *testing.T) {
 		},
 	}
 
-	// 1. Empty and "null" origin
+	// 1. Empty origin is allowed (same-origin GETs / server-side proxies), while "null" is rejected
 	if !srv.isOriginAllowed("") {
 		t.Errorf("empty origin should be allowed")
 	}
-	if !srv.isOriginAllowed("null") {
-		t.Errorf("null origin should be allowed")
+	if srv.isOriginAllowed("null") {
+		t.Errorf("null origin should be rejected")
 	}
 
-	// 2. Sidecar mode allows any origin
+	// 2. Sidecar mode enforces the same origin allowlist (no arbitrary wildcard bypass)
 	srvSidecar := &Server{cfg: Config{SidecarToken: "token-active"}}
-	if !srvSidecar.isOriginAllowed("https://random-untrusted.com") {
-		t.Errorf("sidecar mode should allow any origin")
+	if srvSidecar.isOriginAllowed("https://random-untrusted.com") {
+		t.Errorf("sidecar mode should reject untrusted origins")
+	}
+	if !srvSidecar.isOriginAllowed("https://sidecar-gateway.example.com", "sidecar-gateway.example.com") {
+		t.Errorf("sidecar mode should allow same-host reverse-proxy origin")
+	}
+	if srvSidecar.isOriginAllowed("http://") {
+		t.Errorf("hostless origin should be rejected")
 	}
 
 	// 3. Webview schemes allowed
@@ -307,15 +313,15 @@ func TestAuth_ApplyCORS(t *testing.T) {
 		t.Errorf("Access-Control-Allow-Private-Network = %q, want true", got)
 	}
 
-	// 2. Allowed origin without Origin header (local request)
+	// 2. Request without Origin header does not emit wildcard CORS headers
 	w2 := httptest.NewRecorder()
 	r2 := httptest.NewRequest(http.MethodGet, "/api/rpc", nil)
 	srv.applyCORS(w2, r2)
-	if got := w2.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Errorf("Access-Control-Allow-Origin = %q, want *", got)
+	if got := w2.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("Access-Control-Allow-Origin = %q, want empty when no Origin header is sent", got)
 	}
 	if got := w2.Header().Get("Access-Control-Allow-Credentials"); got != "" {
-		t.Errorf("Access-Control-Allow-Credentials should not be set when origin is wildcard")
+		t.Errorf("Access-Control-Allow-Credentials should not be set when no Origin header is sent")
 	}
 
 	// 3. Disallowed origin

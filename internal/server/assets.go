@@ -227,22 +227,21 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 			stat, statErr := file.Stat()
 			_ = file.Close()
 			if statErr == nil && !stat.IsDir() {
-				token := r.URL.Query().Get("token")
-				if token == "" {
-					token = s.activeAuthToken()
-				}
-				if strings.HasSuffix(cleanPath, ".css") && token != "" {
-					cssBytes, readErr := web.FS.ReadFile(trimmed)
-					if readErr == nil {
-						rewritten := rewriteCSSFontURLs(string(cssBytes), token)
-						if r.URL.Query().Get("v") != "" {
-							w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-						} else {
-							w.Header().Set("Cache-Control", "private, max-age=86400")
+				if strings.HasSuffix(cleanPath, ".css") && s.authenticateRequest(r) {
+					token := s.activeAuthToken()
+					if token != "" {
+						cssBytes, readErr := web.FS.ReadFile(trimmed)
+						if readErr == nil {
+							rewritten := rewriteCSSFontURLs(string(cssBytes), token)
+							if r.URL.Query().Get("v") != "" {
+								w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+							} else {
+								w.Header().Set("Cache-Control", "private, max-age=86400")
+							}
+							w.Header().Set("Content-Type", "text/css; charset=utf-8")
+							_, _ = w.Write([]byte(rewritten))
+							return
 						}
-						w.Header().Set("Content-Type", "text/css; charset=utf-8")
-						_, _ = w.Write([]byte(rewritten))
-						return
 					}
 				}
 
@@ -259,21 +258,12 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// In sidecar mode, allow loading the root UI without an explicit token so iframes
-	// can load index.html and receive the session token and fresh cookie.
-	// If an explicit token is provided, it must be valid.
-	hasExplicitToken := r.Header.Get("X-Sidecar-Token") != "" ||
-		r.Header.Get("Authorization") != "" ||
-		r.URL.Query().Get("token") != "" ||
-		r.URL.Query().Get("sidecar_token") != ""
-
-	if s.cfg.SidecarToken != "" {
-		if hasExplicitToken && !s.authenticateRequest(r) {
-			http.Error(w, "Unauthorized: invalid session token", http.StatusUnauthorized)
-			return
-		}
-	} else if !s.authenticateRequest(r) {
+	if !s.authenticateRequest(r) {
 		http.Error(w, "Unauthorized: missing or invalid session token", http.StatusUnauthorized)
+		return
+	}
+	if origin := r.Header.Get("Origin"); origin != "" && !s.isOriginAllowed(origin, r.Host) {
+		http.Error(w, "Forbidden: origin not allowed", http.StatusForbidden)
 		return
 	}
 
@@ -327,9 +317,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if titleRepo == "" {
 		titleRepo = s.cfg.RepoRoot
 	}
-	injected := fmt.Sprintf("<script>window.__JJ_VIEW_CONFIG__ = %s;</script>\n%s</head>", string(configJSON), importMapScript)
+	configScript := fmt.Sprintf("<script>window.__JJ_VIEW_CONFIG__ = %s;</script>\n", string(configJSON))
 	renderedHTML := strings.Replace(string(content), "<title>JJ View</title>", "<title>"+html.EscapeString(formatInitialWindowTitle(titleRepo))+"</title>", 1)
-	renderedHTML = strings.Replace(renderedHTML, "</head>", injected, 1)
+	if strings.Contains(renderedHTML, `<script src="/preload.js"></script>`) {
+		renderedHTML = strings.Replace(renderedHTML, `<script src="/preload.js"></script>`, configScript+`    <script src="/preload.js"></script>`, 1)
+		if importMapScript != "" {
+			renderedHTML = strings.Replace(renderedHTML, "</head>", importMapScript+"</head>", 1)
+		}
+	} else {
+		renderedHTML = strings.Replace(renderedHTML, "</head>", configScript+importMapScript+"</head>", 1)
+	}
 
 	for _, asset := range []string{
 		"/dist/codicons/codicon.css",
