@@ -8,12 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
+
+const maxSidecarBodyBytes = 1 << 20 // 1 MiB
 
 func (s *Server) handleSidecarProxy(w http.ResponseWriter, r *http.Request) {
 	s.applyCORS(w, r)
@@ -29,13 +34,25 @@ func (s *Server) handleSidecarProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if origin := r.Header.Get("Origin"); origin != "" && !s.isOriginAllowed(origin, r.Host) {
+		http.Error(w, "Forbidden: origin not allowed", http.StatusForbidden)
+		return
+	}
+	if !s.verifyCSRF(r) {
+		http.Error(w, "Forbidden: invalid CSRF token", http.StatusForbidden)
+		return
+	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxSidecarBodyBytes)
 	reqMap := make(map[string]any)
-	if r.ContentLength > 0 {
-		if err := json.NewDecoder(r.Body).Decode(&reqMap); err != nil {
-			http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+	if err := json.NewDecoder(r.Body).Decode(&reqMap); err != nil && !errors.Is(err, io.EOF) {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
+		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+		return
 	}
 
 	var args []string
@@ -48,10 +65,20 @@ func (s *Server) handleSidecarProxy(w http.ResponseWriter, r *http.Request) {
 		title, _ := reqMap["title"].(string)
 		projectID, _ = reqMap["projectId"].(string)
 
+		if strings.TrimSpace(msg) == "" {
+			http.Error(w, "Missing required field: message", http.StatusBadRequest)
+			return
+		}
+		if strings.HasPrefix(convID, "-") {
+			http.Error(w, "Invalid conversationId", http.StatusBadRequest)
+			return
+		}
+
 		args = []string{"send-message"}
 		if title != "" {
-			args = append(args, "--title", title)
+			args = append(args, "--title="+title)
 		}
+		args = append(args, "--")
 		if convID != "" {
 			args = append(args, convID)
 		}
@@ -63,19 +90,34 @@ func (s *Server) handleSidecarProxy(w http.ResponseWriter, r *http.Request) {
 		title, _ := reqMap["title"].(string)
 		projectID, _ = reqMap["projectId"].(string)
 
+		if strings.TrimSpace(msg) == "" {
+			http.Error(w, "Missing required field: message", http.StatusBadRequest)
+			return
+		}
+		if strings.HasPrefix(model, "-") {
+			http.Error(w, "Invalid model", http.StatusBadRequest)
+			return
+		}
+
 		args = []string{"new-conversation"}
 		if model != "" {
-			args = append(args, "--model", model)
+			args = append(args, "--model="+model)
 		}
 		if title != "" {
-			args = append(args, "--title", title)
+			args = append(args, "--title="+title)
 		}
-		args = append(args, msg)
+		args = append(args, "--", msg)
 
 	case "/_sidecar/get-conversation-metadata":
 		convID, _ := reqMap["conversationId"].(string)
+		if strings.HasPrefix(convID, "-") || convID == "help" {
+			http.Error(w, "Invalid conversationId", http.StatusBadRequest)
+			return
+		}
 		args = []string{"get-conversation-metadata"}
 		if convID != "" {
+			// get-conversation-metadata takes a positional conversationId without
+			// a "--" separator (leading "-" is rejected above).
 			args = append(args, convID)
 		}
 
@@ -111,14 +153,27 @@ func (s *Server) runAgentAPI(ctx context.Context, projectID string, args []strin
 	}
 
 	cmd := exec.CommandContext(ctx, agentAPIPath, args...)
-	cmd.Env = os.Environ()
+	baseEnv := os.Environ()
 	if projectID != "" {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("ANTIGRAVITY_PROJECT_ID=%s", projectID))
+		filtered := make([]string, 0, len(baseEnv)+1)
+		for _, kv := range baseEnv {
+			if k, _, ok := strings.Cut(kv, "="); ok {
+				if (runtime.GOOS == "windows" && strings.EqualFold(k, "ANTIGRAVITY_PROJECT_ID")) ||
+					k == "ANTIGRAVITY_PROJECT_ID" {
+					continue
+				}
+			}
+			filtered = append(filtered, kv)
+		}
+		cmd.Env = append(filtered, fmt.Sprintf("ANTIGRAVITY_PROJECT_ID=%s", projectID))
+	} else {
+		cmd.Env = baseEnv
 	}
 
 	out, err := cmd.Output()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
 			return nil, fmt.Errorf("agentapi failed: %s", string(exitErr.Stderr))
 		}
 		return nil, fmt.Errorf("failed to execute agentapi: %w", err)

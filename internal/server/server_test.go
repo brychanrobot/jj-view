@@ -879,24 +879,14 @@ func TestSidecarTokenAndOriginValidation(t *testing.T) {
 		t.Fatalf("expected 200 OK with ?sidecar_token=, got %d", respQuery.StatusCode)
 	}
 
-	// 2b. Root UI load without token in sidecar mode (e.g. host iframe navigation)
+	// 2b. Unauthenticated root UI load in sidecar mode is rejected (prevents cross-origin token leak)
 	respNoToken, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", srv.Port()))
 	if err != nil {
 		t.Fatalf("request without token failed: %v", err)
 	}
 	defer respNoToken.Body.Close()
-	if respNoToken.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 OK without token in sidecar mode, got %d", respNoToken.StatusCode)
-	}
-	hasCookie := false
-	for _, c := range respNoToken.Cookies() {
-		if c.Name == "jj_view_token" && c.Value == srv.cfg.SidecarToken {
-			hasCookie = true
-			break
-		}
-	}
-	if !hasCookie {
-		t.Fatalf("expected jj_view_token cookie set on root load in sidecar mode")
+	if respNoToken.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized without token in sidecar mode, got %d", respNoToken.StatusCode)
 	}
 
 	// 3. Reject invalid sidecar token
@@ -911,7 +901,7 @@ func TestSidecarTokenAndOriginValidation(t *testing.T) {
 	}
 	badResp.Body.Close()
 
-	// 4. Endpoint /api/rpc with ?sidecar_token=... and Origin: null
+	// 4. Endpoint /api/rpc with ?sidecar_token=... and Origin: null is rejected
 	rpcURL := fmt.Sprintf("http://127.0.0.1:%d/api/rpc?sidecar_token=test-sidecar-token-xyz", srv.Port())
 	nullOriginReq, _ := http.NewRequest(http.MethodPost, rpcURL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"system.info"}`))
 	nullOriginReq.Header.Set("Content-Type", "application/json")
@@ -921,8 +911,8 @@ func TestSidecarTokenAndOriginValidation(t *testing.T) {
 		t.Fatalf("failed to call /api/rpc with sidecar token: %v", err)
 	}
 	defer resNull.Body.Close()
-	if resNull.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 OK for /api/rpc with Origin null, got %d", resNull.StatusCode)
+	if resNull.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for /api/rpc with Origin null, got %d", resNull.StatusCode)
 	}
 }
 
@@ -1054,7 +1044,7 @@ func TestOriginValidationAndPNAHeaders(t *testing.T) {
 		t.Fatalf("expected 200 OK for allow-listed origin RPC, got %d", rpcResp.StatusCode)
 	}
 
-	// 3. Sidecar mode allows any origin
+	// 3. Sidecar mode rejects arbitrary untrusted origins while permitting same-host proxy origins
 	sidecarSrv, err := NewServer(Config{
 		Host:         "127.0.0.1",
 		Port:         0,
@@ -1081,8 +1071,22 @@ func TestOriginValidationAndPNAHeaders(t *testing.T) {
 		t.Fatalf("failed to call sidecar rpc with arbitrary origin: %v", err)
 	}
 	defer sResp.Body.Close()
-	if sResp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 OK for sidecar rpc with arbitrary origin, got %d", sResp.StatusCode)
+	if sResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for sidecar rpc with arbitrary untrusted origin, got %d", sResp.StatusCode)
+	}
+
+	// Same-host reverse-proxied origin (preserved by sidecar gateway) is allowed
+	sameHostReq, _ := http.NewRequest(http.MethodPost, sidecarRPCURL, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"system.info"}`))
+	sameHostReq.Host = "sidecar-gateway.example.com"
+	sameHostReq.Header.Set("Content-Type", "application/json")
+	sameHostReq.Header.Set("Origin", "https://sidecar-gateway.example.com")
+	sameHostResp, err := client.Do(sameHostReq)
+	if err != nil {
+		t.Fatalf("failed to call sidecar rpc with same-host proxy origin: %v", err)
+	}
+	defer sameHostResp.Body.Close()
+	if sameHostResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK for sidecar rpc with same-host proxy origin, got %d", sameHostResp.StatusCode)
 	}
 }
 

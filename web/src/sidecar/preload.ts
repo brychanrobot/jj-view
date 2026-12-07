@@ -91,12 +91,62 @@ function applyBodyStyles(): void {
         'var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)';
 }
 
-function createSecureFetch(token: string): (url: RequestInfo | URL, options?: RequestInit) => Promise<Response> {
+function resolveSidecarToken(initialToken: string): string {
+    if (initialToken) {
+        return initialToken;
+    }
+    if (typeof window === 'undefined') {
+        return '';
+    }
+    const cfg = window.__JJ_VIEW_CONFIG__;
+    return cfg?.sidecarToken || cfg?.token || '';
+}
+
+function resolveCsrfToken(): string {
+    if (typeof window === 'undefined') {
+        return '';
+    }
+    return window.__JJ_VIEW_CONFIG__?.csrfToken || '';
+}
+
+function isSameOriginUrl(url: RequestInfo | URL): boolean {
+    const rawUrl = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+    const origin = typeof window !== 'undefined' ? window.location?.origin : undefined;
+
+    try {
+        if (origin && origin !== 'null') {
+            const resolved = new URL(rawUrl, origin);
+            return (resolved.protocol === 'http:' || resolved.protocol === 'https:') && resolved.origin === origin;
+        }
+        // Opaque ("null") or non-browser origin: only strictly relative URLs that
+        // resolve identically against two distinct sentinel origins are safe.
+        return (
+            new URL(rawUrl, 'https://a.invalid').origin === 'https://a.invalid' &&
+            new URL(rawUrl, 'https://b.invalid').origin === 'https://b.invalid'
+        );
+    } catch {
+        return false;
+    }
+}
+
+export function createSecureFetch(
+    initialToken: string,
+): (url: RequestInfo | URL, options?: RequestInit) => Promise<Response> {
     return (url: RequestInfo | URL, options: RequestInit = {}): Promise<Response> => {
-        const headers = new Headers(options.headers || {});
-        headers.set('Content-Type', 'application/json');
-        if (token) {
-            headers.set('X-Sidecar-Token', token);
+        const baseHeaders = options.headers ?? (url instanceof Request ? url.headers : undefined);
+        const headers = new Headers(baseHeaders);
+        if (isSameOriginUrl(url)) {
+            if (!headers.has('Content-Type')) {
+                headers.set('Content-Type', 'application/json');
+            }
+            const token = resolveSidecarToken(initialToken);
+            if (token) {
+                headers.set('X-Sidecar-Token', token);
+            }
+            const csrfToken = resolveCsrfToken();
+            if (csrfToken) {
+                headers.set('X-CSRF-Token', csrfToken);
+            }
         }
         return fetch(url, { ...options, headers });
     };

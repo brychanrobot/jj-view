@@ -208,11 +208,12 @@ func TestAssets_HandleIndex(t *testing.T) {
 		t.Fatalf("unauthenticated GET / expected 401, got %d", recUnauth.Code)
 	}
 
-	// 3. Sidecar mode allows unauthenticated root UI load
+	// 3. Sidecar mode requires authentication on root UI load (gateway injects X-Sidecar-Token)
 	srvSidecar := &Server{
 		cfg: Config{
 			SessionToken: "session-secret",
 			SidecarToken: "sidecar-secret",
+			CSRFToken:    "csrf-secret",
 			Port:         8080,
 			RepoRoot:     "/my/repo",
 		},
@@ -222,8 +223,22 @@ func TestAssets_HandleIndex(t *testing.T) {
 	reqSidecarUnauth := httptest.NewRequest(http.MethodGet, "/", nil)
 	recSidecarUnauth := httptest.NewRecorder()
 	srvSidecar.handleIndex(recSidecarUnauth, reqSidecarUnauth)
-	if recSidecarUnauth.Code != http.StatusOK {
-		t.Fatalf("sidecar GET / without explicit token expected 200, got %d", recSidecarUnauth.Code)
+	if recSidecarUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("sidecar GET / without token expected 401, got %d", recSidecarUnauth.Code)
+	}
+
+	reqSidecarAuth := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqSidecarAuth.Header.Set("X-Sidecar-Token", "sidecar-secret")
+	recSidecarAuth := httptest.NewRecorder()
+	srvSidecar.handleIndex(recSidecarAuth, reqSidecarAuth)
+	if recSidecarAuth.Code != http.StatusOK {
+		t.Fatalf("sidecar GET / with X-Sidecar-Token expected 200, got %d", recSidecarAuth.Code)
+	}
+	sidecarHTML := recSidecarAuth.Body.String()
+	cfgIdx := strings.Index(sidecarHTML, "window.__JJ_VIEW_CONFIG__")
+	preloadIdx := strings.Index(sidecarHTML, `/preload.js`)
+	if cfgIdx < 0 || preloadIdx < 0 || cfgIdx > preloadIdx {
+		t.Errorf("expected window.__JJ_VIEW_CONFIG__ to be injected before /preload.js (cfgIdx=%d, preloadIdx=%d)", cfgIdx, preloadIdx)
 	}
 
 	// 4. Authenticated GET / injects config, cookie, and asset queries
@@ -277,7 +292,17 @@ func TestAssets_HandleIndex(t *testing.T) {
 		t.Fatalf("expected jj_view_token cookie with value session-secret, got %v", foundCookie)
 	}
 
-	// 5. Static CSS file rewritten with font URLs
+	// 5. Static CSS file rewritten with font URLs only when authenticated
+	cssUnauthReq := httptest.NewRequest(http.MethodGet, "/dist/codicons/codicon.css", nil)
+	cssUnauthRec := httptest.NewRecorder()
+	srv.handleIndex(cssUnauthRec, cssUnauthReq)
+	if cssUnauthRec.Code != http.StatusOK {
+		t.Fatalf("unauthenticated GET /dist/codicons/codicon.css expected 200, got %d", cssUnauthRec.Code)
+	}
+	if strings.Contains(cssUnauthRec.Body.String(), "session-secret") {
+		t.Errorf("unauthenticated CSS response must not leak session token")
+	}
+
 	cssReq := httptest.NewRequest(http.MethodGet, "/dist/codicons/codicon.css?token=session-secret", nil)
 	cssRec := httptest.NewRecorder()
 	srv.handleIndex(cssRec, cssReq)
