@@ -37,10 +37,13 @@ var blockedEnvPrefixes = []string{
 	"LD_",
 	"DYLD_",
 	"GIT_EXTERNAL_DIFF",
-	"GIT_SSH_COMMAND",
+	"GIT_SSH",
+	"GIT_PROXY_COMMAND",
 	"GIT_EXEC_PATH",
-	"GIT_CONFIG_",
+	"GIT_CONFIG",
 	"GIT_PAGER",
+	"GIT_ASKPASS",
+	"SSH_ASKPASS",
 	"JJ_CONFIG",
 	"JJ_PAGER",
 	"BASH_ENV",
@@ -222,6 +225,61 @@ func isSafeEnvVar(key string) bool {
 	return true
 }
 
+func envKeyLookup(key string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(key)
+	}
+	return key
+}
+
+// mergeSafeEnv merges allowed overrides into baseEnv, replacing any existing
+// entries with the same key (case-insensitively on Windows) rather than
+// appending duplicate keys behind the inherited values.
+func mergeSafeEnv(baseEnv []string, overrides map[string]string) []string {
+	if len(overrides) == 0 {
+		result := make([]string, len(baseEnv))
+		copy(result, baseEnv)
+		return result
+	}
+
+	safeOverrides := make(map[string]string, len(overrides))
+	for k, v := range overrides {
+		if k == "" || strings.ContainsRune(k, '=') || !isSafeEnvVar(k) {
+			continue
+		}
+		lk := envKeyLookup(k)
+		safeOverrides[lk] = fmt.Sprintf("%s=%s", k, v)
+	}
+	if len(safeOverrides) == 0 {
+		result := make([]string, len(baseEnv))
+		copy(result, baseEnv)
+		return result
+	}
+
+	result := make([]string, 0, len(baseEnv)+len(safeOverrides))
+	applied := make(map[string]bool, len(safeOverrides))
+	for _, entry := range baseEnv {
+		eq := strings.IndexByte(entry, '=')
+		if eq > 0 {
+			lk := envKeyLookup(entry[:eq])
+			if replacement, ok := safeOverrides[lk]; ok {
+				if !applied[lk] {
+					result = append(result, replacement)
+					applied[lk] = true
+				}
+				continue
+			}
+		}
+		result = append(result, entry)
+	}
+	for lk, replacement := range safeOverrides {
+		if !applied[lk] {
+			result = append(result, replacement)
+		}
+	}
+	return result
+}
+
 // ExecFile executes a whitelisted process with the given parameters and context.
 func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult, error) {
 	binPath, err := m.isAllowedExecutable(params.File)
@@ -241,13 +299,9 @@ func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult,
 		cmd.Dir = params.Cwd
 	}
 
-	// Setup environment, filtering out unsafe variables
-	cmd.Env = os.Environ()
-	for k, v := range params.Env {
-		if isSafeEnvVar(k) {
-			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
-		}
-	}
+	// Setup environment, filtering out unsafe variables and replacing any
+	// existing keys so POSIX getenv sees the override rather than the inherited value.
+	cmd.Env = mergeSafeEnv(os.Environ(), params.Env)
 
 	maxBuf := params.MaxBuffer
 	if maxBuf <= 0 {
