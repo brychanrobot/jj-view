@@ -13,9 +13,16 @@
 #       as the new state of the revision.
 #
 
+if [ "$#" -lt 2 ]; then
+    exit 1
+fi
 left=$1
 right=$2
 shift 2
+
+if [ $(($# % 2)) -ne 0 ]; then
+    exit 1
+fi
 
 while [ "$#" -gt 0 ]; do
     tmp_file="$1"
@@ -23,9 +30,9 @@ while [ "$#" -gt 0 ]; do
     shift 2
 
     dest_path="$right/$dest_file"
-    dest_dir=$(dirname "$dest_path")
-    
-    mkdir -p "$dest_dir"
-    cp "$tmp_file" "$dest_path"
+    dest_dir=$(dirname -- "$dest_path")
+
+    mkdir -p -- "$dest_dir" || exit 1
+    cp -- "$tmp_file" "$dest_path" || exit 1
 done
 exit 0

@@ -487,9 +487,14 @@ export class WebHostNavigation implements HostNavigation {
     }
 
     public async openExternal(target: Uri): Promise<void> {
-        if (typeof window !== 'undefined') {
-            window.open(target.toString(), '_blank');
+        if (typeof window === 'undefined') {
+            return;
         }
+        const scheme = target.scheme.toLowerCase();
+        if (scheme !== 'http' && scheme !== 'https') {
+            throw new Error(`Unsupported external URL scheme: ${target.scheme}`);
+        }
+        window.open(target.toString(), '_blank', 'noopener,noreferrer');
     }
 
     public async copyToClipboard(text: string): Promise<void> {
