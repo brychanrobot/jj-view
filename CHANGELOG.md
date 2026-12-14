@@ -1,5 +1,40 @@
 # Changelog
 
+## 4.1.0
+
+### Features
+
+#### Common
+
+- **GitHub Enterprise**:
+    - Add native support for GitHub Enterprise Server (via `jj-view.github.host` or VS Code's `github-enterprise.uri`) and GitHub Enterprise Cloud (`*.ghe.com`), including PR status, comments, stack operations, and remote file links.
+    - Isolate authentication and credentials per host, with support for `JJ_VIEW_GITHUB_ENTERPRISE_TOKEN` and VS Code's GitHub Enterprise OAuth provider.
+
+#### VS Code
+
+- **Remote File Links**:
+    - Add `Open File on Remote` and `Copy Remote File Link` to the editor line number context menu (#713).
+
+### Fixes
+
+#### Common
+
+- **Security**:
+    - Harden Jujutsu CLI argument handling to prevent user-controlled inputs from being interpreted as flags.
+
+#### Web
+
+- **Standalone Server & Updates**:
+    - Periodically check for new releases in the background so long-lived web and sidecar sessions receive update notifications without manual reloads.
+    - Fix an SSE reconnect race where a reconnecting client could close an active session.
+- **Security**:
+    - Harden standalone and sidecar daemon authentication, CORS/CSRF validation, external URL handling, filesystem sandboxing, and subprocess environment filtering.
+
+### Chores & Internal
+
+- **Testing**:
+    - Update test helpers and graph layout tests for `jj 0.48.0` compatibility.
+
 ## 4.0.0
 
 ### Breaking Changes
