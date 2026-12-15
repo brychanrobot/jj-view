@@ -12,7 +12,7 @@ interface Props {
 
 let { tag, style = '' }: Props = $props();
 
-const accentColor = 'var(--vscode-charts-green)';
+const accentColor = 'var(--vscode-jjView-tagPill)';
 const backgroundColor = `color-mix(in srgb, ${accentColor}, transparent 90%)`;
 const borderColor = `color-mix(in srgb, ${accentColor}, transparent 50%)`;
 </script>
@@ -24,6 +24,3 @@ const borderColor = `color-mix(in srgb, ${accentColor}, transparent 50%)`;
     <span aria-hidden="true" class="codicon codicon-tag"></span>
     <span class="pill-label">{tag}</span>
 </BasePill>
-
-
-

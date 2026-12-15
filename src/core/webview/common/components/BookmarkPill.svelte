@@ -14,7 +14,9 @@ interface Props {
 let { bookmark, style = '' }: Props = $props();
 
 let displayName = $derived(bookmark.remote ? `${bookmark.name}@${bookmark.remote}` : bookmark.name);
-let accentColor = $derived(bookmark.remote ? 'var(--vscode-charts-purple)' : 'var(--vscode-charts-blue)');
+let accentColor = $derived(
+    bookmark.remote ? 'var(--vscode-jjView-bookmarkRemote)' : 'var(--vscode-jjView-bookmarkLocal)',
+);
 let backgroundColor = $derived(`color-mix(in srgb, ${accentColor}, transparent 90%)`);
 let borderColor = $derived(`color-mix(in srgb, ${accentColor}, transparent 50%)`);
 
@@ -49,4 +51,3 @@ let vscodeContext = $derived(
         flex-shrink: 1;
     }
 </style>
-

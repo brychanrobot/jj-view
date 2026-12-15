@@ -60,7 +60,7 @@ export const REBASE_BRANCH_MODIFIER: DragActionModifier = {
     get shortcutHint() {
         return t('Default');
     },
-    accentColor: 'var(--vscode-charts-blue)',
+    accentColor: 'var(--vscode-jjView-dragBranch)',
     priority: 0,
     includesDescendants: true,
     matches: () => true,
@@ -85,7 +85,7 @@ export const REBASE_REVISION_MODIFIER: DragActionModifier = {
         return t('Rebase revision here');
     },
     shortcutHint: 'R',
-    accentColor: 'var(--vscode-charts-orange)',
+    accentColor: 'var(--vscode-jjView-dragRevision)',
     priority: 10,
     matches: (keys) => keys.r,
     buildMessagePayload: (sourceChangeId, targetChangeId) => ({
@@ -109,7 +109,7 @@ export const SQUASH_INTO_MODIFIER: DragActionModifier = {
         return t('Squash into target here');
     },
     shortcutHint: 'S',
-    accentColor: 'var(--vscode-charts-purple)',
+    accentColor: 'var(--vscode-jjView-dragSquash)',
     priority: 10,
     matches: (keys) => keys.s && !keys.shift,
     buildMessagePayload: (sourceChangeId, targetChangeId) => ({
@@ -133,7 +133,7 @@ export const SQUASH_ONTO_MODIFIER: DragActionModifier = {
         return t('Squash onto target here');
     },
     shortcutHint: 'Shift + S',
-    accentColor: 'var(--vscode-charts-magenta)',
+    accentColor: 'var(--vscode-jjView-dragSquash)',
     priority: 20,
     matches: (keys) => keys.shift && keys.s,
     buildMessagePayload: (sourceChangeId, targetChangeId) => ({
@@ -157,7 +157,7 @@ export const DUPLICATE_MODIFIER: DragActionModifier = {
         return t('Duplicate onto target here');
     },
     shortcutHint: 'D',
-    accentColor: 'var(--vscode-charts-green)',
+    accentColor: 'var(--vscode-jjView-dragDuplicate)',
     priority: 10,
     matches: (keys) => keys.d,
     buildMessagePayload: (sourceChangeId, targetChangeId) => ({
@@ -181,7 +181,7 @@ export const MERGE_MODIFIER: DragActionModifier = {
         return t('Merge with target here');
     },
     shortcutHint: 'M',
-    accentColor: 'var(--vscode-charts-yellow)',
+    accentColor: 'var(--vscode-jjView-dragMerge)',
     priority: 10,
     matches: (keys) => keys.m,
     buildMessagePayload: (sourceChangeId, targetChangeId) => ({
@@ -205,7 +205,7 @@ export const INSERT_AFTER_REVISION_MODIFIER: DragActionModifier = {
         return t('Insert revision after here');
     },
     shortcutHint: 'A',
-    accentColor: 'var(--vscode-charts-orange)',
+    accentColor: 'var(--vscode-jjView-dragRevision)',
     priority: 10,
     matches: (keys) => keys.a && !keys.shift,
     buildMessagePayload: (sourceChangeId, targetChangeId) => ({
@@ -234,7 +234,7 @@ export const INSERT_AFTER_BRANCH_MODIFIER: DragActionModifier = {
         return t('Insert branch after here');
     },
     shortcutHint: 'Shift + A',
-    accentColor: 'var(--vscode-charts-blue)',
+    accentColor: 'var(--vscode-jjView-dragBranch)',
     priority: 20,
     includesDescendants: true,
     matches: (keys) => keys.a && keys.shift,
@@ -264,7 +264,7 @@ export const INSERT_BEFORE_REVISION_MODIFIER: DragActionModifier = {
         return t('Insert revision before here');
     },
     shortcutHint: 'B',
-    accentColor: 'var(--vscode-charts-orange)',
+    accentColor: 'var(--vscode-jjView-dragRevision)',
     priority: 10,
     matches: (keys) => keys.b && !keys.shift,
     buildMessagePayload: (sourceChangeId, targetChangeId) => ({
@@ -293,7 +293,7 @@ export const INSERT_BEFORE_BRANCH_MODIFIER: DragActionModifier = {
         return t('Insert branch before here');
     },
     shortcutHint: 'Shift + B',
-    accentColor: 'var(--vscode-charts-blue)',
+    accentColor: 'var(--vscode-jjView-dragBranch)',
     priority: 20,
     includesDescendants: true,
     matches: (keys) => keys.b && keys.shift,

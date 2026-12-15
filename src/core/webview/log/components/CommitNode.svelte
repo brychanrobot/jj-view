@@ -139,24 +139,24 @@ const isDraggingThis = $derived(
 const backgroundColor = $derived.by(() => {
     if (isSelected) {
         if (isConflict) {
-            return 'color-mix(in srgb, var(--vscode-list-inactiveSelectionBackground), var(--vscode-charts-red) 20%)';
+            return 'color-mix(in srgb, var(--vscode-list-inactiveSelectionBackground), var(--vscode-jjView-conflictForeground) 20%)';
         }
         return 'var(--vscode-list-inactiveSelectionBackground)';
     }
     if (isHovered || isOver || isHighlighted) {
         if (isConflict) {
-            return 'color-mix(in srgb, transparent, var(--vscode-charts-red) 20%)';
+            return 'color-mix(in srgb, transparent, var(--vscode-jjView-conflictForeground) 20%)';
         }
         if (commit.is_divergent) {
-            return 'color-mix(in srgb, transparent, var(--vscode-charts-purple) 20%)';
+            return 'color-mix(in srgb, transparent, var(--vscode-jjView-divergent) 20%)';
         }
         return 'var(--vscode-list-hoverBackground)';
     }
     if (isConflict) {
-        return 'color-mix(in srgb, transparent, var(--vscode-charts-red) 10%)';
+        return 'color-mix(in srgb, transparent, var(--vscode-jjView-conflictForeground) 10%)';
     }
     if (commit.is_divergent) {
-        return 'color-mix(in srgb, transparent, var(--vscode-charts-purple) 10%)';
+        return 'color-mix(in srgb, transparent, var(--vscode-jjView-divergent) 10%)';
     }
     return undefined;
 });
@@ -282,7 +282,7 @@ const hasActiveBookmarkAlready = $derived(
                 <span
                     style:color={commit.is_hidden
                         ? 'var(--vscode-descriptionForeground)'
-                        : 'var(--vscode-charts-purple)'}
+                        : 'var(--vscode-jjView-divergent)'}
                 >
                     /{offsetPart}
                 </span>
@@ -304,7 +304,7 @@ const hasActiveBookmarkAlready = $derived(
                 style:background={isSelected
                     ? 'linear-gradient(var(--vscode-list-inactiveSelectionBackground), var(--vscode-list-inactiveSelectionBackground)), var(--vscode-sideBar-background)'
                     : isConflict
-                      ? 'linear-gradient(color-mix(in srgb, transparent, var(--vscode-charts-red) 20%), color-mix(in srgb, transparent, var(--vscode-charts-red) 20%)), var(--vscode-sideBar-background)'
+                      ? 'linear-gradient(color-mix(in srgb, transparent, var(--vscode-jjView-conflictForeground) 20%), color-mix(in srgb, transparent, var(--vscode-jjView-conflictForeground) 20%)), var(--vscode-sideBar-background)'
                       : 'linear-gradient(var(--vscode-list-hoverBackground), var(--vscode-list-hoverBackground)), var(--vscode-sideBar-background)'}
             >
                 {#if visibleActions.newChild}
@@ -406,7 +406,7 @@ const hasActiveBookmarkAlready = $derived(
                     {#if isOver && isDraggingBookmark && activeBookmark && !hasActiveBookmarkAlready}
                         <BookmarkPill
                             bookmark={{ name: activeBookmark.name, remote: activeBookmark.remote }}
-                            style="opacity: 0.7; background-color: transparent; border: 1px dashed var(--vscode-charts-blue); box-shadow: inset 0 0 8px var(--vscode-charts-blue);"
+                            style="opacity: 0.7; background-color: transparent; border: 1px dashed var(--vscode-jjView-dropTarget); box-shadow: inset 0 0 8px var(--vscode-jjView-dropTarget);"
                         />
                     {/if}
                 {/if}
@@ -420,7 +420,7 @@ const hasActiveBookmarkAlready = $derived(
                 {#if isValidDropTarget && dragManager.activeDragItem?.type === 'commit'}
                     <span
                         class="drop-badge"
-                        style:background-color={dragManager.activeModifier?.accentColor || 'var(--vscode-charts-blue)'}
+                        style:background-color={dragManager.activeModifier?.accentColor || 'var(--vscode-jjView-dragBranch)'}
                     >
                         {dragManager.activeModifier?.badgeText || t('Drop here')}
                     </span>
@@ -559,7 +559,7 @@ const hasActiveBookmarkAlready = $derived(
                     {#if isOver && isDraggingBookmark && activeBookmark && !hasActiveBookmarkAlready}
                         <BookmarkPill
                             bookmark={{ name: activeBookmark.name, remote: activeBookmark.remote }}
-                            style="opacity: 0.7; background-color: transparent; border: 1px dashed var(--vscode-charts-blue); box-shadow: inset 0 0 8px var(--vscode-charts-blue);"
+                            style="opacity: 0.7; background-color: transparent; border: 1px dashed var(--vscode-jjView-dropTarget); box-shadow: inset 0 0 8px var(--vscode-jjView-dropTarget);"
                         />
                     {/if}
                 </span>
@@ -674,7 +674,7 @@ const hasActiveBookmarkAlready = $derived(
     }
 
     .divergent-label {
-        color: var(--vscode-charts-purple);
+        color: var(--vscode-jjView-divergent);
         margin-right: 4px;
     }
 
@@ -722,7 +722,7 @@ const hasActiveBookmarkAlready = $derived(
     }
 
     .cl-link {
-        color: var(--vscode-textLink-foreground);
+        color: var(--vscode-jjView-prLink);
         text-decoration: none;
         cursor: pointer;
         display: flex;
@@ -754,7 +754,7 @@ const hasActiveBookmarkAlready = $derived(
         margin-left: 4px;
         color: color-mix(
             in srgb,
-            var(--vscode-charts-orange, var(--vscode-editorWarning-foreground)) 55%,
+            var(--vscode-jjView-unuploaded) 55%,
             var(--vscode-foreground)
         );
         background: none;
@@ -814,4 +814,3 @@ const hasActiveBookmarkAlready = $derived(
         height: 12px;
     }
 </style>
-

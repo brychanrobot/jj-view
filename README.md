@@ -29,7 +29,7 @@ Visualize your `jj` repo history with a clear, interactive graph.
 - **Ghost Nodes**: Displays visual representations of hidden commits in the graph.
 - **Divergent Commits**: Highlights divergent revisions with distinct visual styling (e.g. purple highlights and change ID offsets like `/1`).
 - **Multi-Workspace Support**: Displays workspace indicators (working copy pills) for all workspaces associated with a commit in the log view.
-- **Customizable Graph Lanes**: Choose from multiple built-in color themes (`default`, `oceanic`, `sunset`, `neon`, `pastel`, `monochrome`, `nord`, `dracula`, `forest`, `solarized`, `autumn`, `matrix`) for log lanes.
+- **Customizable Graph Lanes**: Choose from multiple built-in color themes or set manually via `workbench.colorCustomizations`.
 
 ![Interactive Drag & Drop](media/screenshots/drag-drop.png)
 _Interactive drag-and-drop revision management across parallel lanes with real-time modifier hints (Theme: Dracula)._
@@ -234,7 +234,7 @@ Customize **JJ View** behavior in VS Code settings.
 | `jj-view.syncCommand`                  | `"git fetch"` | Command to run for sync (prefixed with 'jj'). Defaults to 'git fetch'. Example: 'sync -a'.                                                                                                                                                                                                                                                               |
 | `jj-view.minChangeIdLength`            | `1`           | Minimum number of characters to display for change IDs. This affects the unique prefix calculation and UI truncation.                                                                                                                                                                                |
 | `jj-view.maxMutableAncestors`          | `10`          | Maximum number of mutable ancestors to display in the SCM view.                                                                                                                                                                                                                                      |
-| `jj-view.logTheme`                     | `"default"`   | Color theme for the graph lanes in the JJ Log view. Available options: `default`, `oceanic`, `sunset`, `neon`, `pastel`, `monochrome`, `nord`, `dracula`, `forest`, `solarized`, `autumn`, `matrix`.                                                                                              |
+| `jj-view.logTheme`                     | `"default"`   | Color theme for the graph lanes in the JJ Log view. The 'default' theme takes its colors from the jjView.graphLane0 to jjView.graphLane6 theme colors. Available options: `default`, `oceanic`, `sunset`, `neon`, `pastel`, `monochrome`, `nord`, `dracula`, `forest`, `solarized`, `autumn`, `matrix`.                                                                                                       |
 | `jj-view.graphLabelAlignment`          | `"aligned"`   | Controls the horizontal alignment of commit messages in the log view. Available options: `aligned`, `compact`.                                                                                                                                                                                       |
 | `jj-view.commit.titleWidthRuler`       | `50`          | Width at which to display a ruler in the commit details description editor for the title line.                                                                                                                                                                                                       |
 | `jj-view.commit.bodyWidthRuler`        | `72`          | Width at which to display a ruler in the commit details description editor for the body.                                                                                                                                                                                                             |
@@ -247,6 +247,37 @@ Customize **JJ View** behavior in VS Code settings.
 | `jj-view.autoRepositoryDetection`      | `true`        | Controls whether to automatically detect jj repositories. true: Scans workspace folders and all subfolders recursively; false: Only checks workspace roots; subFolders: Scans immediate subfolders; openEditors: Only registers on-demand when files are opened.                                    |
 | `jj-view.scanRepositories`             | `[]`          | List of absolute or workspace-relative directory paths to explicitly scan for jj repositories.                                                                                                                                                                                                        |
 | `jj-view.ignoredRepositories`          | `[]`          | List of absolute directory paths of jj repositories that should be explicitly ignored.                                                                                                                                                                                                                |
+
+### Theme Colors
+
+JJ View contributes theme colors that color themes and `workbench.colorCustomizations` can override. Each one defaults to a built-in VS Code color, so nothing changes until you override it.
+
+| Color                                   | Controls                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `jjView.graphLane0`–`jjView.graphLane6` | Graph lane colors when `jj-view.logTheme` is `default`; lanes cycle through them.                |
+| `jjView.bookmarkLocal`                  | Local bookmarks in the JJ Log and commit details views.                                          |
+| `jjView.bookmarkRemote`                 | Remote bookmarks, such as `main@origin`.                                                         |
+| `jjView.workspacePill`                  | Workspace labels, such as `default@`, in the JJ Log view.                                        |
+| `jjView.tagPill`                        | Tags in the JJ Log and commit details views.                                                     |
+| `jjView.prLink`                         | The pull request or change link on commits in the JJ Log view.                                   |
+| `jjView.conflictForeground`             | The conflict marker in the JJ Log graph, conflicted commit rows and file badges in the Explorer. |
+| `jjView.divergent`                      | Divergent changes in the JJ Log and commit details views: row tint, change ID offset and label.  |
+| `jjView.unuploaded`                     | The upload button in the JJ Log view and the unuploaded markers in commit details.               |
+| `jjView.dropTarget`                     | The preview shown while dragging a bookmark onto a commit.                                       |
+| `jjView.dragBranch`                     | The drag-and-drop overlay when rebasing or inserting a branch.                                   |
+| `jjView.dragRevision`                   | The drag-and-drop overlay when rebasing or inserting a single revision.                          |
+| `jjView.dragSquash`                     | The drag-and-drop overlay when squashing a revision.                                             |
+| `jjView.dragDuplicate`                  | The drag-and-drop overlay when duplicating a revision.                                           |
+| `jjView.dragMerge`                      | The drag-and-drop overlay when merging revisions.                                                |
+
+```jsonc
+"workbench.colorCustomizations": {
+    "jjView.bookmarkLocal": "#ff8800",
+    "jjView.conflictForeground": "#ff4d4d"
+}
+```
+
+The standalone web app always uses the defaults.
 
 ### Conditional `jj` Configuration
 

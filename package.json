@@ -75,6 +75,176 @@
                 }
             }
         },
+        "colors": [
+            {
+                "id": "jjView.graphLane0",
+                "description": "%colors.graphLane.description%",
+                "defaults": {
+                    "dark": "charts.green",
+                    "light": "charts.green"
+                }
+            },
+            {
+                "id": "jjView.graphLane1",
+                "description": "%colors.graphLane.description%",
+                "defaults": {
+                    "dark": "charts.blue",
+                    "light": "charts.blue"
+                }
+            },
+            {
+                "id": "jjView.graphLane2",
+                "description": "%colors.graphLane.description%",
+                "defaults": {
+                    "dark": "charts.yellow",
+                    "light": "charts.yellow"
+                }
+            },
+            {
+                "id": "jjView.graphLane3",
+                "description": "%colors.graphLane.description%",
+                "defaults": {
+                    "dark": "charts.purple",
+                    "light": "charts.purple"
+                }
+            },
+            {
+                "id": "jjView.graphLane4",
+                "description": "%colors.graphLane.description%",
+                "defaults": {
+                    "dark": "charts.red",
+                    "light": "charts.red"
+                }
+            },
+            {
+                "id": "jjView.graphLane5",
+                "description": "%colors.graphLane.description%",
+                "defaults": {
+                    "dark": "charts.orange",
+                    "light": "charts.orange"
+                }
+            },
+            {
+                "id": "jjView.graphLane6",
+                "description": "%colors.graphLane.description%",
+                "defaults": {
+                    "dark": "charts.foreground",
+                    "light": "charts.foreground"
+                }
+            },
+            {
+                "id": "jjView.bookmarkLocal",
+                "description": "%colors.bookmarkLocal.description%",
+                "defaults": {
+                    "dark": "charts.blue",
+                    "light": "charts.blue"
+                }
+            },
+            {
+                "id": "jjView.bookmarkRemote",
+                "description": "%colors.bookmarkRemote.description%",
+                "defaults": {
+                    "dark": "charts.purple",
+                    "light": "charts.purple"
+                }
+            },
+            {
+                "id": "jjView.workspacePill",
+                "description": "%colors.workspacePill.description%",
+                "defaults": {
+                    "dark": "charts.yellow",
+                    "light": "charts.yellow"
+                }
+            },
+            {
+                "id": "jjView.tagPill",
+                "description": "%colors.tagPill.description%",
+                "defaults": {
+                    "dark": "charts.green",
+                    "light": "charts.green"
+                }
+            },
+            {
+                "id": "jjView.conflictForeground",
+                "description": "%colors.conflictForeground.description%",
+                "defaults": {
+                    "dark": "charts.red",
+                    "light": "charts.red"
+                }
+            },
+            {
+                "id": "jjView.prLink",
+                "description": "%colors.prLink.description%",
+                "defaults": {
+                    "dark": "textLink.foreground",
+                    "light": "textLink.foreground"
+                }
+            },
+            {
+                "id": "jjView.divergent",
+                "description": "%colors.divergent.description%",
+                "defaults": {
+                    "dark": "charts.purple",
+                    "light": "charts.purple"
+                }
+            },
+            {
+                "id": "jjView.unuploaded",
+                "description": "%colors.unuploaded.description%",
+                "defaults": {
+                    "dark": "charts.orange",
+                    "light": "charts.orange"
+                }
+            },
+            {
+                "id": "jjView.dropTarget",
+                "description": "%colors.dropTarget.description%",
+                "defaults": {
+                    "dark": "charts.blue",
+                    "light": "charts.blue"
+                }
+            },
+            {
+                "id": "jjView.dragBranch",
+                "description": "%colors.dragBranch.description%",
+                "defaults": {
+                    "dark": "charts.blue",
+                    "light": "charts.blue"
+                }
+            },
+            {
+                "id": "jjView.dragRevision",
+                "description": "%colors.dragRevision.description%",
+                "defaults": {
+                    "dark": "charts.orange",
+                    "light": "charts.orange"
+                }
+            },
+            {
+                "id": "jjView.dragSquash",
+                "description": "%colors.dragSquash.description%",
+                "defaults": {
+                    "dark": "charts.purple",
+                    "light": "charts.purple"
+                }
+            },
+            {
+                "id": "jjView.dragDuplicate",
+                "description": "%colors.dragDuplicate.description%",
+                "defaults": {
+                    "dark": "charts.green",
+                    "light": "charts.green"
+                }
+            },
+            {
+                "id": "jjView.dragMerge",
+                "description": "%colors.dragMerge.description%",
+                "defaults": {
+                    "dark": "charts.yellow",
+                    "light": "charts.yellow"
+                }
+            }
+        ],
         "configuration": {
             "title": "JJ View",
             "properties": {

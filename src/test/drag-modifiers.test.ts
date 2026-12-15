@@ -108,8 +108,8 @@ describe('DragModifierFramework', () => {
         expect(modifier.id).toBe(SQUASH_ONTO_MODIFIER.id);
     });
 
-    it('uses standard VS Code theme token variable for Squash Onto accent color', () => {
-        expect(SQUASH_ONTO_MODIFIER.accentColor).toBe('var(--vscode-charts-magenta)');
+    it('uses the contributed jjView.dragSquash color for Squash Onto accent color', () => {
+        expect(SQUASH_ONTO_MODIFIER.accentColor).toBe('var(--vscode-jjView-dragSquash)');
     });
 
     it('resolves Insert Revision After when A is pressed without Shift', () => {

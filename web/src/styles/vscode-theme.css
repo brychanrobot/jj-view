@@ -117,6 +117,29 @@ body.vscode-dark {
     --vscode-charts-lines: #262626;
     --vscode-charts-foreground: #d4d4d4;
 
+    /* Colors contributed by package.json (contributes.colors); defaults must match its `dark` entries. */
+    --vscode-jjView-graphLane0: var(--vscode-charts-green);
+    --vscode-jjView-graphLane1: var(--vscode-charts-blue);
+    --vscode-jjView-graphLane2: var(--vscode-charts-yellow);
+    --vscode-jjView-graphLane3: var(--vscode-charts-purple);
+    --vscode-jjView-graphLane4: var(--vscode-charts-red);
+    --vscode-jjView-graphLane5: var(--vscode-charts-orange);
+    --vscode-jjView-graphLane6: var(--vscode-charts-foreground);
+    --vscode-jjView-bookmarkLocal: var(--vscode-charts-blue);
+    --vscode-jjView-bookmarkRemote: var(--vscode-charts-purple);
+    --vscode-jjView-workspacePill: var(--vscode-charts-yellow);
+    --vscode-jjView-tagPill: var(--vscode-charts-green);
+    --vscode-jjView-conflictForeground: var(--vscode-charts-red);
+    --vscode-jjView-prLink: var(--vscode-textLink-foreground);
+    --vscode-jjView-divergent: var(--vscode-charts-purple);
+    --vscode-jjView-unuploaded: var(--vscode-charts-orange);
+    --vscode-jjView-dropTarget: var(--vscode-charts-blue);
+    --vscode-jjView-dragBranch: var(--vscode-charts-blue);
+    --vscode-jjView-dragRevision: var(--vscode-charts-orange);
+    --vscode-jjView-dragSquash: var(--vscode-charts-purple);
+    --vscode-jjView-dragDuplicate: var(--vscode-charts-green);
+    --vscode-jjView-dragMerge: var(--vscode-charts-yellow);
+
     --jj-lane-0: var(--vscode-charts-green, #60d199);
     --jj-lane-1: var(--vscode-charts-blue, #69b1ff);
     --jj-lane-2: var(--vscode-charts-yellow, #ffd452);
@@ -263,6 +286,29 @@ body.vscode-light {
     --vscode-charts-cyan: #08c0ef;
     --vscode-charts-lines: #ededed;
     --vscode-charts-foreground: #525252;
+
+    /* Colors contributed by package.json (contributes.colors); defaults must match its `light` entries. */
+    --vscode-jjView-graphLane0: var(--vscode-charts-green);
+    --vscode-jjView-graphLane1: var(--vscode-charts-blue);
+    --vscode-jjView-graphLane2: var(--vscode-charts-yellow);
+    --vscode-jjView-graphLane3: var(--vscode-charts-purple);
+    --vscode-jjView-graphLane4: var(--vscode-charts-red);
+    --vscode-jjView-graphLane5: var(--vscode-charts-orange);
+    --vscode-jjView-graphLane6: var(--vscode-charts-foreground);
+    --vscode-jjView-bookmarkLocal: var(--vscode-charts-blue);
+    --vscode-jjView-bookmarkRemote: var(--vscode-charts-purple);
+    --vscode-jjView-workspacePill: var(--vscode-charts-yellow);
+    --vscode-jjView-tagPill: var(--vscode-charts-green);
+    --vscode-jjView-conflictForeground: var(--vscode-charts-red);
+    --vscode-jjView-prLink: var(--vscode-textLink-foreground);
+    --vscode-jjView-divergent: var(--vscode-charts-purple);
+    --vscode-jjView-unuploaded: var(--vscode-charts-orange);
+    --vscode-jjView-dropTarget: var(--vscode-charts-blue);
+    --vscode-jjView-dragBranch: var(--vscode-charts-blue);
+    --vscode-jjView-dragRevision: var(--vscode-charts-orange);
+    --vscode-jjView-dragSquash: var(--vscode-charts-purple);
+    --vscode-jjView-dragDuplicate: var(--vscode-charts-green);
+    --vscode-jjView-dragMerge: var(--vscode-charts-yellow);
 
     --jj-lane-0: var(--vscode-charts-green, #07c480);
     --jj-lane-1: var(--vscode-charts-blue, #009fff);

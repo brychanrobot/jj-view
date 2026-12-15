@@ -136,7 +136,7 @@ export class JjDecorationModel implements Disposable {
             return {
                 badge: '!',
                 tooltip: t('Conflicted'),
-                colorKey: 'jj.conflicted',
+                colorKey: 'jjView.conflictForeground',
             };
         }
 

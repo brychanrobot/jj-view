@@ -35,7 +35,7 @@ describe('JjDecorationModel Unit Tests', () => {
         expect(dec).toEqual({
             badge: '!',
             tooltip: 'Conflicted',
-            colorKey: 'jj.conflicted',
+            colorKey: 'jjView.conflictForeground',
         });
     });
 
