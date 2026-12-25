@@ -18,7 +18,7 @@ export class NodeHostProcess implements HostProcess {
         throw new Error('NodeHostProcess is not available in browser environments.');
     }
 
-    public getHelperScriptPath(): never {
+    public getHelperCommand(): never {
         throw new Error('NodeHostProcess is not available in browser environments.');
     }
 }

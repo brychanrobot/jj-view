@@ -25,8 +25,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brychanrobot/jj-view/internal/jjhelper"
 	"github.com/brychanrobot/jj-view/internal/protocol"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == jjhelper.HelperDispatchArg {
+		os.Exit(jjhelper.Run(os.Args[2:], os.Stderr))
+	}
+	os.Exit(m.Run())
+}
 
 func setupTestServer(t *testing.T) (*Server, string) {
 	tempRepo, err := os.MkdirTemp("", "jj-view-server-test")
@@ -431,16 +439,21 @@ func TestHTTPJSONRPCMethods(t *testing.T) {
 		t.Fatalf("expected exitCode 0, got %v", execMap["exitCode"])
 	}
 
-	// 4. process.getHelperScriptPath
-	scriptRes := callRPC(5, "process.getHelperScriptPath", map[string]string{
+	// 4. process.getHelperCommand
+	cmdRes := callRPC(5, "process.getHelperCommand", map[string]string{
 		"name": "batch-diff",
 	})
-	if scriptRes.Error != nil {
-		t.Fatalf("process.getHelperScriptPath error: %+v", scriptRes.Error)
+	if cmdRes.Error != nil {
+		t.Fatalf("process.getHelperCommand error: %+v", cmdRes.Error)
 	}
-	scriptMap := scriptRes.Result.(map[string]any)
-	if !strings.Contains(scriptMap["path"].(string), "batch-diff") {
-		t.Fatalf("unexpected script path: %v", scriptMap["path"])
+	cmdMap := cmdRes.Result.(map[string]any)
+	exe, _ := cmdMap["executable"].(string)
+	if exe == "" {
+		t.Fatalf("expected non-empty executable in getHelperCommand result: %+v", cmdMap)
+	}
+	args, _ := cmdMap["args"].([]any)
+	if len(args) != 2 || args[0] != jjhelper.HelperDispatchArg || args[1] != "batch-diff" {
+		t.Fatalf("unexpected helper command args: %+v", cmdMap)
 	}
 
 	// 5. config.set & config.get

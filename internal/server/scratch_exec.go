@@ -4,8 +4,10 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,24 +19,52 @@ import (
 )
 
 // Placeholders substituted into process arguments by execFileInScratchDir.
-// Must match SCRATCH_DIR_TOKEN / HELPER_SCRIPT_TOKEN in src/core/host/host-system.ts.
+// Must match SCRATCH_DIR_TOKEN / HELPER_EXECUTABLE_TOKEN / HELPER_ARGS_TOML_TOKEN
+// in src/core/host/host-system.ts.
 const (
-	scratchDirToken   = "{{scratchDir}}"
-	helperScriptToken = "{{helperScript}}"
+	scratchDirToken       = "{{scratchDir}}"
+	helperExecutableToken = "{{helperExecutable}}"
+	helperArgsTomlToken   = "{{helperArgsToml}}"
 )
+
+func tomlQuoteString(value string) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(value)
+	quoted := strings.TrimSuffix(buf.String(), "\n")
+	// TOML 1.0 forbids unescaped DEL (0x7F) inside basic strings.
+	return strings.ReplaceAll(quoted, "\x7f", `\u007f`)
+}
+
+func tomlQuoteInner(value string) string {
+	quoted := tomlQuoteString(value)
+	if len(quoted) >= 2 {
+		return quoted[1 : len(quoted)-1]
+	}
+	return value
+}
+
+func tomlQuoteArrayElements(values []string) string {
+	quoted := make([]string, len(values))
+	for i, v := range values {
+		quoted[i] = tomlQuoteString(v)
+	}
+	return strings.Join(quoted, ", ")
+}
 
 // scratchExecParams is the request body for process.execFileInScratchDir.
 type scratchExecParams struct {
 	process.ExecParams
 	ScratchPrefix    string   `json:"scratchPrefix"`
 	Subdirs          []string `json:"subdirs"`
-	HelperScript     string   `json:"helperScript,omitempty"`
+	Helper           string   `json:"helper,omitempty"`
 	CompletionMarker string   `json:"completionMarker,omitempty"`
 }
 
 // scratchExecResult is the response body for process.execFileInScratchDir.
 // A non-zero exit is reported via ExitCode rather than as an RPC error so the
-// client can decide based on MarkerPresent (helper scripts intentionally exit 1
+// client can decide based on MarkerPresent (helper subcommands intentionally exit 1
 // to abort jj operations after capturing their output).
 type scratchExecResult struct {
 	ScratchDir    string `json:"scratchDir"`
@@ -60,7 +90,7 @@ func relativeInside(rel string) error {
 	return nil
 }
 
-// execFileInScratchDir performs mkdtemp + mkdir(subdirs) + helper script resolution +
+// execFileInScratchDir performs mkdtemp + mkdir(subdirs) + helper command resolution +
 // exec + completion marker check in a single call. This collapses what used to be
 // six round trips for a cold diff open into one.
 func (s *Server) execFileInScratchDir(ctx context.Context, params scratchExecParams) (*scratchExecResult, *protocol.RPCError) {
@@ -88,13 +118,13 @@ func (s *Server) execFileInScratchDir(ctx context.Context, params scratchExecPar
 		params.Cwd = validatedCwd
 	}
 
-	helperScriptPath := ""
-	if params.HelperScript != "" {
-		p, err := s.procMgr.GetHelperScriptPath(params.HelperScript)
+	var helperCmd *process.HelperCommand
+	if params.Helper != "" {
+		cmd, err := s.procMgr.GetHelperCommand(params.Helper)
 		if err != nil {
 			return nil, &protocol.RPCError{Code: protocol.CodeInternalError, Message: err.Error()}
 		}
-		helperScriptPath = p
+		helperCmd = cmd
 	}
 
 	scratchDir, err := s.fsMgr.Mkdtemp(params.ScratchPrefix)
@@ -114,13 +144,21 @@ func (s *Server) execFileInScratchDir(ctx context.Context, params scratchExecPar
 
 	// Forward slashes are valid on every platform jj runs on and avoid TOML escaping
 	// issues when the path lands inside a --config string literal.
-	scratchDirArg := filepath.ToSlash(scratchDir)
-	helperScriptArg := filepath.ToSlash(helperScriptPath)
+	scratchDirArg := tomlQuoteInner(filepath.ToSlash(scratchDir))
+	helperExecutableArg := ""
+	helperArgsToml := ""
+	if helperCmd != nil {
+		helperExecutableArg = tomlQuoteInner(filepath.ToSlash(helperCmd.Executable))
+		helperArgsToml = tomlQuoteArrayElements(helperCmd.Args)
+	}
+	replacer := strings.NewReplacer(
+		scratchDirToken, scratchDirArg,
+		helperExecutableToken, helperExecutableArg,
+		helperArgsTomlToken, helperArgsToml,
+	)
 	args := make([]string, len(params.Args))
 	for i, a := range params.Args {
-		a = strings.ReplaceAll(a, scratchDirToken, scratchDirArg)
-		a = strings.ReplaceAll(a, helperScriptToken, helperScriptArg)
-		args[i] = a
+		args[i] = replacer.Replace(a)
 	}
 	execParams := params.ExecParams
 	execParams.Args = args

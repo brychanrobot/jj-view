@@ -58,28 +58,38 @@ export class ProcessTimeoutError extends Error {
     }
 }
 
-export type HelperScriptName = 'batch-diff' | 'batch-edit' | 'conflict-capture';
+export type HelperSubcommand = 'batch-diff' | 'batch-edit' | 'conflict-capture';
 
-/** Placeholder in {@link ScratchExecRequest.args} replaced by the host with the created scratch directory. */
+export interface HelperCommand {
+    readonly executable: string;
+    readonly args: readonly string[];
+}
+
+/** Placeholder in {@link ScratchExecRequest.args} replaced by the host with the TOML-basic-string-inner-escaped scratch directory path. */
 export const SCRATCH_DIR_TOKEN = '{{scratchDir}}';
-/** Placeholder in {@link ScratchExecRequest.args} replaced by the host with the resolved helper script path. */
-export const HELPER_SCRIPT_TOKEN = '{{helperScript}}';
+/** Placeholder in {@link ScratchExecRequest.args} replaced by the host with the TOML-basic-string-inner-escaped helper executable path. */
+export const HELPER_EXECUTABLE_TOKEN = '{{helperExecutable}}';
+/**
+ * Placeholder in {@link ScratchExecRequest.args} replaced by the host with TOML-quoted helper leading args.
+ * Must only be used when {@link ScratchExecRequest.helper} is set.
+ */
+export const HELPER_ARGS_TOML_TOKEN = '{{helperArgsToml}}';
 
 /**
  * Describes a process run that needs a fresh scratch directory. The host performs
- * mkdtemp + mkdir(subdirs) + helper script resolution + exec + marker check as a
+ * mkdtemp + mkdir(subdirs) + helper resolution + exec + marker check as a
  * single operation so remote hosts pay one round trip instead of six.
  */
 export interface ScratchExecRequest {
     readonly file: string;
-    /** Arguments; occurrences of {@link SCRATCH_DIR_TOKEN} and {@link HELPER_SCRIPT_TOKEN} are substituted by the host. */
+    /** Arguments; occurrences of {@link SCRATCH_DIR_TOKEN}, {@link HELPER_EXECUTABLE_TOKEN}, and {@link HELPER_ARGS_TOML_TOKEN} are substituted by the host. */
     readonly args: readonly string[];
     /** Prefix for the scratch directory name, created under the host's temp dir. */
     readonly scratchPrefix: string;
     /** Subdirectories (relative to the scratch dir) created before the process runs. */
     readonly subdirs: readonly string[];
-    /** Helper script whose resolved path replaces {@link HELPER_SCRIPT_TOKEN}. */
-    readonly helperScript?: HelperScriptName;
+    /** Helper subcommand whose resolved command replaces {@link HELPER_EXECUTABLE_TOKEN} and {@link HELPER_ARGS_TOML_TOKEN}. */
+    readonly helper?: HelperSubcommand;
     /** Path relative to the scratch dir whose existence after exec is reported as `markerPresent`. */
     readonly completionMarker?: string;
     readonly options?: ProcessExecOptions;
@@ -97,7 +107,7 @@ export interface ScratchExecResult extends ProcessResult {
 export interface HostProcess {
     execFile(file: string, args: readonly string[], options?: ProcessExecOptions): Promise<ProcessResult>;
     execFileInScratchDir(request: ScratchExecRequest): Promise<ScratchExecResult>;
-    getHelperScriptPath(scriptName: HelperScriptName): Promise<string>;
+    getHelperCommand(subcommand: HelperSubcommand): Promise<HelperCommand>;
 }
 
 export interface FileStat {

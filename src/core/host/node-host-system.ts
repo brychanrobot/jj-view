@@ -15,8 +15,10 @@ import {
     ALLOWED_FORGE_RPC_METHOD_SET,
     type FileStat,
     type ForgeRpcMethod,
-    HELPER_SCRIPT_TOKEN,
-    type HelperScriptName,
+    HELPER_ARGS_TOML_TOKEN,
+    HELPER_EXECUTABLE_TOKEN,
+    type HelperCommand,
+    type HelperSubcommand,
     type HostForgeClient,
     type HostForgeRequestOptions,
     type HostFs,
@@ -58,6 +60,35 @@ function toNodeSignal(signal?: string | number): NodeJS.Signals | number {
 
 function isKillSignal(signal: NodeJS.Signals | number): boolean {
     return signal === 'SIGKILL' || signal === 9;
+}
+
+const HELPER_OS_MAP: Readonly<Record<string, string>> = {
+    linux: 'linux',
+    darwin: 'darwin',
+    win32: 'windows',
+};
+
+const HELPER_ARCH_MAP: Readonly<Record<string, string>> = {
+    x64: 'amd64',
+    arm64: 'arm64',
+};
+
+const ALLOWED_HELPER_SUBCOMMANDS: ReadonlySet<string> = new Set(['batch-diff', 'batch-edit', 'conflict-capture']);
+
+export function getHelperBinaryName(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
+    const osName = HELPER_OS_MAP[platform];
+    const archName = HELPER_ARCH_MAP[arch];
+    if (!osName || !archName) {
+        throw new Error(`Unsupported platform/arch for helper binary: ${platform}/${arch}`);
+    }
+    const ext = platform === 'win32' ? '.exe' : '';
+    return `jj-view-helper-${osName}-${archName}${ext}`;
+}
+
+function escapeTomlStringInner(raw: string): string {
+    const normalized = process.platform === 'win32' ? raw.replace(/\\/g, '/') : raw;
+    // JSON.stringify produces valid TOML basic-string escapes; TOML 1.0 also forbids unescaped DEL (0x7F).
+    return JSON.stringify(normalized).slice(1, -1).replaceAll('\x7f', '\\u007f');
 }
 
 function signalProcessGroupOrChild(child: cp.ChildProcess, signal: NodeJS.Signals | number): boolean {
@@ -380,15 +411,28 @@ export class NodeHostProcess implements HostProcess {
     }
 
     async execFileInScratchDir(request: ScratchExecRequest): Promise<ScratchExecResult> {
-        const helperScriptPath = request.helperScript ? await this.getHelperScriptPath(request.helperScript) : '';
+        const helperCmd = request.helper ? await this.getHelperCommand(request.helper) : undefined;
         const scratchDir = await this.fs.mkdtemp(path.join(this.fs.tempDir, request.scratchPrefix));
 
         try {
             for (const subdir of request.subdirs) {
                 await this.fs.mkdir(path.join(scratchDir, subdir), { recursive: true });
             }
+            const scratchDirArg = escapeTomlStringInner(scratchDir);
+            const helperExeArg = helperCmd ? escapeTomlStringInner(helperCmd.executable) : '';
+            const helperArgsToml = helperCmd
+                ? helperCmd.args.map((a) => `"${escapeTomlStringInner(a)}"`).join(', ')
+                : '';
+            const replacements = new Map<string, string>([
+                [SCRATCH_DIR_TOKEN, scratchDirArg],
+                [HELPER_EXECUTABLE_TOKEN, helperExeArg],
+                [HELPER_ARGS_TOML_TOKEN, helperArgsToml],
+            ]);
             const args = request.args.map((arg) =>
-                arg.replaceAll(SCRATCH_DIR_TOKEN, scratchDir).replaceAll(HELPER_SCRIPT_TOKEN, helperScriptPath),
+                arg.replace(
+                    /\{\{(?:scratchDir|helperExecutable|helperArgsToml)\}\}/g,
+                    (token) => replacements.get(token) ?? token,
+                ),
             );
 
             let result: ProcessResult;
@@ -415,22 +459,41 @@ export class NodeHostProcess implements HostProcess {
         }
     }
 
-    async getHelperScriptPath(scriptName: HelperScriptName): Promise<string> {
-        const isWin = process.platform === 'win32';
-        const fileName = isWin ? `${scriptName}.bat` : `${scriptName}.sh`;
+    async getHelperCommand(subcommand: HelperSubcommand): Promise<HelperCommand> {
+        if (!ALLOWED_HELPER_SUBCOMMANDS.has(subcommand)) {
+            throw new Error(`Unknown helper subcommand: ${subcommand}`);
+        }
+        const binaryName = getHelperBinaryName();
         const candidates = [
-            path.join(__dirname, '..', 'scripts', fileName),
-            path.join(__dirname, '..', '..', 'scripts', fileName),
-            path.join(__dirname, '..', '..', '..', 'scripts', fileName),
-            path.join(process.cwd(), 'scripts', fileName),
+            path.join(__dirname, 'helper', binaryName),
+            path.join(__dirname, '..', 'dist', 'helper', binaryName),
+            path.join(__dirname, '..', '..', '..', 'dist', 'helper', binaryName),
         ];
         for (const candidate of candidates) {
-            if (fsSync.existsSync(candidate)) {
-                return candidate;
+            let isFile = false;
+            try {
+                isFile = fsSync.statSync(candidate).isFile();
+            } catch {
+                continue;
             }
+            if (!isFile) {
+                continue;
+            }
+            if (process.platform !== 'win32') {
+                try {
+                    fsSync.accessSync(candidate, fsSync.constants.X_OK);
+                } catch {
+                    try {
+                        fsSync.chmodSync(candidate, 0o755);
+                    } catch {
+                        // Best-effort chmod if packaged without execute bit.
+                    }
+                }
+            }
+            return { executable: candidate, args: [subcommand] };
         }
         throw new Error(
-            `Helper script "${scriptName}" (${fileName}) not found in candidates: ${candidates.join(', ')}`,
+            `Helper binary (${binaryName}) for "${subcommand}" not found in candidates: ${candidates.join(', ')}`,
         );
     }
 }

@@ -22,6 +22,12 @@ jobs:
                   cache: true
                   install: false
 
+            - name: Setup Go
+              uses: actions/setup-go@v6
+              with:
+                  go-version-file: go.mod
+                  cache: false
+
             - name: Setup jj (Jujutsu)
               uses: ./.github/actions/setup-jj
 

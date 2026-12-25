@@ -56,6 +56,12 @@ jobs:
                   path: media/custom-icons
                   key: custom-icons-${{ runner.os }}-${{ hashFiles('media/custom-icons-src/**') }}
 
+            - name: Setup Go
+              uses: actions/setup-go@v6
+              with:
+                  go-version-file: go.mod
+                  cache: false
+
             - name: Setup jj (Jujutsu)
               uses: ./.github/actions/setup-jj
               with:
@@ -63,6 +69,7 @@ jobs:
 
             - name: Verify Environment
               run: |
+                  go version
                   jj --version
                   which jj
                   git config --global init.defaultBranch main
@@ -177,7 +184,7 @@ jobs:
             - name: Setup Go
               uses: actions/setup-go@v6
               with:
-                  go-version: '1.x'
+                  go-version-file: go.mod
                   cache: false
 
             - name: Setup jj (Jujutsu)
@@ -290,6 +297,12 @@ jobs:
                   cache: true
                   install: false
 
+            - name: Setup Go
+              uses: actions/setup-go@v6
+              with:
+                  go-version-file: go.mod
+                  cache: false
+
             - name: Setup jj (Jujutsu)
               uses: ./.github/actions/setup-jj
               with:
@@ -297,6 +310,7 @@ jobs:
 
             - name: Verify Environment
               run: |
+                  go version
                   jj --version
                   which jj
                   git config --global init.defaultBranch main

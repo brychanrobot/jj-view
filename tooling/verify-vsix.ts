@@ -28,13 +28,13 @@ const requiredEntries = [
     'extension/dist/node_modules/@parcel/watcher-linux-x64-glibc/watcher.node',
     'extension/dist/node_modules/@parcel/watcher-win32-x64/watcher.node',
     'extension/dist/node_modules/@parcel/watcher-darwin-arm64/watcher.node',
-    // Runtime helper scripts
-    'extension/scripts/batch-diff.sh',
-    'extension/scripts/batch-diff.bat',
-    'extension/scripts/batch-edit.sh',
-    'extension/scripts/batch-edit.bat',
-    'extension/scripts/conflict-capture.sh',
-    'extension/scripts/conflict-capture.bat',
+    // Bundled Go helper binaries (all supported OS/arch targets for the universal VSIX)
+    'extension/dist/helper/jj-view-helper-linux-amd64',
+    'extension/dist/helper/jj-view-helper-linux-arm64',
+    'extension/dist/helper/jj-view-helper-darwin-amd64',
+    'extension/dist/helper/jj-view-helper-darwin-arm64',
+    'extension/dist/helper/jj-view-helper-windows-amd64.exe',
+    'extension/dist/helper/jj-view-helper-windows-arm64.exe',
     // Localization manifests and bundles
     'extension/package.nls.json',
     'extension/l10n/bundle.l10n.json',
@@ -54,8 +54,15 @@ for (const entry of requiredEntries) {
     }
 }
 
-if (missing > 0) {
-    console.error(`\nFAILED: Found ${missing} missing essential packaged files.`);
+const staleScripts = entries.filter((entry: string) => entry.startsWith('extension/scripts/'));
+for (const entry of staleScripts) {
+    console.error(`Unexpected legacy script entry: ${entry}`);
+}
+
+if (missing > 0 || staleScripts.length > 0) {
+    console.error(
+        `\nFAILED: Found ${missing} missing essential packaged files and ${staleScripts.length} stale script entries.`,
+    );
     process.exit(1);
 }
 

@@ -9,7 +9,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { NodeHostFs, NodeHostSystem } from '../core/host/node-host-system';
+import { NodeHostFs, NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjService, NO_OP_LOGGER } from '../core/jj-service';
 import { ScopedTempDir } from './scoped-helpers';
 import { buildGraph, TestRepo } from './test-repo';
@@ -656,11 +656,8 @@ describe('JjService Diff Tests', () => {
         expect(await fs.readFile(rightFile2, 'utf8')).toBe('child v2');
     });
 
-    test('batch-diff script does not create .complete marker when copy fails', async () => {
-        const scriptPath = path.resolve(__dirname, '../../scripts/batch-diff.sh');
-        if (process.platform === 'win32') {
-            return; // Unix shell script test
-        }
+    test('batch-diff helper does not create .complete marker when copy fails', async () => {
+        const helper = await new NodeHostProcess().getHelperCommand('batch-diff');
 
         const tempBase = await fs.mkdtemp(path.join(os.tmpdir(), 'batch-diff-test-'));
         try {
@@ -673,10 +670,10 @@ describe('JjService Diff Tests', () => {
             await fs.mkdir(rightDir, { recursive: true });
             await fs.writeFile(path.join(rightDir, 'test.txt'), 'content');
 
-            // Make outRight a read-only file (not directory) so mkdir/cp fails
+            // Make outRight a read-only file (not directory) so mkdir fails
             await fs.writeFile(outRight, 'blocker', { mode: 0o444 });
 
-            const result = cp.spawnSync('bash', [scriptPath, leftDir, rightDir, outLeft, outRight]);
+            const result = cp.spawnSync(helper.executable, [...helper.args, leftDir, rightDir, outLeft, outRight]);
             expect(result.status).toBe(1);
 
             // .complete marker should NOT exist
@@ -687,11 +684,8 @@ describe('JjService Diff Tests', () => {
         }
     });
 
-    test('batch-diff script successfully copies clean directory structure and writes .complete marker', async () => {
-        const scriptPath = path.resolve(__dirname, '../../scripts/batch-diff.sh');
-        if (process.platform === 'win32') {
-            return; // Unix shell script test
-        }
+    test('batch-diff helper successfully copies clean directory structure and writes .complete marker', async () => {
+        const helper = await new NodeHostProcess().getHelperCommand('batch-diff');
 
         const tempBase = await fs.mkdtemp(path.join(os.tmpdir(), 'batch-diff-success-'));
         try {
@@ -705,7 +699,7 @@ describe('JjService Diff Tests', () => {
             await fs.writeFile(path.join(leftDir, 'nested', 'left.txt'), 'left content');
             await fs.writeFile(path.join(rightDir, 'nested', 'right.txt'), 'right content');
 
-            const result = cp.spawnSync('bash', [scriptPath, leftDir, rightDir, outLeft, outRight]);
+            const result = cp.spawnSync(helper.executable, [...helper.args, leftDir, rightDir, outLeft, outRight]);
             expect(result.status).toBe(1); // Exits 1 intentionally
 
             // .complete marker must exist

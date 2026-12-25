@@ -10,7 +10,9 @@ import { LruCache } from '../utils/lru-cache';
 import { type LoggerChannel, NO_OP_LOGGER } from '../utils/output-channel';
 import type { UploadedRevisionFile } from './code-forge-provider';
 import {
-    HELPER_SCRIPT_TOKEN,
+    HELPER_ARGS_TOML_TOKEN,
+    HELPER_EXECUTABLE_TOKEN,
+    type HelperCommand,
     type HostPlatform,
     type HostSystem,
     type ProcessExecOptions,
@@ -540,28 +542,33 @@ export class JjService {
         return normalized;
     }
 
-    private getToolConfigArgs(toolName: string, scriptPath: string, argsTemplate: string[]): string[] {
-        const isWin = this.system.platform === 'win32';
-        const normalizedScriptPath = pathNormalize(scriptPath, this.system.platform);
+    private getToolConfigArgs(
+        toolName: string,
+        helper: HelperCommand,
+        argsTemplate: readonly string[],
+        mode: 'edit' | 'merge',
+    ): string[] {
+        const normalizedExecutable = pathNormalize(helper.executable, this.system.platform);
+        const argsKey = mode === 'merge' ? 'merge-args' : 'edit-args';
+        // JSON.stringify produces valid TOML double-quoted strings, preserving backslashes on POSIX.
+        const quotedArgs = [...helper.args, ...argsTemplate].map((arg) => JSON.stringify(arg));
+        return [
+            `--config=merge-tools.${toolName}.program=${JSON.stringify(normalizedExecutable)}`,
+            `--config=merge-tools.${toolName}.${argsKey}=[${quotedArgs.join(', ')}]`,
+        ];
+    }
 
-        // JSON.stringify produces valid TOML double-quoted strings, preserving backslashes on POSIX
+    private getScratchToolConfigArgs(
+        toolName: string,
+        argsTemplate: readonly string[],
+        mode: 'edit' | 'merge',
+    ): string[] {
+        const argsKey = mode === 'merge' ? 'merge-args' : 'edit-args';
         const quotedArgs = argsTemplate.map((arg) => JSON.stringify(arg));
-
-        if (isWin) {
-            // On Windows, we must use cmd /c to execute .bat files correctly from jj
-            const escapedScriptPath = normalizedScriptPath.replace(/\//g, '\\\\');
-            return [
-                `--config=merge-tools.${toolName}.program="cmd"`,
-                `--config=merge-tools.${toolName}.merge-args=["/s", "/c", "${escapedScriptPath}", ${quotedArgs.join(', ')}]`,
-                `--config=merge-tools.${toolName}.edit-args=["/s", "/c", "${escapedScriptPath}", ${quotedArgs.join(', ')}]`,
-            ];
-        } else {
-            return [
-                `--config=merge-tools.${toolName}.program=${JSON.stringify(normalizedScriptPath)}`,
-                `--config=merge-tools.${toolName}.merge-args=[${quotedArgs.join(', ')}]`,
-                `--config=merge-tools.${toolName}.edit-args=[${quotedArgs.join(', ')}]`,
-            ];
-        }
+        return [
+            `--config=merge-tools.${toolName}.program="${HELPER_EXECUTABLE_TOKEN}"`,
+            `--config=merge-tools.${toolName}.${argsKey}=[${HELPER_ARGS_TOML_TOKEN}, ${quotedArgs.join(', ')}]`,
+        ];
     }
 
     // POLICY: This method is intentionally private. Do not expose it publicly.
@@ -601,8 +608,8 @@ export class JjService {
 
     /**
      * Runs a jj command that needs a fresh scratch directory (created by the host) and
-     * a helper script path, as a single host operation. `scratch.completionMarker`
-     * decides success: helper scripts intentionally exit non-zero to abort the jj
+     * a helper command, as a single host operation. `scratch.completionMarker`
+     * decides success: helper subcommands intentionally exit non-zero to abort the jj
      * operation after capturing output, so exit code alone is not meaningful.
      */
     private async runInScratchDir(
@@ -1034,17 +1041,17 @@ export class JjService {
             const leftPath = `${tempDirNormalized}/left`;
             const rightPath = `${tempDirNormalized}/right`;
 
-            const normalizedScriptPath = await this.system.process.getHelperScriptPath('conflict-capture');
+            const helper = await this.system.process.getHelperCommand('conflict-capture');
 
             let resolveError: unknown;
             try {
                 const toolName = 'vscode-capture';
-                const toolConfig = this.getToolConfigArgs(toolName, normalizedScriptPath, [
-                    '$base',
-                    '$left',
-                    '$right',
-                    tempDirNormalized,
-                ]);
+                const toolConfig = this.getToolConfigArgs(
+                    toolName,
+                    helper,
+                    ['$base', '$left', '$right', tempDirNormalized],
+                    'merge',
+                );
 
                 await this.run(
                     'resolve',
@@ -1298,12 +1305,11 @@ export class JjService {
 
     private async _warmDiffCache(revision: string): Promise<{ tempDir: string; expires: number }> {
         const toolName = 'vscode-bulk-capture';
-        const toolConfig = this.getToolConfigArgs(toolName, HELPER_SCRIPT_TOKEN, [
-            '$left',
-            '$right',
-            `${SCRATCH_DIR_TOKEN}/left`,
-            `${SCRATCH_DIR_TOKEN}/right`,
-        ]);
+        const toolConfig = this.getScratchToolConfigArgs(
+            toolName,
+            ['$left', '$right', `${SCRATCH_DIR_TOKEN}/left`, `${SCRATCH_DIR_TOKEN}/right`],
+            'edit',
+        );
 
         // One host round trip: mkdtemp + mkdir left/right + resolve batch-diff + jj diffedit + marker check.
         // batch-diff exits 1 by design (to abort the diffedit); the `.complete` marker signals success.
@@ -1313,7 +1319,7 @@ export class JjService {
             {
                 scratchPrefix: 'jj-bulk-diff-',
                 subdirs: ['left', 'right'],
-                helperScript: 'batch-diff',
+                helper: 'batch-diff',
                 completionMarker: 'right/.complete',
             },
             {
@@ -1389,23 +1395,26 @@ export class JjService {
                         await this.toRepoRelative(filePath),
                         this._pathPlatform,
                     );
-                    const safeName = repoRelPath.replace(/[\\/]/g, '_');
-                    const tmpPath = pathJoin([tempDir, `src_${idx}_${safeName}`], hostPlatform);
+                    const tmpPath = pathJoin([tempDir, `src_${idx}`], hostPlatform);
                     await this.system.fs.writeTextFile(tmpPath, content);
-                    return { repoRelPath, tmpPath };
+                    return { repoRelPath, src: pathNormalize(tmpPath, hostPlatform) };
                 });
 
                 const fileList = await Promise.all(writePromises);
+                const manifestPath = pathJoin([tempDir, 'manifest.json'], hostPlatform);
+                await this.system.fs.writeTextFile(
+                    manifestPath,
+                    JSON.stringify({ files: fileList.map((f) => ({ src: f.src, dest: f.repoRelPath })) }),
+                );
 
-                const normalizedScriptPath = await this.system.process.getHelperScriptPath('batch-edit');
+                const helper = await this.system.process.getHelperCommand('batch-edit');
                 const toolName = 'vscode-batch-write';
-
-                const argsTemplate = ['$left', '$right'];
-                for (const f of fileList) {
-                    argsTemplate.push(pathNormalize(f.tmpPath, hostPlatform));
-                    argsTemplate.push(f.repoRelPath);
-                }
-                const toolConfig = this.getToolConfigArgs(toolName, normalizedScriptPath, argsTemplate);
+                const toolConfig = this.getToolConfigArgs(
+                    toolName,
+                    helper,
+                    ['$left', '$right', '--manifest', pathNormalize(manifestPath, hostPlatform)],
+                    'edit',
+                );
 
                 await this.runInternal(
                     'diffedit',
@@ -1786,12 +1795,11 @@ export class JjService {
         }
 
         const toolName = 'vscode-bulk-capture';
-        const toolConfig = this.getToolConfigArgs(toolName, HELPER_SCRIPT_TOKEN, [
-            '$left',
-            '$right',
-            `${SCRATCH_DIR_TOKEN}/left`,
-            `${SCRATCH_DIR_TOKEN}/right`,
-        ]);
+        const toolConfig = this.getScratchToolConfigArgs(
+            toolName,
+            ['$left', '$right', `${SCRATCH_DIR_TOKEN}/left`, `${SCRATCH_DIR_TOKEN}/right`],
+            'edit',
+        );
 
         const result = await this.runInScratchDir(
             'diffedit',
@@ -1810,7 +1818,7 @@ export class JjService {
             {
                 scratchPrefix: 'jj-file-bin-',
                 subdirs: ['left', 'right'],
-                helperScript: 'batch-diff',
+                helper: 'batch-diff',
                 completionMarker: 'right/.complete',
             },
             {
@@ -2123,13 +2131,13 @@ export class JjService {
         try {
             await this.system.fs.writeTextFile(tmpFile, wantedContent);
             const toolName = 'partial-squash';
-            const normalizedScriptPath = await this.system.process.getHelperScriptPath('batch-edit');
-            const toolConfig = this.getToolConfigArgs(toolName, normalizedScriptPath, [
-                '$left',
-                '$right',
-                pathNormalize(tmpFile, hostPlatform),
-                repoRelPath,
-            ]);
+            const helper = await this.system.process.getHelperCommand('batch-edit');
+            const toolConfig = this.getToolConfigArgs(
+                toolName,
+                helper,
+                ['$left', '$right', pathNormalize(tmpFile, hostPlatform), repoRelPath],
+                'edit',
+            );
 
             // squash --from X --into Y --tool ...
             const args = [

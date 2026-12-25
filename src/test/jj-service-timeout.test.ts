@@ -233,7 +233,7 @@ describe('JjService Timeout Tests', () => {
                     execFileInScratchDir: async () => {
                         throw new Error('unused');
                     },
-                    getHelperScriptPath: async () => '',
+                    getHelperCommand: async () => ({ executable: '', args: [] }),
                 },
             },
         });

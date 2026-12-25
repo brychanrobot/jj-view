@@ -18,6 +18,7 @@ export default defineConfig({
         exclude: ['src/test/**/*.integration.test.ts'], // Exclude integration tests
         // Temporary global setup to provide vscode mock during host abstraction retrofit
         setupFiles: ['./src/test/vitest-setup.ts'],
+        globalSetup: ['./tooling/vitest-global-setup.ts'],
         globals: true,
         env: {
             JJ_VIEW_PERF_TRACE_FILE: traceFile,

@@ -25,6 +25,7 @@ import (
 	"github.com/brychanrobot/jj-view/internal/forge"
 	"github.com/brychanrobot/jj-view/internal/fs"
 	"github.com/brychanrobot/jj-view/internal/gitcred"
+	"github.com/brychanrobot/jj-view/internal/jjhelper"
 	"github.com/brychanrobot/jj-view/internal/process"
 	"github.com/brychanrobot/jj-view/internal/secret"
 	"github.com/brychanrobot/jj-view/internal/state"
@@ -217,7 +218,10 @@ func NewServer(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("failed to initialize secret store: %w", err)
 	}
 	s.secretStore = secretStore
-	s.procMgr = process.NewManager(filepath.Join(fsMgr.DaemonTempDir(), "scripts"))
+	s.procMgr = process.NewManager(process.ManagerOptions{
+		HelperBinary:     cfg.ExecutablePath,
+		HelperPrefixArgs: []string{jjhelper.HelperDispatchArg},
+	})
 	s.forgeMgr = forge.NewManager(forge.Options{
 		AllowedCommandFn: s.allowedForgeCommand,
 	})
@@ -350,10 +354,6 @@ func (s *Server) Listen() error {
 	for _, r := range s.cfg.ExtraAllowedRoots {
 		s.maybeWarmRepoRoot(r)
 	}
-	// Pre-extract helper scripts only after binding so an EADDRINUSE exit does not race an active daemon.
-	go func() {
-		_ = s.procMgr.EnsureScriptsExtracted()
-	}()
 
 	s.startBackgroundUpdateCheckerLocked()
 
