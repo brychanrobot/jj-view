@@ -8,7 +8,7 @@
  * These control visibility of menu items and buttons.
  */
 export enum JjContextKey {
-    /** True when the working copy's parent is mutable (not immutable/root) */
+    /** True when the working copy is mutable and has exactly one mutable parent */
     ParentMutable = 'jj.parentMutable',
 
     /** True when the working copy has at least one child commit */

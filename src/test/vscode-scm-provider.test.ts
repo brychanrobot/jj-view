@@ -326,6 +326,45 @@ describe('VsCodeScmProvider Unit Tests', () => {
         expect(getWorkingCopyGroup()?.label).toMatch(/^Working Copy: [a-z]+ - feat: describe working copy$/);
     });
 
+    test('wires DAG canSquashIntoAncestor for merge working copy and sibling ancestors (#668)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'main', description: 'immutable main', files: { 'main.txt': 'main\n' } },
+            { label: 'a1', parents: ['main'], description: 'sibling A', files: { 'a.txt': 'a\n' } },
+            { label: 'b1', parents: ['main'], description: 'sibling B', files: { 'b.txt': 'b\n' } },
+            {
+                label: 'wc',
+                parents: ['a1', 'b1'],
+                description: 'merge wc',
+                files: { 'wc.txt': 'wc\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.main.commitId}")`);
+
+        await scmProvider.refresh({ forceSnapshot: true });
+
+        const groups = vi
+            .mocked(scmProvider.sourceControl.createResourceGroup)
+            .mock.results.filter(
+                (r): r is { type: 'return'; value: vscode.SourceControlResourceGroup } => r.type === 'return',
+            )
+            .map((r) => r.value);
+
+        const wcGroup = groups.find((g) => g.id === ScmContextValue.WorkingCopyGroup);
+        const wcCtx = wcGroup?.resourceStates[0]?.contextValue ?? '';
+        expect(wcCtx).not.toContain(ScmContextValue.ResourceAllowSquashIntoParent);
+        expect(wcCtx).toContain(ScmContextValue.ResourceAllowSquashIntoAncestor);
+
+        const ancestor0 = groups.find((g) => g.id === 'ancestor-0');
+        const ancestor1 = groups.find((g) => g.id === 'ancestor-1');
+        expect(ancestor0?.resourceStates[0]?.contextValue ?? '').not.toContain(
+            ScmContextValue.ResourceAllowSquashIntoAncestor,
+        );
+        expect(ancestor1?.resourceStates[0]?.contextValue ?? '').not.toContain(
+            ScmContextValue.ResourceAllowSquashIntoAncestor,
+        );
+    });
+
     test('disposes all VS Code resources cleanly', () => {
         expect(() => {
             scmProvider.dispose();

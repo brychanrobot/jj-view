@@ -10,12 +10,13 @@ import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { ScmModel, type ScmSnapshot } from '../core/scm-model';
 import { Uri } from '../core/uri-utils';
 import { FakeHostEnvironment } from './fake-host-environment';
-import { buildGraph, TestRepo } from './test-repo';
+import { buildGraph, type CommitDefinition, TestRepo } from './test-repo';
 import { createMockLogOutputChannel } from './test-utils';
 
 describe('ScmModel Domain Unit Tests', () => {
     let testRepo: TestRepo;
     let repositoryManager: JjRepositoryManager;
+    let host: FakeHostEnvironment;
     let scmModel: ScmModel;
 
     beforeEach(async () => {
@@ -27,7 +28,7 @@ describe('ScmModel Domain Unit Tests', () => {
         const outputChannel = createMockLogOutputChannel({
             appendLine: () => {},
         });
-        const host = new FakeHostEnvironment();
+        host = new FakeHostEnvironment();
         host.workspace.addFolder(Uri.file(testRepo.path));
 
         repositoryManager = new JjRepositoryManager(registry, outputChannel, host);
@@ -41,9 +42,9 @@ describe('ScmModel Domain Unit Tests', () => {
     });
 
     afterEach(async () => {
-        scmModel.dispose();
-        await repositoryManager.dispose();
-        await testRepo.dispose();
+        scmModel?.dispose();
+        await repositoryManager?.dispose();
+        await testRepo?.dispose();
     });
 
     test('computes working copy changes and fires onDidChangeSnapshot', async () => {
@@ -258,5 +259,214 @@ describe('ScmModel Domain Unit Tests', () => {
             await childManager.dispose();
             await parentManager.dispose();
         }
+    });
+
+    test('traverses past a merge at working copy via BFS and deduplicates shared ancestors (#668)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'base', parents: ['root()'], description: 'base commit', files: { 'base.txt': 'base\n' } },
+            { label: 'a1', parents: ['base'], description: 'branch A1', files: { 'a1.txt': 'a1\n' } },
+            { label: 'a2', parents: ['a1'], description: 'branch A2', files: { 'a2.txt': 'a2\n' } },
+            { label: 'b1', parents: ['base'], description: 'branch B1', files: { 'b1.txt': 'b1\n' } },
+            {
+                label: 'wc',
+                parents: ['a2', 'b1'],
+                description: 'merge wc',
+                files: { 'wc.txt': 'wc\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        await scmModel.updateSnapshot({ reason: 'merge at wc' });
+        const snapshot = scmModel.snapshot;
+        expect(snapshot).toBeDefined();
+        expect(snapshot?.parentMutable).toBe(false);
+        expect(snapshot?.canSquashIntoAncestor).toBe(true);
+
+        const commitIds = snapshot?.ancestors.map((a) => a.entry.commit_id) ?? [];
+        expect(commitIds).toHaveLength(4);
+        expect(new Set(commitIds).size).toBe(commitIds.length);
+        for (const expectedId of [ids.a2.commitId, ids.b1.commitId, ids.a1.commitId, ids.base.commitId]) {
+            expect(commitIds).toContain(expectedId);
+        }
+    });
+
+    test('traverses past a merge below working copy and disables single-parent squash on merge ancestor (#668)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'base', parents: ['root()'], description: 'base commit', files: { 'base.txt': 'base\n' } },
+            { label: 'a1', parents: ['base'], description: 'branch A1', files: { 'a1.txt': 'a1\n' } },
+            { label: 'b1', parents: ['base'], description: 'branch B1', files: { 'b1.txt': 'b1\n' } },
+            { label: 'merge', parents: ['a1', 'b1'], description: 'merge commit', files: { 'm.txt': 'm\n' } },
+            { label: 'wc', parents: ['merge'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+
+        await scmModel.updateSnapshot({ reason: 'merge below wc' });
+        const snapshot = scmModel.snapshot;
+        const ancestors = snapshot?.ancestors ?? [];
+        const commitIds = ancestors.map((a) => a.entry.commit_id);
+        expect(commitIds).toHaveLength(4);
+        expect(new Set(commitIds).size).toBe(commitIds.length);
+        for (const expectedId of [ids.merge.commitId, ids.a1.commitId, ids.b1.commitId, ids.base.commitId]) {
+            expect(commitIds).toContain(expectedId);
+        }
+
+        const mergeAncestor = ancestors.find((a) => a.entry.commit_id === ids.merge.commitId);
+        expect(mergeAncestor?.canSquash).toBe(false);
+        expect(mergeAncestor?.canSquashIntoAncestor).toBe(true);
+    });
+
+    test('traverses mutable branch of mixed immutable/mutable merge and excludes immutable parent (#668)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'main', description: 'immutable main', files: { 'main.txt': 'main\n' } },
+            { label: 'f1', parents: ['main'], description: 'feature 1', files: { 'f1.txt': 'f1\n' } },
+            { label: 'f2', parents: ['f1'], description: 'feature 2', files: { 'f2.txt': 'f2\n' } },
+            { label: 'merge', parents: ['main', 'f2'], description: 'mixed merge', files: { 'm.txt': 'm\n' } },
+            { label: 'wc', parents: ['merge'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.main.commitId}")`);
+
+        await scmModel.updateSnapshot({ reason: 'mixed merge' });
+        const ancestors = scmModel.snapshot?.ancestors ?? [];
+        const commitIds = ancestors.map((a) => a.entry.commit_id);
+        expect(commitIds).not.toContain(ids.main.commitId);
+        expect(commitIds).toContain(ids.merge.commitId);
+        expect(commitIds).toContain(ids.f2.commitId);
+        expect(commitIds).toContain(ids.f1.commitId);
+
+        const mergeAncestor = ancestors.find((a) => a.entry.commit_id === ids.merge.commitId);
+        expect(mergeAncestor?.canSquash).toBe(false);
+        expect(mergeAncestor?.canSquashIntoAncestor).toBe(true);
+
+        const f2Ancestor = ancestors.find((a) => a.entry.commit_id === ids.f2.commitId);
+        expect(f2Ancestor?.canSquash).toBe(true);
+        expect(f2Ancestor?.canSquashIntoAncestor).toBe(false);
+    });
+
+    test('does not grant canSquashIntoAncestor to sibling merge parents with only immutable parents (#668)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'main', description: 'immutable main', files: { 'main.txt': 'main\n' } },
+            { label: 'a1', parents: ['main'], description: 'sibling A', files: { 'a.txt': 'a\n' } },
+            { label: 'b1', parents: ['main'], description: 'sibling B', files: { 'b.txt': 'b\n' } },
+            { label: 'wc', parents: ['a1', 'b1'], description: 'merge wc', isCurrentWorkingCopy: true },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.main.commitId}")`);
+
+        await scmModel.updateSnapshot({ reason: 'sibling isolation' });
+        const snapshot = scmModel.snapshot;
+        expect(snapshot?.parentMutable).toBe(false);
+        expect(snapshot?.canSquashIntoAncestor).toBe(true);
+
+        const a1 = snapshot?.ancestors.find((a) => a.entry.commit_id === ids.a1.commitId);
+        const b1 = snapshot?.ancestors.find((a) => a.entry.commit_id === ids.b1.commitId);
+        expect(a1?.canSquash).toBe(false);
+        expect(a1?.canSquashIntoAncestor).toBe(false);
+        expect(b1?.canSquash).toBe(false);
+        expect(b1?.canSquashIntoAncestor).toBe(false);
+    });
+
+    test('enforces maxMutableAncestors strictly without cutting off sibling merge parent (#668)', async () => {
+        const commitDefs: CommitDefinition[] = [
+            { label: 'main', description: 'main', files: { 'main.txt': 'main\n' } },
+        ];
+        let prev = 'main';
+        for (let i = 1; i <= 8; i++) {
+            const label = `p1_${i}`;
+            commitDefs.push({ label, parents: [prev], description: label, files: { [`${label}.txt`]: `${i}\n` } });
+            prev = label;
+        }
+        commitDefs.push({ label: 'p2', parents: ['main'], description: 'short sibling', files: { 'p2.txt': 'p2\n' } });
+        commitDefs.push({
+            label: 'wc',
+            parents: ['p1_8', 'p2'],
+            description: 'merge wc',
+            isCurrentWorkingCopy: true,
+        });
+
+        const ids = await buildGraph(testRepo, commitDefs);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.main.commitId}")`);
+
+        host.config.set('maxMutableAncestors', 5);
+        await scmModel.updateSnapshot({ reason: 'max 5' });
+        expect(scmModel.snapshot?.ancestors).toHaveLength(5);
+        expect(scmModel.snapshot?.ancestors.map((a) => a.entry.commit_id)).toContain(ids.p2.commitId);
+
+        host.config.set('maxMutableAncestors', 1);
+        await scmModel.updateSnapshot({ reason: 'max 1' });
+        expect(scmModel.snapshot?.ancestors).toHaveLength(1);
+        expect(scmModel.snapshot?.ancestors[0].entry.commit_id).toBe(ids.p1_8.commitId);
+
+        host.config.set('maxMutableAncestors', 0);
+        await scmModel.updateSnapshot({ reason: 'max 0' });
+        expect(scmModel.snapshot?.ancestors).toHaveLength(0);
+        expect(scmModel.snapshot?.canSquashIntoAncestor).toBe(false);
+
+        for (const invalidValue of [-5, Number.NaN, Number.POSITIVE_INFINITY, 1e100]) {
+            host.config.set('maxMutableAncestors', invalidValue);
+            await scmModel.updateSnapshot({ reason: `invalid ${invalidValue}` });
+            expect(scmModel.snapshot).toBeDefined();
+        }
+        host.config.set('maxMutableAncestors', 2.7);
+        await scmModel.updateSnapshot({ reason: 'fractional 2.7' });
+        expect(scmModel.snapshot?.ancestors).toHaveLength(2);
+    });
+
+    test('computes canSquashIntoAncestor accurately on boundary single-parent ancestor and recovers past -n limit (#668)', async () => {
+        // 1. Boundary single-parent ancestor at depth == maxMutableAncestors (1)
+        const linearIds = await buildGraph(testRepo, [
+            { label: 'main', description: 'immutable main', files: { 'main.txt': 'main\n' } },
+            { label: 'g', parents: ['main'], description: 'G', files: { 'g.txt': 'g\n' } },
+            { label: 'p', parents: ['g'], description: 'P', files: { 'p.txt': 'p\n' } },
+            { label: 'c', parents: ['p'], description: 'C', files: { 'c.txt': 'c\n' } },
+            { label: 'wc', parents: ['c'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${linearIds.main.commitId}")`);
+
+        host.config.set('maxMutableAncestors', 1);
+        await scmModel.updateSnapshot({ reason: 'boundary depth 1' });
+        expect(scmModel.snapshot?.ancestors).toHaveLength(1);
+        expect(scmModel.snapshot?.ancestors[0].entry.commit_id).toBe(linearIds.c.commitId);
+        expect(scmModel.snapshot?.ancestors[0].canSquashIntoAncestor).toBe(true);
+
+        host.config.set('maxMutableAncestors', 0);
+        await scmModel.updateSnapshot({ reason: 'linear max 0' });
+        expect(scmModel.snapshot?.ancestors).toHaveLength(0);
+        expect(scmModel.snapshot?.canSquashIntoAncestor).toBe(false);
+    });
+
+    test('recovers truncated depth-1 merge sibling past heuristic -n limit (#668)', async () => {
+        // Branchy DAG exceeding default heuristic limit (50) under p1 still retains depth-1 sibling p2
+        const deepDefs: CommitDefinition[] = [
+            { label: 'rootMain', parents: ['root()'], description: 'rootMain', files: { 'rootMain.txt': 'r\n' } },
+        ];
+        let prev = 'rootMain';
+        for (let i = 1; i <= 10; i++) {
+            const label = `trunk_${i}`;
+            deepDefs.push({ label, parents: [prev], description: label, files: { [`${label}.txt`]: `${i}\n` } });
+            prev = label;
+        }
+        // Attach 55 mutable side-branch commits off trunk_10 so reverse-topological -n 50 is saturated by p1
+        const sideTips: string[] = [];
+        for (let i = 1; i <= 55; i++) {
+            const label = `side_${i}`;
+            deepDefs.push({ label, parents: ['trunk_10'], description: label, files: { [`${label}.txt`]: `${i}\n` } });
+            sideTips.push(label);
+        }
+        deepDefs.push({ label: 'p1', parents: sideTips, description: 'fat merge p1', files: { 'p1.txt': 'p1\n' } });
+        deepDefs.push({
+            label: 'p2',
+            parents: ['rootMain'],
+            description: 'old sibling p2',
+            files: { 'p2.txt': 'p2\n' },
+        });
+        deepDefs.push({ label: 'mergeWc', parents: ['p1', 'p2'], description: 'wc', isCurrentWorkingCopy: true });
+
+        const wideIds = await buildGraph(testRepo, deepDefs);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${wideIds.rootMain.commitId}")`);
+
+        host.config.set('maxMutableAncestors', 10);
+        await scmModel.updateSnapshot({ reason: 'wide fallback past limit' });
+        const wideAncestors = scmModel.snapshot?.ancestors ?? [];
+        expect(wideAncestors).toHaveLength(10);
+        expect(wideAncestors.map((a) => a.entry.commit_id)).toContain(wideIds.p1.commitId);
+        expect(wideAncestors.map((a) => a.entry.commit_id)).toContain(wideIds.p2.commitId);
     });
 });

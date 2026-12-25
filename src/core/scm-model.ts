@@ -19,6 +19,7 @@ export interface ScmAncestorEntry {
     prefix: string;
     isMutable: boolean;
     canSquash: boolean;
+    canSquashIntoAncestor?: boolean;
     changes: JjStatusEntry[];
     label: string;
     contextValue: string;
@@ -33,6 +34,7 @@ export interface ScmSnapshot {
     conflictedPaths: string[];
     ancestors: ScmAncestorEntry[];
     parentMutable: boolean;
+    canSquashIntoAncestor?: boolean;
     hasChild: boolean;
     description: string;
     workingCopyCount: number;
@@ -40,6 +42,7 @@ export interface ScmSnapshot {
 }
 
 export class ScmModel implements Disposable {
+    private static readonly MAX_MUTABLE_ANCESTORS_CAP = 1000;
     private _disposed = false;
     private disposables: Disposable[] = [];
     private _repoStatusDisposable: Disposable | undefined;
@@ -171,14 +174,20 @@ export class ScmModel implements Disposable {
         const jj = targetRepo.jj;
 
         try {
-            const maxMutableAncestors = targetRepo.host.config.get<number>('maxMutableAncestors', 10) ?? 10;
+            const configuredMax = targetRepo.host.config.get<number>('maxMutableAncestors', 10) ?? 10;
+            const maxMutableAncestors = Number.isFinite(configuredMax)
+                ? Math.min(ScmModel.MAX_MUTABLE_ANCESTORS_CAP, Math.max(0, Math.floor(configuredMax)))
+                : 10;
             const minChangeIdLength = targetRepo.host.config.get<number>('minChangeIdLength', 1) ?? 1;
-            const limit = maxMutableAncestors + 1;
+            const limit = maxMutableAncestors === 0 ? 1 : Math.max(maxMutableAncestors * 4 + 1, 50);
 
-            const bulkLogPromise = jj.getLog({
-                revision: `(::@ & mutable()) | parents(roots(::@ & mutable()))`,
-                limit,
-            });
+            const bulkLogPromise =
+                maxMutableAncestors === 0
+                    ? Promise.resolve<JjLogEntry[]>([])
+                    : jj.getLog({
+                          revision: `@ | (ancestors(@, ${maxMutableAncestors + 1}) & mutable())`,
+                          limit,
+                      });
 
             const [bulkLog, workingCopyEntries, children, conflictedPaths] = await Promise.all([
                 bulkLogPromise,
@@ -201,15 +210,27 @@ export class ScmModel implements Disposable {
             this._parentMutable = this.isParentMutable(currentEntry);
             this._hasChild = children.length > 0;
 
-            const ancestors = this.computeMutableAncestors(
-                currentEntry,
-                bulkLogMap,
-                maxMutableAncestors,
-                minChangeIdLength,
-            );
+            const rawAncestors = await this.computeMutableAncestors(jj, currentEntry, bulkLogMap, maxMutableAncestors);
+            if (maxMutableAncestors > 0) {
+                const boundaryMissingIds = this.collectMissingCapabilityParentIds(
+                    [currentEntry, ...rawAncestors.map((a) => a.entry)],
+                    bulkLogMap,
+                );
+                await this.fetchMissingEntries(jj, boundaryMissingIds, bulkLogMap, true);
+            }
 
+            if (this._disposed || this._repo.rootUri.fsPath !== targetRepoPath) {
+                return;
+            }
+
+            const ancestors = rawAncestors.map((a) =>
+                this.createAncestorEntry(a.entry, a.prefix, bulkLogMap, minChangeIdLength),
+            );
             const workingCopyChanges = currentEntry?.changes || [];
             this._workingCopyStatuses = this.buildWorkingCopyStatusMap(workingCopyChanges, conflictedPaths);
+
+            const canSquashIntoAncestor =
+                maxMutableAncestors === 0 ? false : this.canCommitSquashIntoAncestor(currentEntry, bulkLogMap);
 
             this._snapshot = {
                 currentEntry,
@@ -220,6 +241,7 @@ export class ScmModel implements Disposable {
                 conflictedPaths,
                 ancestors,
                 parentMutable: this._parentMutable,
+                canSquashIntoAncestor,
                 hasChild: this._hasChild,
                 description: currentEntry?.description ? currentEntry.description.trim() : '',
                 workingCopyCount: workingCopyChanges.length,
@@ -243,69 +265,158 @@ export class ScmModel implements Disposable {
     }
 
     private isParentMutable(currentEntry: JjLogEntry | undefined): boolean {
-        if (!currentEntry?.parents || currentEntry.parents.length === 0) {
-            return false;
-        }
-        return !currentEntry.parents[0].is_immutable;
+        return currentEntry !== undefined && canSquashCommit(currentEntry);
     }
 
-    private computeMutableAncestors(
+    private countReachableMutableAncestorsUpToTwo(commit: JjLogEntry, bulkLogMap: Map<string, JjLogEntry>): number {
+        const visited = new Set<string>([commit.commit_id]);
+        const queue: JjLogEntry[] = [commit];
+        let head = 0;
+        let count = 0;
+
+        while (head < queue.length && count < 2) {
+            const current = queue[head++];
+            for (const parentRef of current.parents ?? []) {
+                if (parentRef.is_immutable || visited.has(parentRef.commit_id)) {
+                    continue;
+                }
+                visited.add(parentRef.commit_id);
+                count++;
+                if (count >= 2) {
+                    return count;
+                }
+                const parentEntry = bulkLogMap.get(parentRef.commit_id);
+                if (parentEntry && !parentEntry.is_immutable) {
+                    queue.push(parentEntry);
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private canCommitSquashIntoAncestor(commit: JjLogEntry | undefined, bulkLogMap: Map<string, JjLogEntry>): boolean {
+        if (!commit || commit.is_immutable || !commit.parents || commit.parents.length === 0) {
+            return false;
+        }
+        const reachableMutableAncestors = this.countReachableMutableAncestorsUpToTwo(commit, bulkLogMap);
+        return canSquashCommit(commit) ? reachableMutableAncestors >= 2 : reachableMutableAncestors >= 1;
+    }
+
+    private async fetchMissingEntries(
+        jj: JjService,
+        commitIds: readonly string[],
+        bulkLogMap: Map<string, JjLogEntry>,
+        omitChanges: boolean,
+    ): Promise<void> {
+        const uniqueMissing: string[] = [];
+        const seen = new Set<string>();
+        for (const id of commitIds) {
+            if (!id || seen.has(id) || bulkLogMap.has(id)) {
+                continue;
+            }
+            seen.add(id);
+            uniqueMissing.push(id);
+        }
+        if (uniqueMissing.length === 0) {
+            return;
+        }
+        const fetched = await jj.getLog({
+            revision: uniqueMissing.join(' | '),
+            limit: uniqueMissing.length,
+            omitChanges,
+        });
+        for (const entry of fetched) {
+            bulkLogMap.set(entry.commit_id, entry);
+        }
+    }
+
+    private collectMissingCapabilityParentIds(
+        commits: readonly (JjLogEntry | undefined)[],
+        bulkLogMap: Map<string, JjLogEntry>,
+    ): string[] {
+        const missingIds: string[] = [];
+        for (const commit of commits) {
+            if (!commit || !canSquashCommit(commit)) {
+                continue;
+            }
+            const parentRef = commit.parents?.[0];
+            if (!parentRef || parentRef.is_immutable || bulkLogMap.has(parentRef.commit_id)) {
+                continue;
+            }
+            missingIds.push(parentRef.commit_id);
+        }
+        return missingIds;
+    }
+
+    private async computeMutableAncestors(
+        jj: JjService,
         currentEntry: JjLogEntry | undefined,
         bulkLogMap: Map<string, JjLogEntry>,
         maxMutableAncestors: number,
-        minChangeIdLength: number,
-    ): ScmAncestorEntry[] {
-        if (!currentEntry) {
+    ): Promise<Array<{ entry: JjLogEntry; prefix: string }>> {
+        if (!currentEntry || maxMutableAncestors <= 0) {
             return [];
         }
 
-        const ancestorsToDisplay: ScmAncestorEntry[] = [];
-        let currentFocus: JjLogEntry | undefined = currentEntry;
-        let ancestorDepth = 1;
+        const ancestorsToDisplay: Array<{ entry: JjLogEntry; prefix: string }> = [];
+        const visited = new Set<string>([currentEntry.commit_id]);
+        const queue: Array<{ entry: JjLogEntry; depth: number }> = [{ entry: currentEntry, depth: 0 }];
+        let head = 0;
 
-        while (currentFocus && ancestorsToDisplay.length < maxMutableAncestors) {
+        while (head < queue.length && ancestorsToDisplay.length < maxMutableAncestors) {
+            const { entry: currentFocus, depth } = queue[head++];
             const parents: CommitParent[] | undefined = currentFocus.parents;
             if (!parents || parents.length === 0) {
-                break;
+                continue;
+            }
+
+            const remainingSlots = maxMutableAncestors - ancestorsToDisplay.length;
+            const missingParentIds: string[] = [];
+            for (const parentRef of parents) {
+                if (parentRef.is_immutable || visited.has(parentRef.commit_id) || bulkLogMap.has(parentRef.commit_id)) {
+                    continue;
+                }
+                missingParentIds.push(parentRef.commit_id);
+                if (missingParentIds.length >= remainingSlots) {
+                    break;
+                }
+            }
+            if (missingParentIds.length > 0) {
+                await this.fetchMissingEntries(jj, missingParentIds, bulkLogMap, false);
             }
 
             const isMerge = parents.length > 1;
-            const parentEntries: (JjLogEntry | undefined)[] = parents.map((parent: CommitParent) =>
-                bulkLogMap.get(parent.commit_id),
-            );
+            const nextDepth = depth + 1;
 
-            for (let i = 0; i < parentEntries.length; i++) {
-                const parentEntry = parentEntries[i];
+            for (let i = 0; i < parents.length && ancestorsToDisplay.length < maxMutableAncestors; i++) {
+                const parentRef = parents[i];
+                if (parentRef.is_immutable || visited.has(parentRef.commit_id)) {
+                    continue;
+                }
+                const parentEntry = bulkLogMap.get(parentRef.commit_id);
                 if (!parentEntry || parentEntry.is_immutable) {
                     continue;
                 }
 
-                const prefix = isMerge ? `@-${ancestorDepth}^${i + 1}` : `@-${ancestorDepth}`;
-                ancestorsToDisplay.push(this.createAncestorEntry(parentEntry, prefix, minChangeIdLength));
+                visited.add(parentEntry.commit_id);
+                const prefix = isMerge ? `@-${nextDepth}^${i + 1}` : `@-${nextDepth}`;
+                ancestorsToDisplay.push({ entry: parentEntry, prefix });
+                queue.push({ entry: parentEntry, depth: nextDepth });
             }
-
-            if (isMerge) {
-                break;
-            }
-
-            const singleParentEntry: JjLogEntry | undefined = parentEntries[0];
-            if (!singleParentEntry || singleParentEntry.is_immutable) {
-                break;
-            }
-
-            currentFocus = singleParentEntry;
-            ancestorDepth++;
         }
 
         return ancestorsToDisplay;
     }
 
-    private createAncestorEntry(parentEntry: JjLogEntry, prefix: string, minChangeIdLength: number): ScmAncestorEntry {
-        const canSquash =
-            !parentEntry.is_immutable &&
-            parentEntry.parents !== undefined &&
-            parentEntry.parents.length > 0 &&
-            !parentEntry.parents[0].is_immutable;
+    private createAncestorEntry(
+        parentEntry: JjLogEntry,
+        prefix: string,
+        bulkLogMap: Map<string, JjLogEntry>,
+        minChangeIdLength: number,
+    ): ScmAncestorEntry {
+        const canSquash = canSquashCommit(parentEntry);
+        const canSquashIntoAncestor = this.canCommitSquashIntoAncestor(parentEntry, bulkLogMap);
 
         const shortId = formatDisplayChangeId(parentEntry.change_id, parentEntry.change_id_shortest, minChangeIdLength);
         const subject = this.extractDescriptionSubject(parentEntry.description) || t('(no description)');
@@ -318,7 +429,7 @@ export class ScmModel implements Disposable {
         if (isMutableCommit(parentEntry)) {
             groupFlags.push(ScmContextValue.GroupAllowEdit);
         }
-        if (canSquashCommit(parentEntry)) {
+        if (canSquash) {
             groupFlags.push(ScmContextValue.GroupAllowSquash);
         }
 
@@ -327,6 +438,7 @@ export class ScmModel implements Disposable {
             prefix,
             isMutable: !parentEntry.is_immutable,
             canSquash,
+            canSquashIntoAncestor,
             changes: parentEntry.changes || [],
             label,
             contextValue: groupFlags.join(' '),

@@ -632,6 +632,7 @@ export class TabDocumentManager {
             if (change) {
                 matchingState = createJjResourceState(change, '@', wsRoot, {
                     squashable: snap?.parentMutable ?? false,
+                    canSquashIntoAncestor: snap?.canSquashIntoAncestor,
                     multipleAncestors: (snap?.ancestors.length ?? 0) > 1,
                     openDiffOnClick: true,
                     hasChild: snap?.hasChild ?? false,

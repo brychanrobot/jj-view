@@ -368,4 +368,54 @@ describe('resolveScmResourceState', () => {
         });
         expect(wcReadOnlyConfig?.rightUri?.scheme).toBe('file');
     });
+
+    it('respects explicit canSquashIntoAncestor for merge working copy and sibling ancestors', () => {
+        const wcEntry: JjStatusEntry = { path: 'src/merge.ts', status: 'modified' };
+        const wcUris = createDiffUris(wcEntry, '@', workspaceRoot);
+        const siblingEntry: JjStatusEntry = { path: 'src/sibling.ts', status: 'modified' };
+        const siblingChangeId = 'siblingRev';
+        const siblingUris = createDiffUris(siblingEntry, siblingChangeId, workspaceRoot);
+
+        const snapshot = createMock<ScmSnapshot>({
+            currentEntry: createMock<JjLogEntry>({ change_id: 'wc123', bookmarks: [] }),
+            conflictedPaths: [],
+            workingCopyChanges: [wcEntry],
+            parentMutable: false,
+            canSquashIntoAncestor: true,
+            ancestors: [
+                createMock<ScmAncestorEntry>({
+                    entry: createMock<JjLogEntry>({ change_id: siblingChangeId }),
+                    isMutable: true,
+                    canSquash: true,
+                    canSquashIntoAncestor: false,
+                    changes: [siblingEntry],
+                }),
+                createMock<ScmAncestorEntry>({
+                    entry: createMock<JjLogEntry>({ change_id: 'otherSibling' }),
+                    isMutable: true,
+                    canSquash: false,
+                    canSquashIntoAncestor: false,
+                    changes: [],
+                }),
+            ],
+        });
+
+        const wcState = resolveScmResourceState({
+            leftUri: wcUris.leftUri,
+            rightUri: wcUris.rightUri,
+            snapshot,
+            workspaceRoot,
+        });
+        expect(wcState?.contextValue).not.toContain(ScmContextValue.ResourceAllowSquashIntoParent);
+        expect(wcState?.contextValue).toContain(ScmContextValue.ResourceAllowSquashIntoAncestor);
+
+        const siblingState = resolveScmResourceState({
+            leftUri: siblingUris.leftUri,
+            rightUri: siblingUris.rightUri,
+            snapshot,
+            workspaceRoot,
+        });
+        expect(siblingState?.contextValue).toContain(ScmContextValue.ResourceAllowSquashIntoParent);
+        expect(siblingState?.contextValue).not.toContain(ScmContextValue.ResourceAllowSquashIntoAncestor);
+    });
 });
