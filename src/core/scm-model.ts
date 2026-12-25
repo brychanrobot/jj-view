@@ -181,26 +181,43 @@ export class ScmModel implements Disposable {
             const minChangeIdLength = targetRepo.host.config.get<number>('minChangeIdLength', 1) ?? 1;
             const limit = maxMutableAncestors === 0 ? 1 : Math.max(maxMutableAncestors * 4 + 1, 50);
 
-            const bulkLogPromise =
-                maxMutableAncestors === 0
-                    ? Promise.resolve<JjLogEntry[]>([])
-                    : jj.getLog({
-                          revision: `@ | (ancestors(@, ${maxMutableAncestors + 1}) & mutable())`,
-                          limit,
-                      });
+            let bulkLog: JjLogEntry[];
+            let currentEntry: JjLogEntry | undefined;
+            let hasChild: boolean;
 
-            const [bulkLog, workingCopyEntries, children, conflictedPaths] = await Promise.all([
-                bulkLogPromise,
-                jj.getLog({ revision: '@', limit: 1 }),
-                jj.getChildren('@'),
-                jj.getConflictedFiles(),
-            ]);
+            if (maxMutableAncestors === 0) {
+                const [workingCopyEntries, childExists] = await Promise.all([
+                    jj.getLog({ revision: '@', limit: 1 }),
+                    jj.hasChildren('@'),
+                ]);
+                bulkLog = [];
+                currentEntry = workingCopyEntries[0];
+                hasChild = childExists;
+            } else {
+                const [fetchedBulkLog, childExists] = await Promise.all([
+                    jj.getLog({
+                        revision: `@ | (ancestors(@, ${maxMutableAncestors + 1}) & mutable())`,
+                        limit,
+                    }),
+                    jj.hasChildren('@'),
+                ]);
+                bulkLog = fetchedBulkLog;
+                hasChild = childExists;
+                currentEntry = bulkLog.find((e) => e.is_current_working_copy);
+            }
 
             if (this._disposed || this._repo.rootUri.fsPath !== targetRepoPath) {
                 return;
             }
 
-            const currentEntry = workingCopyEntries[0] || bulkLog.find((e) => e.is_current_working_copy) || bulkLog[0];
+            if (maxMutableAncestors > 0 && !currentEntry) {
+                const workingCopyEntries = await jj.getLog({ revision: '@', limit: 1 });
+                if (this._disposed || this._repo.rootUri.fsPath !== targetRepoPath) {
+                    return;
+                }
+                currentEntry = workingCopyEntries[0] ?? bulkLog[0];
+            }
+
             this._currentEntry = currentEntry;
             const bulkLogMap = new Map<string, JjLogEntry>(bulkLog.map((entry) => [entry.commit_id, entry]));
             if (currentEntry) {
@@ -208,7 +225,13 @@ export class ScmModel implements Disposable {
             }
 
             this._parentMutable = this.isParentMutable(currentEntry);
-            this._hasChild = children.length > 0;
+            this._hasChild = hasChild;
+
+            const conflictedPathsPromise = currentEntry?.conflict
+                ? jj.getConflictedFiles()
+                : Promise.resolve<string[]>([]);
+            // Prevent unhandled rejection if ancestor fetches throw before we await conflictedPathsPromise.
+            conflictedPathsPromise.catch(() => {});
 
             const rawAncestors = await this.computeMutableAncestors(jj, currentEntry, bulkLogMap, maxMutableAncestors);
             if (maxMutableAncestors > 0) {
@@ -218,6 +241,8 @@ export class ScmModel implements Disposable {
                 );
                 await this.fetchMissingEntries(jj, boundaryMissingIds, bulkLogMap, true);
             }
+
+            const conflictedPaths = await conflictedPathsPromise;
 
             if (this._disposed || this._repo.rootUri.fsPath !== targetRepoPath) {
                 return;

@@ -223,6 +223,28 @@ describe('ChangeDetectionManager', () => {
             expect(triggerRefreshSpy).toHaveBeenCalledWith({
                 forceSnapshot: true,
                 reason: 'file saved',
+                skipIfOpUnchanged: true,
+            });
+        });
+
+        it('emits ignore file saved without skipIfOpUnchanged for ignore config files', async () => {
+            changeManager = new ChangeDetectionManager(repo.path, jj, outputChannel, triggerRefreshSpy, host);
+
+            host.documents.fireDidSaveDocument(Uri.file(path.join(repo.path, '.gitignore')));
+            host.documents.fireDidSaveDocument(Uri.file(path.join(repo.path, 'sub', '.jjignore')));
+            host.documents.fireDidSaveDocument(Uri.file(path.join(repo.path, '.git', 'info', 'exclude')));
+
+            expect(triggerRefreshSpy).toHaveBeenNthCalledWith(1, {
+                forceSnapshot: true,
+                reason: 'ignore file saved',
+            });
+            expect(triggerRefreshSpy).toHaveBeenNthCalledWith(2, {
+                forceSnapshot: true,
+                reason: 'ignore file saved',
+            });
+            expect(triggerRefreshSpy).toHaveBeenNthCalledWith(3, {
+                forceSnapshot: true,
+                reason: 'ignore file saved',
             });
         });
 

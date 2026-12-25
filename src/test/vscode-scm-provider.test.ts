@@ -365,6 +365,51 @@ describe('VsCodeScmProvider Unit Tests', () => {
         );
     });
 
+    test('skips tracked revalidation only on exact unchanged file saved refreshes (#700)', async () => {
+        await buildGraph(testRepo, [
+            { label: 'parent', description: 'parent', files: { 'file.txt': 'v1\n' } },
+            {
+                label: 'wc',
+                parents: ['parent'],
+                description: 'wc',
+                files: { 'file.txt': 'v2\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+        const updateSpy = vi.spyOn(scmProvider.decorationProvider, 'updateScmAndTrackedStatus');
+
+        await scmProvider.refresh({ forceSnapshot: true, reason: 'initialization' });
+        updateSpy.mockClear();
+
+        // Repeated exact 'file saved' with identical WC signature skips tracked revalidation
+        await scmProvider.refresh({ reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: true });
+
+        // Coalesced reason containing another event revalidates
+        await scmProvider.refresh({ reason: 'file saved, jj operation' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+
+        // Ignore file save reason revalidates
+        await scmProvider.refresh({ reason: 'ignore file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+
+        // Changing WC status signature on 'file saved' revalidates
+        testRepo.writeFile('extra.txt', 'new\n');
+        await scmProvider.refresh({ forceSnapshot: true, reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+
+        // Saving again with the new stable signature skips again
+        await scmProvider.refresh({ reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: true });
+
+        // Presence of a modified ignore file in WC forces revalidation even on 'file saved'
+        testRepo.writeFile('.gitignore', '*.log\n');
+        await scmProvider.refresh({ forceSnapshot: true, reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+        await scmProvider.refresh({ reason: 'file saved' });
+        expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
+    });
+
     test('disposes all VS Code resources cleanly', () => {
         expect(() => {
             scmProvider.dispose();

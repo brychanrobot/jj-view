@@ -8,9 +8,32 @@ import { toError } from '../utils/error-utils';
 import type { LoggerChannel } from '../utils/output-channel';
 import { DirectoryWatcher } from './directory-watcher';
 import type { HostDisposable, HostEnvironment } from './host/host-environment';
+import type { HostPlatform } from './host/host-system';
 import type { JjService } from './jj-service';
-import { isWindowsPlatform, pathBasename, pathIsAbsolute, pathJoin, pathRelative } from './path-utils';
+import {
+    isWindowsPlatform,
+    normalizeRepoSeparators,
+    pathBasename,
+    pathIsAbsolute,
+    pathJoin,
+    pathRelative,
+} from './path-utils';
 import { Poller } from './poller';
+
+/**
+ * Returns true when `relativePath` is an ignore configuration file whose edits
+ * can alter tracked/ignored file decorations even without changing status entries.
+ */
+export function isIgnoreConfigFile(relativePath: string, platform?: HostPlatform | string): boolean {
+    const baseName = pathBasename(relativePath, platform).toLowerCase();
+    if (baseName === '.gitignore' || baseName === '.jjignore') {
+        return true;
+    }
+    const normalized = normalizeRepoSeparators(relativePath, platform)
+        .replace(/^(?:\.\/|\/)+/, '')
+        .toLowerCase();
+    return normalized === '.git/info/exclude';
+}
 
 export class ChangeDetectionManager implements HostDisposable {
     private _disposed = false;
@@ -124,7 +147,11 @@ export class ChangeDetectionManager implements HostDisposable {
                     if (relative.startsWith('..') || pathIsAbsolute(relative, platform)) {
                         return;
                     }
-                    this.triggerRefresh({ forceSnapshot: true, reason: 'file saved' });
+                    if (isIgnoreConfigFile(relative, platform)) {
+                        this.triggerRefresh({ forceSnapshot: true, reason: 'ignore file saved' });
+                    } else {
+                        this.triggerRefresh({ forceSnapshot: true, reason: 'file saved', skipIfOpUnchanged: true });
+                    }
                 }),
             );
         }

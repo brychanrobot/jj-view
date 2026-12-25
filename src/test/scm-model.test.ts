@@ -6,6 +6,8 @@
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
+import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
+import { NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { ScmModel, type ScmSnapshot } from '../core/scm-model';
 import { Uri } from '../core/uri-utils';
@@ -468,5 +470,87 @@ describe('ScmModel Domain Unit Tests', () => {
         expect(wideAncestors).toHaveLength(10);
         expect(wideAncestors.map((a) => a.entry.commit_id)).toContain(wideIds.p1.commitId);
         expect(wideAncestors.map((a) => a.entry.commit_id)).toContain(wideIds.p2.commitId);
+    });
+
+    test('collapses clean updateSnapshot to 2 jj calls and fetches conflicts only when conflicted (#700)', async () => {
+        const jjArgs: string[][] = [];
+        class RecordingProcess extends NodeHostProcess {
+            override async execFile(
+                file: string,
+                args: readonly string[],
+                options?: ProcessExecOptions,
+            ): Promise<ProcessResult> {
+                if (file === 'jj') {
+                    jjArgs.push([...args]);
+                }
+                return super.execFile(file, args, options);
+            }
+        }
+
+        const localRepo = new TestRepo();
+        const localHost = new FakeHostEnvironment(new NodeHostSystem({ process: new RecordingProcess() }));
+        let localManager: JjRepositoryManager | undefined;
+        let localModel: ScmModel | undefined;
+
+        try {
+            localRepo.init();
+            await buildGraph(localRepo, [
+                { label: 'base', description: 'base', files: { 'a.txt': 'base\n' } },
+                {
+                    label: 'wc',
+                    parents: ['base'],
+                    description: 'wc',
+                    files: { 'a.txt': 'v1\n' },
+                    isCurrentWorkingCopy: true,
+                },
+            ]);
+            localHost.workspace.addFolder(Uri.file(localRepo.path));
+            const channel = createMockLogOutputChannel({ appendLine: () => {} });
+            localManager = new JjRepositoryManager(new CodeForgeRegistry(), channel, localHost);
+            const repo = await localManager.maybeRegisterRepositoryContainingUri(Uri.file(localRepo.path));
+            if (!repo) {
+                throw new Error('Failed to register local repo');
+            }
+            await repo.watcher.dispose();
+            await repo.activeRefresh;
+
+            localModel = new ScmModel(repo, channel);
+            jjArgs.length = 0;
+            await localModel.updateSnapshot({ reason: 'clean snapshot' });
+
+            // bulkLog + hasChildren (skips separate getLog('@') and getConflictedFiles())
+            expect(jjArgs).toHaveLength(2);
+            expect(jjArgs.some((args) => args.includes('resolve'))).toBe(false);
+            expect(jjArgs.some((args) => args.includes('-n') && args.includes('1'))).toBe(true);
+
+            // maxMutableAncestors = 0 runs getLog('@') + hasChildren
+            localHost.config.set('maxMutableAncestors', 0);
+            jjArgs.length = 0;
+            await localModel.updateSnapshot({ reason: 'zero ancestors' });
+            expect(jjArgs).toHaveLength(2);
+            expect(jjArgs.some((args) => args.includes('resolve'))).toBe(false);
+
+            // Conflicted working copy triggers getConflictedFiles()
+            localHost.config.set('maxMutableAncestors', 10);
+            await buildGraph(localRepo, [
+                { label: 'cBase', description: 'cBase', files: { 'c.txt': 'line\n' } },
+                { label: 'left', parents: ['cBase'], description: 'left', files: { 'c.txt': 'left\n' } },
+                { label: 'right', parents: ['cBase'], description: 'right', files: { 'c.txt': 'right\n' } },
+                {
+                    label: 'conflictWc',
+                    parents: ['left', 'right'],
+                    description: 'conflict',
+                    isCurrentWorkingCopy: true,
+                },
+            ]);
+            jjArgs.length = 0;
+            await localModel.updateSnapshot({ reason: 'conflicted snapshot' });
+            expect(jjArgs.some((args) => args.includes('resolve') && args.includes('--list'))).toBe(true);
+            expect(localModel.snapshot?.conflictedPaths).toEqual(['c.txt']);
+        } finally {
+            localModel?.dispose();
+            await localManager?.dispose();
+            await localRepo.dispose();
+        }
     });
 });

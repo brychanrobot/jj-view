@@ -8,7 +8,35 @@ import { toError } from '../utils/error-utils';
 import type { LoggerChannel } from '../utils/output-channel';
 import type { HostDiffTab, HostEnvironment } from './host/host-environment';
 import type { JjService } from './jj-service';
+import type { JjLogEntry } from './jj-types';
 import { fnv1aHash, getRevisionFromUri, isJjScheme, type Uri } from './uri-utils';
+
+const HEX_ID_PATTERN = /^[0-9a-f]{8,64}$/;
+const CHANGE_ID_PATTERN = /^[k-z]{8,32}(?:\/\d+)?$/;
+const VALIDITY_BATCH_SIZE = 50;
+
+function matchesLogEntry(rev: string, entry: JjLogEntry): boolean {
+    if (entry.bookmarks.some((b) => !b.remote && b.name === rev) || entry.tags?.includes(rev)) {
+        return true;
+    }
+    if (HEX_ID_PATTERN.test(rev)) {
+        return entry.commit_id.startsWith(rev);
+    }
+    const slashIdx = rev.indexOf('/');
+    if (slashIdx !== -1) {
+        if (!entry.change_id.includes('/')) {
+            return false;
+        }
+        const revBase = rev.slice(0, slashIdx);
+        const revOffset = rev.slice(slashIdx + 1);
+        const entrySlashIdx = entry.change_id.indexOf('/');
+        const entryBase = entry.change_id.slice(0, entrySlashIdx);
+        const entryOffset = entry.change_id.slice(entrySlashIdx + 1);
+        return entryBase.startsWith(revBase) && entryOffset === revOffset;
+    }
+    const entryBase = entry.change_id.split('/', 1)[0];
+    return entryBase.startsWith(rev);
+}
 
 interface CollectedTabs {
     uniqueRevisions: Set<string>;
@@ -18,6 +46,7 @@ interface CollectedTabs {
 export class DiffTabCleaner {
     private readonly revisionsCache = new Map<string, boolean>();
     private lastOpHeadsSignature = '';
+    private validationGeneration = 0;
 
     constructor(
         private readonly jj: JjService,
@@ -53,6 +82,7 @@ export class DiffTabCleaner {
      * Clears the validation cache and signature.
      */
     public clearCache(): void {
+        this.validationGeneration++;
         this.revisionsCache.clear();
         this.lastOpHeadsSignature = '';
     }
@@ -136,12 +166,20 @@ export class DiffTabCleaner {
         }
 
         const currentSignature = await this.getOpHeadsSignature();
-        if (currentSignature !== this.lastOpHeadsSignature) {
+        const signatureChanged = currentSignature !== this.lastOpHeadsSignature;
+        if (signatureChanged) {
+            this.validationGeneration++;
             this.revisionsCache.clear();
             this.lastOpHeadsSignature = currentSignature;
         }
+        const generation = this.validationGeneration;
+        // Only trust jj._logEntryCache when op_heads did not change since our last validated
+        // signature; a cacheEpoch delta alone cannot prove entries match `currentSignature`.
+        const canTrustJjCache = currentSignature !== '' && !signatureChanged;
 
-        const promises: Promise<void>[] = [];
+        const batchableRevs: string[] = [];
+        const fallbackRevs: string[] = [];
+
         for (const rev of revisions) {
             const cached = this.revisionsCache.get(rev);
             if (cached !== undefined) {
@@ -150,26 +188,53 @@ export class DiffTabCleaner {
                 }
                 continue;
             }
-
-            promises.push(
-                (async () => {
-                    try {
-                        const logs = await this.jj.getLogIds({ revision: rev, limit: 1 });
-                        const isValid = logs.length > 0;
-                        this.revisionsCache.set(rev, isValid);
-                        if (!isValid) {
-                            invalidRevisions.add(rev);
-                        }
-                    } catch {
-                        this.revisionsCache.set(rev, false);
-                        invalidRevisions.add(rev);
-                    }
-                })(),
-            );
+            if (canTrustJjCache && this.jj.hasCachedLogEntry(rev)) {
+                this.revisionsCache.set(rev, true);
+                continue;
+            }
+            if (HEX_ID_PATTERN.test(rev) || CHANGE_ID_PATTERN.test(rev)) {
+                batchableRevs.push(rev);
+            } else {
+                fallbackRevs.push(rev);
+            }
         }
 
-        if (promises.length > 0) {
-            await Promise.all(promises);
+        const recordResult = (rev: string, isValid: boolean): void => {
+            if (generation === this.validationGeneration && currentSignature !== '') {
+                this.revisionsCache.set(rev, isValid);
+            }
+            if (!isValid) {
+                invalidRevisions.add(rev);
+            }
+        };
+
+        for (let i = 0; i < batchableRevs.length; i += VALIDITY_BATCH_SIZE) {
+            const chunk = batchableRevs.slice(i, i + VALIDITY_BATCH_SIZE);
+            try {
+                const revset = chunk.map((r) => `present(${r})`).join(' | ');
+                const entries = await this.jj.getLog({ revision: revset, omitChanges: true });
+                for (const rev of chunk) {
+                    recordResult(
+                        rev,
+                        entries.some((entry) => matchesLogEntry(rev, entry)),
+                    );
+                }
+            } catch {
+                fallbackRevs.push(...chunk);
+            }
+        }
+
+        if (fallbackRevs.length > 0) {
+            await Promise.all(
+                fallbackRevs.map(async (rev) => {
+                    try {
+                        const logs = await this.jj.getLogIds({ revision: rev, limit: 1 });
+                        recordResult(rev, logs.length > 0);
+                    } catch {
+                        recordResult(rev, false);
+                    }
+                }),
+            );
         }
 
         return invalidRevisions;

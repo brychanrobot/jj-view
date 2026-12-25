@@ -628,6 +628,40 @@ describe('LogViewController Domain Unit Tests', () => {
             expect(fetchStatuses).toHaveBeenCalledTimes(2);
         });
 
+        test('automatic refreshes pass force=false to detectActiveProvider while manual refreshes pass force=true (#700)', async () => {
+            const repo = repositoryManager.getRepositoryForUri(Uri.file(testRepo.path));
+            if (!repo) {
+                throw new Error('Repository not registered in test');
+            }
+            const detectSpy = vi.spyOn(repo.codeForge, 'detectActiveProvider');
+            detectSpy.mockClear();
+
+            await controller.refresh('file saved');
+            await vi.waitFor(() => {
+                expect(detectSpy).toHaveBeenCalledWith(false);
+            });
+
+            detectSpy.mockClear();
+            await controller.refresh(MANUAL_REFRESH_REASON);
+            await vi.waitFor(() => {
+                expect(detectSpy).toHaveBeenCalledWith(true);
+            });
+        });
+
+        test('manual log refresh clears cached revsets.log config (#700)', async () => {
+            const repo = repositoryManager.getRepositoryForUri(Uri.file(testRepo.path));
+            if (!repo) {
+                throw new Error('Repository not registered in test');
+            }
+            const clearConfigSpy = vi.spyOn(repo.jj, 'clearConfigCache');
+
+            await controller.refresh('file saved');
+            expect(clearConfigSpy).not.toHaveBeenCalled();
+
+            await controller.refresh(MANUAL_REFRESH_REASON);
+            expect(clearConfigSpy).toHaveBeenCalledTimes(1);
+        });
+
         test('manual refreshes are recognised among combined reasons', async () => {
             const { fetchStatuses } = await setUpCodeForge();
             fakeHost.config.set('codeForge.minRefreshIntervalSeconds', 3600);

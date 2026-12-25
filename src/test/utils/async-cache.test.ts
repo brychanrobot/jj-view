@@ -94,11 +94,11 @@ describe('AsyncCache Unit Tests', () => {
         expect(cache.has('item1')).toBe(true);
 
         await cache.delete('item1');
-        expect(onEvict).toHaveBeenCalledWith({ id: 1 });
+        expect(onEvict).toHaveBeenCalledWith({ id: 1 }, 'item1');
         expect(cache.has('item1')).toBe(false);
 
         await cache.clear();
-        expect(onEvict).toHaveBeenCalledWith({ id: 2 });
+        expect(onEvict).toHaveBeenCalledWith({ id: 2 }, 'item2');
     });
 
     test('applies clone option to returned values', async () => {
@@ -140,7 +140,7 @@ describe('AsyncCache Unit Tests', () => {
         const res = await inFlight;
 
         // The orphaned first value was evicted (its backing resource may be gone)...
-        expect(onEvict).toHaveBeenCalledWith({ id: 1 });
+        expect(onEvict).toHaveBeenCalledWith({ id: 1 }, 'key1');
         // ...so the caller must receive a freshly fetched, live value instead.
         expect(res).toEqual({ id: 2 });
         expect(fetcher).toHaveBeenCalledTimes(2);
@@ -201,7 +201,7 @@ describe('AsyncCache Unit Tests', () => {
         expect(fetcher).toHaveBeenCalledTimes(4);
         expect(res).toBe(4);
         // The returned value must be live (not evicted) and cached.
-        expect(onEvict).not.toHaveBeenCalledWith(4);
+        expect(onEvict).not.toHaveBeenCalledWith(4, 'k');
         expect(cache.get('k')).toBe(4);
     });
 
@@ -222,7 +222,7 @@ describe('AsyncCache Unit Tests', () => {
         expect(cache.has('k1')).toBe(true);
         expect(cache.has('k2')).toBe(false);
         expect(cache.has('k3')).toBe(true);
-        expect(onEvict).toHaveBeenCalledWith('v2');
+        expect(onEvict).toHaveBeenCalledWith('v2', 'k2');
     });
 
     test('supports synchronous get, peek, and set', () => {
@@ -256,7 +256,7 @@ describe('AsyncCache Unit Tests', () => {
         expect(await inFlight).toBe('manual_value');
 
         expect(cache.get('k1')).toBe('manual_value');
-        expect(onEvict).toHaveBeenCalledWith('stale_fetched_value');
+        expect(onEvict).toHaveBeenCalledWith('stale_fetched_value', 'k1');
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
@@ -313,7 +313,7 @@ describe('AsyncCache Unit Tests', () => {
         expect(cache.peek('k1')).toBe('recovered');
         expect(cache.peekStale('k1')).toBe('recovered');
         // onEvict was called when replacing the old value
-        expect(onEvict).toHaveBeenCalledWith('initial');
+        expect(onEvict).toHaveBeenCalledWith('initial', 'k1');
     });
 
     test('keepStaleOnError does not store error state on cold miss', async () => {
@@ -387,7 +387,7 @@ describe('AsyncCache Unit Tests', () => {
 
         // At this point, k1 was evicted by LRU capacity
         expect(onEvict).toHaveBeenCalledTimes(1);
-        expect(onEvict).toHaveBeenCalledWith('v1');
+        expect(onEvict).toHaveBeenCalledWith('v1', 'k1');
 
         // Resolve k1 fetch
         resolveK1Fetch('v1_recovered');
@@ -396,5 +396,77 @@ describe('AsyncCache Unit Tests', () => {
         // onEvict should have been called for v1 (when evicted by k3) and v2 (when evicted by k1_recovered),
         // but crucially NOT twice for 'v1'
         expect(onEvict.mock.calls.filter(([val]) => val === 'v1')).toHaveLength(1);
+    });
+
+    test('deleteWhere evicts matching cached and in-flight entries while preserving non-matching ones', async () => {
+        const evicted: Array<[string, string]> = [];
+        const cache = new AsyncCache<string, string>({
+            onEvict: (value, key) => {
+                evicted.push([key, value]);
+            },
+        });
+
+        cache.set('keep-1', 'val-keep-1');
+        cache.set('drop-1', 'val-drop-1');
+
+        let resolveDropInFlight: (val: string) => void = () => {};
+        let resolveKeepInFlight: (val: string) => void = () => {};
+        let dropCalls = 0;
+        const dropPromise = cache.getOrFetch('drop-flight', () => {
+            dropCalls++;
+            if (dropCalls === 1) {
+                return new Promise<string>((resolve) => {
+                    resolveDropInFlight = resolve;
+                });
+            }
+            return Promise.resolve('val-drop-flight-refetched');
+        });
+        const keepPromise = cache.getOrFetch(
+            'keep-flight',
+            () =>
+                new Promise<string>((resolve) => {
+                    resolveKeepInFlight = resolve;
+                }),
+        );
+
+        await cache.deleteWhere((key) => key.startsWith('drop-'));
+
+        expect(evicted).toEqual([['drop-1', 'val-drop-1']]);
+        expect(cache.get('keep-1')).toBe('val-keep-1');
+        expect(cache.get('drop-1')).toBeUndefined();
+
+        resolveDropInFlight('val-drop-flight-stale');
+        resolveKeepInFlight('val-keep-flight-live');
+
+        expect(await dropPromise).toBe('val-drop-flight-refetched');
+        expect(await keepPromise).toBe('val-keep-flight-live');
+        expect(evicted).toContainEqual(['drop-flight', 'val-drop-flight-stale']);
+        expect(evicted.find(([k]) => k === 'keep-flight')).toBeUndefined();
+    });
+
+    test('onEvict receives live cache state when orphaned fetch settles after replacement', async () => {
+        const seenDuringEvict: Array<{ key: string; value: string; live: string | undefined }> = [];
+        const cache = new AsyncCache<string, string>({
+            onEvict: (value, key) => {
+                seenDuringEvict.push({ key, value, live: cache.peek(key) });
+            },
+        });
+
+        let resolveFirst: (val: string) => void = () => {};
+        const firstFetch = cache.getOrFetch(
+            'k',
+            () =>
+                new Promise<string>((resolve) => {
+                    resolveFirst = resolve;
+                }),
+        );
+
+        await cache.delete('k');
+        cache.set('k', 'replacement');
+        resolveFirst('orphaned');
+        expect(await firstFetch).toBe('replacement');
+
+        expect(seenDuringEvict).toEqual([{ key: 'k', value: 'orphaned', live: 'replacement' }]);
+        expect(cache.peek('k')).toBe('replacement');
     });
 });

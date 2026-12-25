@@ -8,7 +8,7 @@ import { DebouncingQueue } from '../utils/debouncing-queue';
 import type { LoggerChannel } from '../utils/output-channel';
 import { ChangeDetectionManager } from './change-detection-manager';
 import type { CodeForgeRegistry } from './code-forge-registry';
-import { CodeForgeService } from './code-forge-service';
+import { CodeForgeService, MANUAL_REFRESH_REASON } from './code-forge-service';
 import { AsyncEventEmitter, type Disposable } from './host/events';
 import type { HostEnvironment } from './host/host-environment';
 import type { JjProcessTracker } from './jj-process-tracker';
@@ -76,9 +76,12 @@ export class JjRepository implements Disposable {
                     const heads = await this._jj.getOperationHeads().catch(() => undefined);
                     const changed = heads === undefined || !sameSortedList(heads, this._lastOpHeads);
                     this._lastOpHeads = heads;
+                    const isManualRefresh = reasonsSet.has(MANUAL_REFRESH_REASON);
                     if (changed) {
-                        await this._jj.clearCache();
+                        await this._jj.clearCache({ includeConfig: isManualRefresh });
                         await this._jj.getRepoRoot(); // Warm the cache
+                    } else if (isManualRefresh) {
+                        this._jj.clearConfigCache();
                     }
 
                     const shouldSkipStatusEvent = Boolean(options?.skipIfOpUnchanged && hadPreviousOpHeads && !changed);
@@ -146,6 +149,7 @@ export class JjRepository implements Disposable {
     }
 
     private _disposed = false;
+    private _disposePromise: Promise<void> | undefined;
     private _isValid: boolean | undefined;
     async isValid(options?: { force?: boolean }): Promise<boolean> {
         if (!options?.force && this._isValid !== undefined) {
@@ -180,22 +184,26 @@ export class JjRepository implements Disposable {
     }
 
     async dispose(): Promise<void> {
-        if (this._disposed) {
-            return;
+        if (this._disposePromise) {
+            return this._disposePromise;
         }
         this._disposed = true;
-        this._refreshQueue.dispose();
-        this._codeForge.dispose();
-        await this._watcher.dispose();
-        this._onDidStatusChange.dispose();
+        this._disposePromise = (async () => {
+            this._refreshQueue.dispose();
+            this._codeForge.dispose();
+            await this._watcher.dispose();
+            this._onDidStatusChange.dispose();
 
-        const activeRun = this._refreshQueue.currentRun;
-        if (activeRun) {
-            try {
-                await activeRun;
-            } catch {
-                // Ignore any error during dispose
+            const activeRun = this._refreshQueue.currentRun;
+            if (activeRun) {
+                try {
+                    await activeRun;
+                } catch {
+                    // Ignore any error during dispose
+                }
             }
-        }
+            await this._jj.dispose();
+        })();
+        return this._disposePromise;
     }
 }
