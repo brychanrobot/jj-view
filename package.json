@@ -89,6 +89,12 @@
                     "minimum": 1,
                     "description": "%config.readTimeoutSeconds.description%"
                 },
+                "jj-view.mutationTimeoutSeconds": {
+                    "type": "number",
+                    "default": 60,
+                    "minimum": 1,
+                    "description": "%config.mutationTimeoutSeconds.description%"
+                },
                 "jj-view.showProcessMonitorPanel": {
                     "type": "boolean",
                     "default": false,

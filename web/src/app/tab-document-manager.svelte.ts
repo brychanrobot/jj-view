@@ -673,6 +673,32 @@ export class TabDocumentManager {
         }
     }
 
+    setTabDirty(tabId: string, dirty: boolean): void {
+        const tab = this.tabs.find((t) => t.id === tabId);
+        if (!tab) {
+            return;
+        }
+        tab.isDirty = dirty;
+        if (dirty) {
+            tab.preview = false;
+        }
+    }
+
+    updateTabContent(tabId: string, content: string): void {
+        const tab = this.tabs.find((t) => t.id === tabId);
+        if (!tab) {
+            return;
+        }
+        tab.editVersion = (tab.editVersion ?? 0) + 1;
+        if (tab.view.type === 'diff') {
+            tab.view.modifiedContent = content;
+        } else if (tab.view.type === 'file') {
+            tab.view.content = content;
+        } else if (tab.view.type === 'merge') {
+            tab.view.resolvedContent = content;
+        }
+    }
+
     private async persistTabContentAndNotify(
         tab: TabEntry,
         targetUri: Uri,
@@ -680,21 +706,24 @@ export class TabDocumentManager {
         refreshReason: string,
         syncViewContent = false,
     ): Promise<void> {
+        const savedEditVersion = tab.editVersion ?? 0;
         if (targetUri.scheme === 'jj-edit' && this.deps.fsEditService) {
             await this.deps.fsEditService.writeFile(targetUri, new TextEncoder().encode(content));
         } else if (this.deps.remoteHostSystem) {
             await this.deps.remoteHostSystem.fs.writeTextFile(targetUri.fsPath, content);
         }
-        if (syncViewContent) {
-            if (tab.view.type === 'diff') {
-                tab.view.modifiedContent = content;
-            } else if (tab.view.type === 'file') {
-                tab.view.content = content;
-            } else if (tab.view.type === 'merge') {
-                tab.view.resolvedContent = content;
+        if ((tab.editVersion ?? 0) === savedEditVersion) {
+            if (syncViewContent) {
+                if (tab.view.type === 'diff') {
+                    tab.view.modifiedContent = content;
+                } else if (tab.view.type === 'file') {
+                    tab.view.content = content;
+                } else if (tab.view.type === 'merge') {
+                    tab.view.resolvedContent = content;
+                }
             }
+            tab.isDirty = false;
         }
-        tab.isDirty = false;
         this.deps.webHostEnv?.documents.notifyDidSaveDocument(targetUri);
         const targetScm = this.deps.resolveScmModelForUri(targetUri);
         if (targetScm) {
@@ -702,8 +731,8 @@ export class TabDocumentManager {
         }
     }
 
-    async handleSaveFile(newContent: string): Promise<void> {
-        const tab = this.activeTab;
+    async handleSaveFile(newContent: string, tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab) {
             return;
         }
@@ -746,8 +775,8 @@ export class TabDocumentManager {
         }
     }
 
-    async handleDiscardFile(): Promise<void> {
-        const tab = this.activeTab;
+    async handleDiscardFile(tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab) {
             return;
         }
@@ -777,8 +806,8 @@ export class TabDocumentManager {
         }
     }
 
-    async handleResolveConflict(): Promise<void> {
-        const tab = this.activeTab;
+    async handleResolveConflict(tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab || tab.view.type !== 'diff' || !tab.view.resourceState) {
             return;
         }
@@ -858,15 +887,18 @@ export class TabDocumentManager {
         }
     }
 
-    async handleCompleteMerge(resolvedContent: string): Promise<void> {
-        const tab = this.activeTab;
+    async handleCompleteMerge(resolvedContent: string, tabId?: string): Promise<void> {
+        const tab = tabId ? this.tabs.find((t) => t.id === tabId) : this.activeTab;
         if (!tab || tab.view.type !== 'merge') {
             return;
         }
         const targetUri = tab.view.uri;
         const closingTabId = tab.id;
+        const startEditVersion = tab.editVersion ?? 0;
         await this.persistTabContentAndNotify(tab, targetUri, resolvedContent, 'complete-merge');
-        this.closeTabById(closingTabId);
+        if ((tab.editVersion ?? 0) === startEditVersion) {
+            this.closeTabById(closingTabId);
+        }
     }
 
     syncCommitDetailsSessions(): void {

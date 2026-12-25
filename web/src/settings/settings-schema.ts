@@ -210,6 +210,8 @@ export function getLocalizedSettingTitle(setting: SettingDefinition): string {
             return t('Refresh Debounce Millis');
         case 'readTimeoutSeconds':
             return t('Read Timeout Seconds');
+        case 'mutationTimeoutSeconds':
+            return t('Mutation Timeout Seconds');
         case 'showProcessMonitorPanel':
             return t('Show Process Monitor Panel');
         case 'refreshDebounceMaxMultiplier':

@@ -5,6 +5,7 @@
     "icon.jj-icon-workspace-add.description": "Icône Ajouter un espace de travail",
     "config.refreshDebounceMillis.description": "Délai anti-rebond de base (ms) pour l'actualisation du contrôle de code source basée sur les événements de fichiers.",
     "config.readTimeoutSeconds.description": "Délai d'expiration en secondes pour les opérations de lecture exécutées par le service jj.",
+    "config.mutationTimeoutSeconds.description": "Délai d'expiration en secondes pour les opérations d'écriture/modification exécutées par le service jj.",
     "config.showProcessMonitorPanel.description": "Contrôle si la vue de diagnostic du moniteur de processus JJ est affichée dans le panneau inférieur.",
     "config.refreshDebounceMaxMultiplier.description": "Multiplicateur maximal du délai anti-rebond lorsque les événements continuent de se produire.",
     "config.fileWatcherMode.description": "Contrôle comment l'extension détecte les modifications externes de fichiers.",

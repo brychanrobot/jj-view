@@ -753,6 +753,7 @@
     "Quick Input": "Saisie rapide",
     "Quick Input Entry": "Entrée de saisie rapide",
     "Read Timeout Seconds": "Délai d'expiration de lecture (secondes)",
+    "Mutation Timeout Seconds": "Délai d'expiration de modification (secondes)",
     "Refresh": "Actualiser",
     "Refresh Debounce Max Multiplier": "Multiplicateur max. d'anti-rebond d'actualisation",
     "Refresh Debounce Millis": "Anti-rebond d'actualisation (ms)",

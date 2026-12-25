@@ -213,6 +213,46 @@ describe('JjService Timeout Tests', () => {
         expect(getConfig).toHaveBeenCalledWith('readTimeoutSeconds', 120);
     });
 
+    test('reads mutationTimeoutSeconds from getConfig and falls back to 60s on invalid values', async () => {
+        vi.mocked(cp.spawn).mockImplementation(() => createFakeChild());
+
+        let configuredMutationTimeout: number = 95;
+        let configuredReadTimeout: number = Number.POSITIVE_INFINITY;
+        const getConfig = vi.fn().mockImplementation((key: string, defaultValue?: unknown) => {
+            if (key === 'mutationTimeoutSeconds') {
+                return configuredMutationTimeout;
+            }
+            if (key === 'readTimeoutSeconds') {
+                return configuredReadTimeout;
+            }
+            return defaultValue;
+        });
+
+        const service = new JjService('/mock/root', NO_OP_LOGGER, { getConfig });
+        const customMutPromise = service.abandon('rev');
+        customMutPromise.catch(() => {});
+        await vi.advanceTimersByTimeAsync(65_000);
+        // Still running past default 60s when configured to 95s.
+        await vi.advanceTimersByTimeAsync(31_000);
+        await expect(customMutPromise).rejects.toThrow('Mutation operation timed out after 95s');
+
+        for (const invalid of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+            configuredMutationTimeout = invalid;
+            const fallbackPromise = service.abandon('rev');
+            fallbackPromise.catch(() => {});
+            await vi.advanceTimersByTimeAsync(61_000);
+            await expect(fallbackPromise).rejects.toThrow('Mutation operation timed out after 60s');
+        }
+
+        for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY]) {
+            configuredReadTimeout = invalid;
+            const readFallbackPromise = service.getRepoRoot();
+            readFallbackPromise.catch(() => {});
+            await vi.advanceTimersByTimeAsync(121_000);
+            await expect(readFallbackPromise).rejects.toThrow('Read operation timed out after 120s');
+        }
+    });
+
     test('fallback watchdog fires after REMOTE_KILL_HEADROOM_MS + 5s when host ignores options.timeout', async () => {
         let killCalled = false;
         const service = new JjService('/mock/root', NO_OP_LOGGER, {

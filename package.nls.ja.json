@@ -5,6 +5,7 @@
     "icon.jj-icon-workspace-add.description": "ワークスペース追加のアイコン",
     "config.refreshDebounceMillis.description": "ファイルイベントに基づく SCM 更新の基本デバウンス時間（ミリ秒）。",
     "config.readTimeoutSeconds.description": "jj サービスが実行する読み取り操作のタイムアウト時間（秒）。",
+    "config.mutationTimeoutSeconds.description": "jj サービスが実行する書き込み・変更操作のタイムアウト時間（秒）。",
     "config.showProcessMonitorPanel.description": "下部パネルに JJ プロセスモニター診断ビューを表示するかどうかを制御します。",
     "config.refreshDebounceMaxMultiplier.description": "イベントが継続的に発生している場合のデバウンスタイムアウトの最大倍率。",
     "config.fileWatcherMode.description": "拡張機能が外部ファイルの変更を検出する方法を制御します。",

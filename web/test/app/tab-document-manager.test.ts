@@ -742,4 +742,126 @@ describe('TabDocumentManager', () => {
             expect(manager.tabs[3].view.content).toBe('updated ok content');
         }
     });
+
+    it('isolates saves, dirty state, and content updates by explicit tabId across tab switches', async () => {
+        const saved: Array<{ path: string; content: string }> = [];
+        let releaseFirstSave: (() => void) | undefined;
+        const firstSaveGate = new Promise<void>((resolve) => {
+            releaseFirstSave = resolve;
+        });
+
+        const mockHost = createMock<RemoteHostSystem>({
+            fs: createMock<HostFs>({
+                writeTextFile: async (filePath: string, content: string) => {
+                    saved.push({ path: filePath, content });
+                    if (saved.length === 1) {
+                        await firstSaveGate;
+                    }
+                },
+            }),
+        });
+
+        const manager = new TabDocumentManager({
+            webHostEnv: undefined,
+            notificationService: new NotificationService(),
+            fsEditService: undefined,
+            fsViewService: undefined,
+            remoteHostSystem: mockHost,
+            resolveScmModelForUri: () => undefined,
+            getCurrentSnapshot: () => undefined,
+            getWorkspaceRoot: () => '/repo',
+            openFileDiffForChange: async () => {},
+            handleAction: async () => {},
+        });
+
+        manager.openOrActivateTab(
+            { type: 'file', uri: Uri.file('/repo/a.ts'), title: 'a.ts', content: 'a0' },
+            { preview: false },
+        );
+        const tabA = manager.tabs[0];
+        manager.openOrActivateTab(
+            { type: 'file', uri: Uri.file('/repo/b.ts'), title: 'b.ts', content: 'b0' },
+            { preview: false },
+        );
+        const tabB = manager.tabs[1];
+        expect(manager.activeTabId).toBe(tabB.id);
+
+        // Updates bound to tabA must not touch currently active tabB.
+        manager.setTabDirty(tabA.id, true);
+        manager.updateTabContent(tabA.id, 'a1');
+        expect(tabA.isDirty).toBe(true);
+        expect(tabB.isDirty).toBe(false);
+        if (tabA.view.type === 'file' && tabB.view.type === 'file') {
+            expect(tabA.view.content).toBe('a1');
+            expect(tabB.view.content).toBe('b0');
+        }
+
+        // Start saving tabA while tabB is active; edit tabA again mid-await so editVersion advances.
+        const savePromise = manager.handleSaveFile('a1', tabA.id);
+        manager.updateTabContent(tabA.id, 'a2');
+        releaseFirstSave?.();
+        await savePromise;
+
+        expect(saved).toHaveLength(1);
+        expect(saved[0].path).toBeSameFsPath('/repo/a.ts');
+        expect(saved[0].content).toBe('a1');
+        // Stale save completion must not overwrite 'a2' or clear tabA's dirty flag.
+        expect(tabA.isDirty).toBe(true);
+        if (tabA.view.type === 'file') {
+            expect(tabA.view.content).toBe('a2');
+        }
+        expect(tabB.isDirty).toBe(false);
+
+        // Saving the latest version clears isDirty cleanly.
+        await manager.handleSaveFile('a2', tabA.id);
+        expect(tabA.isDirty).toBe(false);
+    });
+
+    it('keeps merge tab open when edited while handleCompleteMerge is in flight', async () => {
+        let releaseMergeSave: (() => void) | undefined;
+        const mergeGate = new Promise<void>((resolve) => {
+            releaseMergeSave = resolve;
+        });
+
+        const mockHost = createMock<RemoteHostSystem>({
+            fs: createMock<HostFs>({
+                writeTextFile: async () => {
+                    await mergeGate;
+                },
+            }),
+        });
+
+        const manager = new TabDocumentManager({
+            webHostEnv: undefined,
+            notificationService: new NotificationService(),
+            fsEditService: undefined,
+            fsViewService: undefined,
+            remoteHostSystem: mockHost,
+            resolveScmModelForUri: () => undefined,
+            getCurrentSnapshot: () => undefined,
+            getWorkspaceRoot: () => '/repo',
+            openFileDiffForChange: async () => {},
+            handleAction: async () => {},
+        });
+
+        manager.openOrActivateTab({
+            type: 'merge',
+            uri: Uri.file('/repo/conflict.txt'),
+            title: 'conflict.txt (Merge)',
+            baseContent: 'base',
+            leftContent: 'left',
+            rightContent: 'right',
+            loaded: true,
+        });
+        const mergeTab = manager.tabs[0];
+        manager.setTabDirty(mergeTab.id, true);
+
+        const completePromise = manager.handleCompleteMerge('resolved v1', mergeTab.id);
+        manager.updateTabContent(mergeTab.id, 'resolved v2');
+        releaseMergeSave?.();
+        await completePromise;
+
+        expect(manager.tabs).toHaveLength(1);
+        expect(mergeTab.isDirty).toBe(true);
+    });
 });

@@ -5,6 +5,7 @@
 
 import { type Disposable, type Event, EventEmitter } from './host/events';
 import type { JjRepositoryManager } from './jj-repository-manager';
+import { toFsComparisonKey } from './path-utils';
 import { Uri } from './uri-utils';
 
 /**
@@ -58,26 +59,46 @@ export class VirtualFsUriTracker implements Disposable {
         this._watchedUris.set(key, count);
     }
 
-    fireChangeEvents(extraUris: readonly Uri[] = []): Uri[] {
+    getTrackedUriStrings(): string[] {
+        return Array.from(new Set<string>([...this._knownUris, ...this._watchedUris.keys()]));
+    }
+
+    fireChangeEvents(
+        extraUris: readonly Uri[] = [],
+        options?: { excludeUris?: ReadonlySet<string>; repoRoot?: string },
+    ): Uri[] {
         if (this._isDisposed) {
             return [];
         }
-        const urisToNotify = new Set<string>([
+        const candidates = new Set<string>([
             ...this._knownUris,
             ...this._watchedUris.keys(),
             ...extraUris.map((u) => u.toString()),
         ]);
-        this._knownUris.clear();
 
         const changedUris: Uri[] = [];
-        for (const uriStr of urisToNotify) {
+        for (const uriStr of candidates) {
             try {
                 const uri = Uri.parse(uriStr);
-                if (this._repositoryManager.getRepositoryForUri(uri)) {
-                    changedUris.push(uri);
+                const repo = this._repositoryManager.getRepositoryForUri(uri);
+                if (!repo) {
+                    this._knownUris.delete(uriStr);
+                    continue;
                 }
+                if (
+                    options?.repoRoot &&
+                    toFsComparisonKey(repo.rootUri.fsPath, repo.jj.system.platform) !==
+                        toFsComparisonKey(options.repoRoot, repo.jj.system.platform)
+                ) {
+                    continue;
+                }
+                if (options?.excludeUris?.has(uriStr)) {
+                    continue;
+                }
+                this._knownUris.delete(uriStr);
+                changedUris.push(uri);
             } catch {
-                // Ignore malformed URIs
+                this._knownUris.delete(uriStr);
             }
         }
         if (changedUris.length > 0) {

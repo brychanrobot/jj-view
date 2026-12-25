@@ -753,6 +753,7 @@
     "Quick Input": "クイック入力",
     "Quick Input Entry": "クイック入力項目",
     "Read Timeout Seconds": "読み取りタイムアウト（秒）",
+    "Mutation Timeout Seconds": "変更タイムアウト（秒）",
     "Refresh": "更新",
     "Refresh Debounce Max Multiplier": "更新デバウンス最大倍率",
     "Refresh Debounce Millis": "更新デバウンス時間（ミリ秒）",

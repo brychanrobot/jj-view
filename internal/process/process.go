@@ -14,14 +14,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/brychanrobot/jj-view/internal/jjhelper"
 )
 
 const (
-	defaultMaxBuffer = 10 * 1024 * 1024 // 10 MB
-	ceilingMaxBuffer = 50 * 1024 * 1024 // 50 MB ceiling
+	defaultMaxBuffer = 10 * 1024 * 1024  // 10 MB
+	ceilingMaxBuffer = 100 * 1024 * 1024 // 100 MB ceiling
 	defaultKillGrace = 2 * time.Second
 )
 
@@ -294,10 +295,12 @@ func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult,
 
 	execCtx := ctx
 	if params.Timeout > 0 {
-		var cancel context.CancelFunc
-		execCtx, cancel = context.WithTimeout(ctx, time.Duration(params.Timeout)*time.Millisecond)
-		defer cancel()
+		var cancelTimeout context.CancelFunc
+		execCtx, cancelTimeout = context.WithTimeout(ctx, time.Duration(params.Timeout)*time.Millisecond)
+		defer cancelTimeout()
 	}
+	execCtx, cancelExec := context.WithCancel(execCtx)
+	defer cancelExec()
 
 	killGrace := m.killGrace
 	if killGrace <= 0 {
@@ -324,8 +327,8 @@ func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult,
 		maxBuf = ceilingMaxBuffer
 	}
 
-	stdoutBuf := &limitedBuffer{limit: maxBuf}
-	stderrBuf := &limitedBuffer{limit: maxBuf}
+	stdoutBuf := &limitedBuffer{limit: maxBuf, onOverflow: cancelExec}
+	stderrBuf := &limitedBuffer{limit: maxBuf, onOverflow: cancelExec}
 	cmd.Stdout = stdoutBuf
 	cmd.Stderr = stderrBuf
 
@@ -336,8 +339,20 @@ func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult,
 
 	exitCode := 0
 	timedOut := false
-	if runErr != nil {
+	overflowed := stdoutBuf.Overflowed() || stderrBuf.Overflowed()
+	if runErr != nil || overflowed {
 		var exitErr *exec.ExitError
+		if overflowed {
+			// Always use exit code 1 and omit raw truncated streams so callers
+			// surface the maxBuffer error message instead of up to 100 MiB of output.
+			return &ExecResult{
+					ExitCode: 1,
+				}, &ProcessExitError{
+					ExitCode: 1,
+					Message:  fmt.Sprintf("Process %s stdout/stderr maxBuffer length (%d bytes) exceeded", params.File, maxBuf),
+					TimedOut: false,
+				}
+		}
 		if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			exitCode = 124
 			timedOut = true
@@ -371,21 +386,39 @@ func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult,
 	}, nil
 }
 
+// limitedBuffer caps captured output per stream. Safe without a mutex only
+// when distinct instances are assigned to cmd.Stdout and cmd.Stderr and read
+// strictly after cmd.Run()/cmd.Wait() returns.
 type limitedBuffer struct {
-	buf   bytes.Buffer
-	limit int
+	buf        bytes.Buffer
+	limit      int
+	overflowed atomic.Bool
+	onOverflow func()
 }
 
 func (b *limitedBuffer) Write(p []byte) (n int, err error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	remaining := b.limit - b.buf.Len()
 	if remaining <= 0 {
-		return len(p), nil // discard overflow
+		if b.overflowed.CompareAndSwap(false, true) && b.onOverflow != nil {
+			b.onOverflow()
+		}
+		return len(p), nil // discard overflow while cancellation terminates the process
 	}
 	if len(p) > remaining {
 		_, _ = b.buf.Write(p[:remaining])
+		if b.overflowed.CompareAndSwap(false, true) && b.onOverflow != nil {
+			b.onOverflow()
+		}
 		return len(p), nil
 	}
 	return b.buf.Write(p)
+}
+
+func (b *limitedBuffer) Overflowed() bool {
+	return b.overflowed.Load()
 }
 
 func (b *limitedBuffer) String() string {

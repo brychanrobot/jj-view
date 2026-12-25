@@ -5,6 +5,7 @@
     "icon.jj-icon-workspace-add.description": "Icono de agregar espacio de trabajo",
     "config.refreshDebounceMillis.description": "Tiempo base de espera (ms) para actualizar el control de código fuente según eventos de archivos.",
     "config.readTimeoutSeconds.description": "Tiempo límite en segundos para las operaciones de lectura ejecutadas por el servicio jj.",
+    "config.mutationTimeoutSeconds.description": "Tiempo límite en segundos para las operaciones de escritura/modificación ejecutadas por el servicio jj.",
     "config.showProcessMonitorPanel.description": "Controla si se muestra la vista de diagnóstico del Monitor de procesos de JJ en el panel inferior.",
     "config.refreshDebounceMaxMultiplier.description": "Multiplicador máximo para el tiempo de espera de actualización cuando siguen ocurriendo eventos.",
     "config.fileWatcherMode.description": "Controla cómo detecta la extensión los cambios externos en los archivos.",

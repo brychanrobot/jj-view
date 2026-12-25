@@ -10,7 +10,7 @@ import { DiffTabCleaner } from '../../src/core/diff-tab-cleaner';
 import type { HostDiffTab, HostOpenOptions } from '../../src/core/host/host-environment';
 import type { RemoteHostSystem } from '../../src/core/host/remote-host-system';
 import { JjContextKey } from '../../src/core/jj-context-keys';
-import type { JjEditFsService } from '../../src/core/jj-edit-fs-service';
+import { buildRevisionCommitIdMap, type JjEditFsService } from '../../src/core/jj-edit-fs-service';
 import { JjProcessTracker } from '../../src/core/jj-process-tracker';
 import type { JjRepository } from '../../src/core/jj-repository';
 import type { JjRepositoryManager } from '../../src/core/jj-repository-manager';
@@ -598,7 +598,10 @@ $effect(() => {
                 currentSnapshot = snapshot;
             }
             viewFs?.invalidateCache();
-            editFs?.invalidateCache();
+            editFs?.invalidateCache({
+                repoRoot: rootPath,
+                revisionCommitIds: buildRevisionCommitIdMap(snapshot),
+            });
             if (webHostEnv) {
                 const cleaner = new DiffTabCleaner(
                     repo.jj,
@@ -684,7 +687,10 @@ $effect(() => {
         currentSnapshot = snapshot;
         currentRepoRoot = scmModel.repo.rootUri.fsPath;
         viewFs?.invalidateCache();
-        editFs?.invalidateCache();
+        editFs?.invalidateCache({
+            repoRoot: scmModel.repo.rootUri.fsPath,
+            revisionCommitIds: buildRevisionCommitIdMap(snapshot),
+        });
         await diffTabCleaner?.closeInvalidDiffEditors();
         void tabDocManager.reloadOpenDocumentTabs();
     });
@@ -1166,32 +1172,19 @@ onMount(() => {
                 {activeOutputChannel}
                 {processMonitorBridge}
                 activeCommitDetailsSession={tabDocManager.activeCommitDetailsSession}
-                onDirtyChange={(dirty) => {
-                    const activeTab = tabDocManager.activeTab;
-                    if (activeTab) {
-                        activeTab.isDirty = dirty;
-                        if (dirty) {
-                            activeTab.preview = false;
-                        }
-                    }
+                onDirtyChange={(tabId, dirty) => {
+                    tabDocManager.setTabDirty(tabId, dirty);
                 }}
-                onContentChange={(text) => {
-                    const activeTab = tabDocManager.activeTab;
-                    if (activeTab && activeTab.view.type === 'diff') {
-                        activeTab.view.modifiedContent = text;
-                    } else if (activeTab && activeTab.view.type === 'file') {
-                        activeTab.view.content = text;
-                    } else if (activeTab && activeTab.view.type === 'merge') {
-                        activeTab.view.resolvedContent = text;
-                    }
+                onContentChange={(tabId, text) => {
+                    tabDocManager.updateTabContent(tabId, text);
                 }}
-                onSaveFile={(newContent) => tabDocManager.handleSaveFile(newContent)}
-                onDiscardFile={() => tabDocManager.handleDiscardFile()}
-                onResolveConflict={() => tabDocManager.handleResolveConflict()}
+                onSaveFile={(tabId, newContent) => tabDocManager.handleSaveFile(newContent, tabId)}
+                onDiscardFile={(tabId) => tabDocManager.handleDiscardFile(tabId)}
+                onResolveConflict={(tabId) => tabDocManager.handleResolveConflict(tabId)}
                 onOpenMergeEditor={(res) => {
                     void tabDocManager.openMergeEditorForResource(res, { preview: false });
                 }}
-                onCompleteMerge={(res) => tabDocManager.handleCompleteMerge(res)}
+                onCompleteMerge={(tabId, res) => tabDocManager.handleCompleteMerge(res, tabId)}
                 onOpenTwoWayDiff={(res) => {
                     void tabDocManager.loadDiffContents(res, { preview: false });
                 }}

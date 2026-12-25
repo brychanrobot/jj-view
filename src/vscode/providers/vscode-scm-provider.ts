@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { DiffTabCleaner } from '../../core/diff-tab-cleaner';
 import { JjContextKey, ScmContextValue } from '../../core/jj-context-keys';
 import { JjDecorationModel } from '../../core/jj-decoration-model';
+import { buildRevisionCommitIdMap } from '../../core/jj-edit-fs-service';
 import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
 import type { JjService } from '../../core/jj-service';
@@ -269,7 +270,10 @@ export class VsCodeScmProvider implements vscode.Disposable {
         this._sourceControl.count = snapshot.workingCopyCount;
 
         this.viewFileSystemProvider?.invalidateCache();
-        this.editProvider?.invalidateCache();
+        this.editProvider?.invalidateCache({
+            repoRoot: this._sourceControl.rootUri?.fsPath,
+            revisionCommitIds: buildRevisionCommitIdMap(snapshot),
+        });
         this._sourceControl.quickDiffProvider = this;
 
         await this._diffTabCleaner.closeInvalidDiffEditors();

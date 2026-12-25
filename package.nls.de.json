@@ -5,6 +5,7 @@
     "icon.jj-icon-workspace-add.description": "Symbol für „Arbeitsbereich hinzufügen“",
     "config.refreshDebounceMillis.description": "Basis-Debounce-Zeit (ms) für die Aktualisierung der Quellcodeverwaltung bei Datei-Ereignissen.",
     "config.readTimeoutSeconds.description": "Zeitlimit in Sekunden für Lesevorgänge des jj-Dienstes.",
+    "config.mutationTimeoutSeconds.description": "Zeitlimit in Sekunden für Schreib-/Änderungsvorgänge des jj-Dienstes.",
     "config.showProcessMonitorPanel.description": "Steuert, ob die Diagnoseansicht „JJ-Prozessmonitor“ im unteren Panel angezeigt wird.",
     "config.refreshDebounceMaxMultiplier.description": "Maximaler Multiplikator für das Debounce-Zeitlimit bei fortlaufenden Ereignissen.",
     "config.fileWatcherMode.description": "Steuert, wie die Erweiterung externe Dateiänderungen erkennt.",
