@@ -193,6 +193,11 @@
                     "minimum": 0,
                     "description": "%config.maxMutableAncestors.description%"
                 },
+                "jj-view.scm.ancestorsRevset": {
+                    "type": "string",
+                    "default": "",
+                    "description": "%config.scm.ancestorsRevset.description%"
+                },
                 "jj-view.logTheme": {
                     "type": "string",
                     "default": "default",

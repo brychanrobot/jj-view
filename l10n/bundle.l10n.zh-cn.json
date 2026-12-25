@@ -838,6 +838,7 @@
     "SOURCE CONTROL": "源代码管理",
     "Saved to {0} (takes precedence over VS Code {1}).": "保存至 {0}（优先于 VS Code {1}）。",
     "Saved to {0} (takes precedence over {1} and User settings).": "保存至 {0}（优先于 {1} 和用户设置）。",
+    "SCM Ancestors Revset": "SCM 祖先 Revset",
     "Scan Repositories": "扫描仓库",
     "Search files by name (append space to match path segments)...": "按名称搜索文件（追加空格可匹配路径片段）...",
     "Search settings...": "搜索设置...",

@@ -246,6 +246,8 @@ export function getLocalizedSettingTitle(setting: SettingDefinition): string {
             return t('Min Change Id Length');
         case 'maxMutableAncestors':
             return t('Max Mutable Ancestors');
+        case 'scm.ancestorsRevset':
+            return t('SCM Ancestors Revset');
         case 'logTheme':
             return t('Log Theme');
         case 'graphLabelAlignment':

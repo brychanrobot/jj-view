@@ -137,7 +137,7 @@ export function resolveScmResourceState(params: ResolveScmResourceParams): JjRes
 
         const allowEditableMutableDiffs = editableMutableDiffs ?? true;
         const isCommitMutable = isImmutable !== undefined ? !isImmutable : ancestor.isMutable;
-        const editable = (isCommitMutable && allowEditableMutableDiffs) || rightUri?.scheme === 'jj-edit';
+        const editable = isCommitMutable && (allowEditableMutableDiffs || rightUri?.scheme === 'jj-edit');
 
         return createJjResourceState(change, ancestor.entry.change_id, workspaceRoot, {
             editable,
