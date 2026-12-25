@@ -465,22 +465,25 @@ describe('RemoteHostSystem Unit Tests', () => {
             host.dispose();
         });
 
-        it('resolves helper script path', async () => {
+        it('resolves helper command', async () => {
             const { host, fakeWs } = setupRemoteHost();
             await host.ready;
 
             fakeWs.onClientRequest((msg) => {
-                if (msg.method === 'process.getHelperScriptPath') {
+                if (msg.method === 'process.getHelperCommand') {
                     fakeWs.simulateMessage({
                         jsonrpc: '2.0',
                         id: msg.id,
-                        result: { path: '/tmp/private-scripts/batch-diff.sh' },
+                        result: { executable: '/usr/local/bin/jj-view', args: ['__helper', 'batch-diff'] },
                     });
                 }
             });
 
-            const scriptPath = await host.process.getHelperScriptPath('batch-diff');
-            expect(scriptPath).toBe('/tmp/private-scripts/batch-diff.sh');
+            const helperCmd = await host.process.getHelperCommand('batch-diff');
+            expect(helperCmd).toEqual({
+                executable: '/usr/local/bin/jj-view',
+                args: ['__helper', 'batch-diff'],
+            });
 
             host.dispose();
         });
@@ -794,10 +797,10 @@ describe('RemoteHostSystem Unit Tests', () => {
             let spawned = false;
             const res = await host.process.execFileInScratchDir({
                 file: 'jj',
-                args: ['diffedit', '--tool', 'x', '{{scratchDir}}/left', '{{helperScript}}'],
+                args: ['diffedit', '--tool', 'x', '{{scratchDir}}/left', '{{helperExecutable}}', '{{helperArgsToml}}'],
                 scratchPrefix: 'jj-bulk-diff-',
                 subdirs: ['left', 'right'],
-                helperScript: 'batch-diff',
+                helper: 'batch-diff',
                 completionMarker: 'right/.complete',
                 options: {
                     cwd: '/workspace/project',
@@ -811,10 +814,10 @@ describe('RemoteHostSystem Unit Tests', () => {
             expect(spawned).toBe(true);
             expect(received).toEqual({
                 file: 'jj',
-                args: ['diffedit', '--tool', 'x', '{{scratchDir}}/left', '{{helperScript}}'],
+                args: ['diffedit', '--tool', 'x', '{{scratchDir}}/left', '{{helperExecutable}}', '{{helperArgsToml}}'],
                 scratchPrefix: 'jj-bulk-diff-',
                 subdirs: ['left', 'right'],
-                helperScript: 'batch-diff',
+                helper: 'batch-diff',
                 completionMarker: 'right/.complete',
                 cwd: '/workspace/project',
                 env: { JJ_VIEW_EXTENSION: '1' },

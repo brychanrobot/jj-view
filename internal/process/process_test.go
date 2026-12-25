@@ -13,22 +13,35 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/brychanrobot/jj-view/internal/jjhelper"
 )
 
-func TestExtractHelperScripts(t *testing.T) {
-	mgr := NewManager()
-	if err := mgr.EnsureScriptsExtracted(); err != nil {
-		t.Fatalf("failed to extract scripts: %v", err)
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == jjhelper.HelperDispatchArg {
+		os.Exit(jjhelper.Run(os.Args[2:], os.Stderr))
 	}
+	os.Exit(m.Run())
+}
+
+func TestGetHelperCommand(t *testing.T) {
+	mgr := NewManager()
 
 	for _, name := range []string{"batch-diff", "batch-edit", "conflict-capture"} {
-		scriptPath, err := mgr.GetHelperScriptPath(name)
+		cmd, err := mgr.GetHelperCommand(name)
 		if err != nil {
-			t.Fatalf("failed to get script path for %s: %v", name, err)
+			t.Fatalf("failed to get helper command for %s: %v", name, err)
 		}
-		if _, err := os.Stat(scriptPath); err != nil {
-			t.Fatalf("extracted script does not exist at %s: %v", scriptPath, err)
+		if _, err := os.Stat(cmd.Executable); err != nil {
+			t.Fatalf("helper executable does not exist at %s: %v", cmd.Executable, err)
 		}
+		if len(cmd.Args) != 2 || cmd.Args[0] != jjhelper.HelperDispatchArg || cmd.Args[1] != name {
+			t.Fatalf("unexpected helper args for %s: %v", name, cmd.Args)
+		}
+	}
+
+	if _, err := mgr.GetHelperCommand("update"); err == nil {
+		t.Fatal("expected unknown helper subcommand 'update' to be rejected")
 	}
 }
 
@@ -64,28 +77,54 @@ func TestExecGitOrJj(t *testing.T) {
 	}
 }
 
-func TestExecHelperScript(t *testing.T) {
+func TestExecHelperCommandAndRejectsDisallowedArgs(t *testing.T) {
 	mgr := NewManager()
 	ctx := context.Background()
 
-	scriptPath, err := mgr.GetHelperScriptPath("batch-diff")
+	cmd, err := mgr.GetHelperCommand("batch-diff")
 	if err != nil {
-		t.Fatalf("failed to get batch-diff script path: %v", err)
+		t.Fatalf("failed to get batch-diff helper command: %v", err)
 	}
 
-	// Executing the helper script directly should be allowed by the whitelist
+	tmp := t.TempDir()
+	outLeft := filepath.Join(tmp, "l")
+	outRight := filepath.Join(tmp, "r")
+
+	// Executing the helper subcommand directly must pass whitelist validation.
 	_, err = mgr.ExecFile(ctx, ExecParams{
-		File: scriptPath,
-		Args: []string{"left", "right", filepath.Join(os.TempDir(), "l"), filepath.Join(os.TempDir(), "r")},
+		File: cmd.Executable,
+		Args: append(append([]string{}, cmd.Args...), filepath.Join(tmp, "missing-l"), filepath.Join(tmp, "missing-r"), outLeft, outRight),
 	})
-	// batch-diff intentionally exits with code 1, but must pass the whitelist validation
+	// batch-diff intentionally exits with code 1.
 	if err == nil {
 		t.Fatal("batch-diff was expected to exit with non-zero")
 	}
-	if exitErr, ok := err.(*ProcessExitError); !ok {
+	var exitErr *ProcessExitError
+	if !errors.As(err, &exitErr) {
 		t.Fatalf("expected ProcessExitError, got %T: %v", err, err)
-	} else if exitErr.ExitCode != 1 {
+	}
+	if exitErr.ExitCode != 1 {
 		t.Fatalf("expected exit code 1, got %d", exitErr.ExitCode)
+	}
+	if _, statErr := os.Stat(filepath.Join(outRight, ".complete")); statErr != nil {
+		t.Fatalf("expected .complete marker written by helper binary: %v", statErr)
+	}
+
+	// Negative security tests: helper binary must reject non-helper invocations.
+	for _, disallowed := range [][]string{
+		{},
+		{"--version"},
+		{"update"},
+		{"config"},
+		{jjhelper.HelperDispatchArg},
+		{jjhelper.HelperDispatchArg, "update"},
+		{jjhelper.HelperDispatchArg, "config"},
+		{jjhelper.HelperDispatchArg, "unknown"},
+		{"update", jjhelper.HelperDispatchArg, "batch-diff"},
+	} {
+		if _, err := mgr.ExecFile(ctx, ExecParams{File: cmd.Executable, Args: disallowed}); err == nil {
+			t.Errorf("expected helper binary invocation with args %v to be forbidden", disallowed)
+		}
 	}
 }
 
@@ -130,7 +169,7 @@ func TestExecTimeoutEscalatesAndKillsProcessGroup(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
-	scriptPath := filepath.Join(tmpDir, "batch-diff.sh")
+	scriptPath := filepath.Join(tmpDir, "hang-test.sh")
 	grandchildPidPath := filepath.Join(tmpDir, "grandchild.pid")
 	script := "#!/usr/bin/env sh\n" +
 		"trap '' TERM\n" +
@@ -148,7 +187,8 @@ func TestExecTimeoutEscalatesAndKillsProcessGroup(t *testing.T) {
 		}
 	})
 
-	mgr := NewManager(tmpDir)
+	mgr := NewManager()
+	mgr.testAllowedExec = scriptPath
 	mgr.killGrace = 250 * time.Millisecond
 
 	start := time.Now()

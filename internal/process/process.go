@@ -14,10 +14,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/brychanrobot/jj-view/scripts"
+	"github.com/brychanrobot/jj-view/internal/jjhelper"
 )
 
 const (
@@ -25,13 +24,6 @@ const (
 	ceilingMaxBuffer = 50 * 1024 * 1024 // 50 MB ceiling
 	defaultKillGrace = 2 * time.Second
 )
-
-// Allowed script names.
-var allowedScripts = map[string]bool{
-	"batch-diff":       true,
-	"batch-edit":       true,
-	"conflict-capture": true,
-}
 
 // Dangerous environment variable prefixes that could hijack process execution.
 var blockedEnvPrefixes = []string{
@@ -91,98 +83,106 @@ func (e *ProcessExitError) Error() string {
 	return e.Message
 }
 
-// Manager handles process execution and helper script management.
-type Manager struct {
-	scriptsDir string
-	killGrace  time.Duration
-	initOnce   sync.Once
-	initErr    error
+// HelperCommand describes the executable and leading arguments used to invoke
+// a jj-view helper subcommand.
+type HelperCommand struct {
+	Executable string   `json:"executable"`
+	Args       []string `json:"args"`
 }
 
-// NewManager creates a new process manager with a private script cache.
-func NewManager(customScriptsDir ...string) *Manager {
-	var targetDir string
-	if len(customScriptsDir) > 0 && customScriptsDir[0] != "" {
-		targetDir = customScriptsDir[0]
-	} else {
-		uid := os.Getuid()
-		if uid < 0 {
-			uid = 0
+// ManagerOptions configures process execution and helper binary resolution.
+type ManagerOptions struct {
+	HelperBinary     string
+	HelperPrefixArgs []string
+}
+
+// Manager handles process execution and helper subcommand invocation.
+type Manager struct {
+	helperBinary     string
+	helperPrefixArgs []string
+	killGrace        time.Duration
+	// testAllowedExec is an unexported hook for package-internal process tests.
+	testAllowedExec string
+}
+
+func canonicalPath(p string) string {
+	cleaned := strings.TrimSuffix(p, " (deleted)")
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return resolved
+	}
+	if abs, err := filepath.Abs(cleaned); err == nil {
+		return abs
+	}
+	return filepath.Clean(cleaned)
+}
+
+func pathsMatch(a, b string) bool {
+	ca := canonicalPath(a)
+	cb := canonicalPath(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+// NewManager creates a new process manager bound to the configured helper
+// binary (defaulting to the current executable invoked with "__helper").
+func NewManager(opts ...ManagerOptions) *Manager {
+	var cfg ManagerOptions
+	if len(opts) > 0 {
+		cfg = opts[0]
+	}
+
+	helperBinary := cfg.HelperBinary
+	if helperBinary == "" {
+		if exe, err := os.Executable(); err == nil {
+			helperBinary = exe
 		}
-		targetDir = filepath.Join(os.TempDir(), fmt.Sprintf("jj-view-scripts-%d", uid))
+	}
+	if helperBinary != "" {
+		helperBinary = canonicalPath(helperBinary)
+	}
+
+	var prefixArgs []string
+	if cfg.HelperPrefixArgs != nil {
+		prefixArgs = make([]string, len(cfg.HelperPrefixArgs))
+		copy(prefixArgs, cfg.HelperPrefixArgs)
+	} else if cfg.HelperBinary == "" {
+		prefixArgs = []string{jjhelper.HelperDispatchArg}
 	}
 
 	return &Manager{
-		scriptsDir: targetDir,
-		killGrace:  defaultKillGrace,
+		helperBinary:     helperBinary,
+		helperPrefixArgs: prefixArgs,
+		killGrace:        defaultKillGrace,
 	}
 }
 
-// ScriptsDir returns the private directory where helper scripts are cached.
-func (m *Manager) ScriptsDir() string {
-	return m.scriptsDir
+// GetHelperCommand returns the executable and leading arguments for invoking
+// the requested helper subcommand.
+func (m *Manager) GetHelperCommand(subcommand string) (*HelperCommand, error) {
+	if !jjhelper.IsAllowedSubcommand(subcommand) {
+		return nil, fmt.Errorf("unknown helper subcommand: %s", subcommand)
+	}
+	if m.helperBinary == "" {
+		return nil, errors.New("helper binary path is not configured")
+	}
+	if _, err := os.Stat(m.helperBinary); err != nil {
+		return nil, fmt.Errorf("helper binary not found: %s", m.helperBinary)
+	}
+
+	args := make([]string, 0, len(m.helperPrefixArgs)+1)
+	args = append(args, m.helperPrefixArgs...)
+	args = append(args, subcommand)
+	return &HelperCommand{
+		Executable: m.helperBinary,
+		Args:       args,
+	}, nil
 }
 
-// EnsureScriptsExtracted extracts embedded scripts to a temporary directory.
-func (m *Manager) EnsureScriptsExtracted() error {
-	m.initOnce.Do(func() {
-		m.initErr = m.extractScripts()
-	})
-	return m.initErr
-}
-
-func (m *Manager) extractScripts() error {
-	if err := os.MkdirAll(m.scriptsDir, 0700); err != nil {
-		return fmt.Errorf("failed to create scripts directory: %w", err)
-	}
-
-	entries, err := scripts.FS.ReadDir(".")
-	if err != nil {
-		return fmt.Errorf("failed to read embedded scripts: %w", err)
-	}
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		data, err := scripts.FS.ReadFile(entry.Name())
-		if err != nil {
-			return fmt.Errorf("failed to read embedded script %s: %w", entry.Name(), err)
-		}
-
-		targetPath := filepath.Join(m.scriptsDir, entry.Name())
-		if err := os.WriteFile(targetPath, data, 0755); err != nil {
-			return fmt.Errorf("failed to write script %s: %w", targetPath, err)
-		}
-	}
-	return nil
-}
-
-// GetHelperScriptPath returns the path to the extracted helper script.
-func (m *Manager) GetHelperScriptPath(name string) (string, error) {
-	if !allowedScripts[name] {
-		return "", fmt.Errorf("unknown helper script: %s", name)
-	}
-
-	if err := m.EnsureScriptsExtracted(); err != nil {
-		return "", err
-	}
-
-	ext := ".sh"
-	if runtime.GOOS == "windows" {
-		ext = ".bat"
-	}
-
-	scriptPath := filepath.Join(m.scriptsDir, name+ext)
-	if _, err := os.Stat(scriptPath); err != nil {
-		return "", fmt.Errorf("helper script not found: %s", scriptPath)
-	}
-
-	return scriptPath, nil
-}
-
-// isAllowedExecutable checks if the executable is strictly whitelisted.
-func (m *Manager) isAllowedExecutable(file string) (string, error) {
+// isAllowedExecutable checks if the executable (and args, for the helper binary)
+// is strictly whitelisted.
+func (m *Manager) isAllowedExecutable(file string, args []string) (string, error) {
 	cleanFile := filepath.Clean(file)
 
 	// If the file path has no directory separators, it is a system binary command name
@@ -194,29 +194,30 @@ func (m *Manager) isAllowedExecutable(file string) (string, error) {
 			}
 			return path, nil
 		}
-		return "", fmt.Errorf("execution forbidden: only jj, git, and jj-view helper scripts are permitted: %s", file)
+		return "", fmt.Errorf("execution forbidden: only jj, git, and jj-view helper subcommands are permitted: %s", file)
 	}
 
-	// If it contains path separators, it MUST be inside the private scripts directory
-	absClean, err := filepath.Abs(cleanFile)
-	if err != nil {
-		return "", fmt.Errorf("invalid executable path: %w", err)
+	if m.testAllowedExec != "" && pathsMatch(cleanFile, m.testAllowedExec) {
+		return canonicalPath(cleanFile), nil
 	}
 
-	absScripts, err := filepath.Abs(m.scriptsDir)
-	if err != nil {
-		return "", fmt.Errorf("invalid scripts directory: %w", err)
-	}
-
-	rel, err := filepath.Rel(absScripts, absClean)
-	if err == nil && !strings.HasPrefix(rel, "..") && !strings.Contains(rel, "/") && !strings.Contains(rel, `\`) {
-		scriptName := strings.TrimSuffix(rel, filepath.Ext(rel))
-		if allowedScripts[scriptName] {
-			return absClean, nil
+	if m.helperBinary != "" && pathsMatch(cleanFile, m.helperBinary) {
+		if len(args) < len(m.helperPrefixArgs)+1 {
+			return "", fmt.Errorf("execution forbidden: helper binary requires an allowed subcommand: %s", file)
 		}
+		for i, expected := range m.helperPrefixArgs {
+			if args[i] != expected {
+				return "", fmt.Errorf("execution forbidden: unexpected helper dispatch argument %q", args[i])
+			}
+		}
+		subcommand := args[len(m.helperPrefixArgs)]
+		if !jjhelper.IsAllowedSubcommand(subcommand) {
+			return "", fmt.Errorf("execution forbidden: disallowed helper subcommand %q", subcommand)
+		}
+		return m.helperBinary, nil
 	}
 
-	return "", fmt.Errorf("execution forbidden: path outside permitted script directory: %s", file)
+	return "", fmt.Errorf("execution forbidden: executable is not permitted: %s", file)
 }
 
 func isSafeEnvVar(key string) bool {
@@ -286,7 +287,7 @@ func mergeSafeEnv(baseEnv []string, overrides map[string]string) []string {
 
 // ExecFile executes a whitelisted process with the given parameters and context.
 func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult, error) {
-	binPath, err := m.isAllowedExecutable(params.File)
+	binPath, err := m.isAllowedExecutable(params.File, params.Args)
 	if err != nil {
 		return nil, err
 	}

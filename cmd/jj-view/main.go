@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/brychanrobot/jj-view/internal/jjhelper"
 	"github.com/brychanrobot/jj-view/internal/server"
 	"github.com/brychanrobot/jj-view/internal/update"
 )
@@ -50,6 +51,9 @@ func effectiveUpdateURL(explicit string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == jjhelper.HelperDispatchArg {
+		os.Exit(jjhelper.Run(os.Args[2:], os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == installAntigravityPluginCommand {
 		err := runInstallAntigravityPlugin(os.Args[2:])
 		if errors.Is(err, flag.ErrHelp) {

@@ -9,7 +9,8 @@ import {
     type FileStat,
     type ForgeRpcMethod,
     type FuzzyFileMatch,
-    type HelperScriptName,
+    type HelperCommand,
+    type HelperSubcommand,
     type HostForgeClient,
     type HostForgeRequestOptions,
     type HostFs,
@@ -1627,7 +1628,7 @@ class RemoteHostProcess implements HostProcess {
             args: [...request.args],
             scratchPrefix: request.scratchPrefix,
             subdirs: [...request.subdirs],
-            helperScript: request.helperScript,
+            helper: request.helper,
             completionMarker: request.completionMarker,
             cwd: options?.cwd,
             env: options?.env,
@@ -1660,11 +1661,11 @@ class RemoteHostProcess implements HostProcess {
         }
     }
 
-    async getHelperScriptPath(scriptName: HelperScriptName): Promise<string> {
-        const res = await this._host.request<{ path: string }>('process.getHelperScriptPath', {
-            name: scriptName,
+    async getHelperCommand(subcommand: HelperSubcommand): Promise<HelperCommand> {
+        const res = await this._host.request<HelperCommand>('process.getHelperCommand', {
+            name: subcommand,
         });
-        return res.path;
+        return { executable: res.executable, args: res.args };
     }
 }
 

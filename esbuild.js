@@ -361,6 +361,16 @@ async function generateVersion() {
     });
 }
 
+async function buildHelperBinaries() {
+    const args = [path.join(__dirname, 'tooling/build-helper-binaries.ts')];
+    if (production) {
+        args.push('--all');
+    }
+    execFileSync(process.execPath, args, {
+        stdio: 'inherit',
+    });
+}
+
 // Run prerequisite tasks before main build
 Promise.all([
     generateSettingsSchema(),
@@ -368,6 +378,7 @@ Promise.all([
     buildIcons(),
     copyAssets(),
     webOnly ? Promise.resolve() : installNativeDeps(),
+    webOnly ? Promise.resolve() : buildHelperBinaries(),
 ])
     .then(main)
     .catch((e) => {

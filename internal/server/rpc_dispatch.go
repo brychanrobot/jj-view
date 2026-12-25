@@ -295,18 +295,18 @@ func (s *Server) dispatchProcess(ctx context.Context, clientID string, req *prot
 		}
 		return res, nil
 
-	case "process.getHelperScriptPath":
+	case "process.getHelperCommand":
 		var params struct {
 			Name string `json:"name"`
 		}
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return nil, &protocol.RPCError{Code: protocol.CodeInvalidParams, Message: err.Error()}
 		}
-		path, err := s.procMgr.GetHelperScriptPath(params.Name)
+		cmd, err := s.procMgr.GetHelperCommand(params.Name)
 		if err != nil {
 			return nil, &protocol.RPCError{Code: protocol.CodeInternalError, Message: err.Error()}
 		}
-		return map[string]string{"path": path}, nil
+		return cmd, nil
 
 	case "process.execFileInScratchDir":
 		var params scratchExecParams
