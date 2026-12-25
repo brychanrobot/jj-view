@@ -410,6 +410,107 @@ describe('VsCodeScmProvider Unit Tests', () => {
         expect(updateSpy).toHaveBeenLastCalledWith(expect.any(Map), { skipTrackedRevalidation: false });
     });
 
+    test('registers leftUri decorations only for deleted files across working copy and ancestors (#732)', async () => {
+        const ids = await buildGraph(testRepo, [
+            {
+                label: 'base',
+                description: 'base commit',
+                files: {
+                    'readded.yml': 'v1\n',
+                    'wc-deleted.yml': 'wc\n',
+                    'anc-modified.ts': 'v1\n',
+                },
+            },
+        ]);
+        testRepo.new([ids.base.changeId], 'ancestor deletes and modifies');
+        testRepo.deleteFile('readded.yml');
+        testRepo.writeFile('anc-modified.ts', 'v2\n');
+
+        testRepo.new(undefined, 'wc re-adds and deletes');
+        testRepo.writeFile('readded.yml', 'readded in wc\n');
+        testRepo.deleteFile('wc-deleted.yml');
+
+        const updateSpy = vi.spyOn(scmProvider.decorationProvider, 'updateScmAndTrackedStatus');
+        await scmProvider.refresh({ forceSnapshot: true });
+
+        const getGroups = () =>
+            vi
+                .mocked(scmProvider.sourceControl.createResourceGroup)
+                .mock.results.filter(
+                    (r): r is { type: 'return'; value: vscode.SourceControlResourceGroup } => r.type === 'return',
+                )
+                .map((r) => r.value);
+
+        const getLeftUri = (state: vscode.SourceControlResourceState | undefined): Uri => {
+            const args = state?.command?.arguments;
+            const left = args && Uri.isUri(args[0]) ? args[0] : undefined;
+            if (!left) {
+                throw new Error('Expected resource state command arguments[0] to be leftUri');
+            }
+            return left;
+        };
+
+        let deletedAncestorState: vscode.SourceControlResourceState | undefined;
+        let modifiedAncestorState: vscode.SourceControlResourceState | undefined;
+        let deletedWcState: vscode.SourceControlResourceState | undefined;
+        let readdedWcState: vscode.SourceControlResourceState | undefined;
+
+        await vi.waitFor(() => {
+            const ancestorGroup = getGroups().find((g) => g.id === 'ancestor-0');
+            const wcGroup = getGroups().find((g) => g.id === ScmContextValue.WorkingCopyGroup);
+            deletedAncestorState = ancestorGroup?.resourceStates.find((s) => s.resourceUri.path === '/readded.yml');
+            modifiedAncestorState = ancestorGroup?.resourceStates.find(
+                (s) => s.resourceUri.path === '/anc-modified.ts',
+            );
+            deletedWcState = wcGroup?.resourceStates.find(
+                (s) => path.basename(s.resourceUri.fsPath) === 'wc-deleted.yml',
+            );
+            readdedWcState = wcGroup?.resourceStates.find((s) => path.basename(s.resourceUri.fsPath) === 'readded.yml');
+            expect(deletedAncestorState).toBeDefined();
+            expect(modifiedAncestorState).toBeDefined();
+            expect(deletedWcState).toBeDefined();
+            expect(readdedWcState).toBeDefined();
+        });
+
+        const token = createMock<vscode.CancellationToken>();
+        const deletedAncestorLeftUri = getLeftUri(deletedAncestorState);
+        const modifiedAncestorLeftUri = getLeftUri(modifiedAncestorState);
+        const deletedWcLeftUri = getLeftUri(deletedWcState);
+
+        // Verify direct decorationMap registration explicitly so relative-path fallbacks cannot mask misses
+        const decorationMap = updateSpy.mock.calls.at(-1)?.[0];
+        expect(decorationMap?.has(deletedAncestorLeftUri.toString())).toBe(true);
+        expect(decorationMap?.has(deletedWcLeftUri.toString())).toBe(true);
+        expect(decorationMap?.has(modifiedAncestorLeftUri.toString())).toBe(false);
+
+        // Deleted ancestor leftUri resolves to 'D' even though '@' re-adds the same path
+        const deletedAncestorDec = await scmProvider.decorationProvider.provideFileDecoration(
+            deletedAncestorLeftUri,
+            token,
+        );
+        expect(deletedAncestorDec?.badge).toBe('D');
+
+        if (!readdedWcState) {
+            throw new Error('Expected readdedWcState to be defined');
+        }
+        const readdedWcDec = await scmProvider.decorationProvider.provideFileDecoration(
+            readdedWcState.resourceUri,
+            token,
+        );
+        expect(readdedWcDec?.badge).toBe('A');
+
+        // Deleted working copy leftUri resolves to 'D'
+        const deletedWcDec = await scmProvider.decorationProvider.provideFileDecoration(deletedWcLeftUri, token);
+        expect(deletedWcDec?.badge).toBe('D');
+
+        // Non-deleted ancestor leftUri must NOT be spuriously decorated when '@' does not touch the file
+        const modifiedAncestorLeftDec = await scmProvider.decorationProvider.provideFileDecoration(
+            modifiedAncestorLeftUri,
+            token,
+        );
+        expect(modifiedAncestorLeftDec).toBeUndefined();
+    });
+
     test('disposes all VS Code resources cleanly', () => {
         expect(() => {
             scmProvider.dispose();

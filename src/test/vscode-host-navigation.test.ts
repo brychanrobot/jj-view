@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { createDiffUris, Uri } from '../core/uri-utils';
+import { createDiffUris, createRepoFileUri, createRevisionUri, Uri } from '../core/uri-utils';
 import { closeTabsForUri, VsCodeHostDocuments, VsCodeHostNavigation } from '../vscode/vscode-host-environment';
 import { createMock } from './test-utils';
 
@@ -106,6 +106,116 @@ describe('VsCodeHostNavigation.openMultiDiff', () => {
         expect(renLeftUri.path).not.toBe(renRightUri.path);
         expect(renLeftUri.path).toBe('/tmp/parent/subrepo/old_name.txt');
         expect(renRightUri.path).toBe('/tmp/parent/subrepo/new_name.txt');
+    });
+
+    it('maps added and deleted entries with undefined absent sides and preserves pairs for modified, renamed, copied, and omitted status (#732)', async () => {
+        const nav = new VsCodeHostNavigation();
+        const root = '/tmp/repo';
+
+        const wcAdded = createDiffUris({ path: 'added.ts', status: 'added' }, 'wc123', root, {
+            editable: true,
+            workingCopyChangeId: 'wc123',
+            platform: 'linux',
+        });
+        const wcDeleted = createDiffUris({ path: 'mkdocs.yml', status: 'deleted' }, 'wc123', root, {
+            editable: true,
+            workingCopyChangeId: 'wc123',
+            platform: 'linux',
+        });
+        const ancAdded = createDiffUris({ path: 'anc_added.ts', status: 'added' }, 'anc1', root, {
+            editable: true,
+            workingCopyChangeId: 'wc123',
+            platform: 'linux',
+        });
+        const ancDeleted = createDiffUris({ path: 'anc_deleted.yml', status: 'deleted' }, 'anc1', root, {
+            editable: true,
+            workingCopyChangeId: 'wc123',
+            platform: 'linux',
+        });
+        const ancModified = createDiffUris({ path: 'anc_mod.ts', status: 'modified' }, 'anc1', root, {
+            editable: true,
+            workingCopyChangeId: 'wc123',
+            platform: 'linux',
+        });
+        const ancRenamed = createDiffUris(
+            { path: 'new_ren.ts', oldPath: 'old_ren.ts', status: 'renamed' },
+            'anc1',
+            root,
+            { editable: true, workingCopyChangeId: 'wc123', platform: 'linux' },
+        );
+        const ancCopied = createDiffUris(
+            { path: 'copy_dst.ts', oldPath: 'copy_src.ts', status: 'copied' },
+            'anc1',
+            root,
+            { editable: true, workingCopyChangeId: 'wc123', platform: 'linux' },
+        );
+        const ancOmitted = createDiffUris({ path: 'omitted.ts', status: 'modified' }, 'anc1', root, {
+            editable: true,
+            workingCopyChangeId: 'wc123',
+            platform: 'linux',
+        });
+
+        const noneAddedLeft = createRevisionUri(root, 'cmp_added.ts', 'none', 'linux');
+        const cmpAddedRight = createRepoFileUri(root, 'cmp_added.ts', 'file', { platform: 'linux' });
+        const cmpDeletedLeft = createRevisionUri(root, 'cmp_deleted.yml', 'base1', 'linux');
+        const noneDeletedRight = createRevisionUri(root, 'cmp_deleted.yml', 'none', 'linux');
+
+        await nav.openMultiDiff('all statuses', [
+            { leftUri: wcAdded.leftUri, rightUri: wcAdded.rightUri, label: 'added.ts', status: 'added' },
+            { leftUri: wcDeleted.leftUri, rightUri: wcDeleted.rightUri, label: 'mkdocs.yml', status: 'deleted' },
+            { leftUri: ancAdded.leftUri, rightUri: ancAdded.rightUri, label: 'anc_added.ts', status: 'added' },
+            { leftUri: ancDeleted.leftUri, rightUri: ancDeleted.rightUri, label: 'anc_deleted.yml', status: 'deleted' },
+            { leftUri: ancModified.leftUri, rightUri: ancModified.rightUri, label: 'anc_mod.ts', status: 'modified' },
+            {
+                leftUri: ancRenamed.leftUri,
+                rightUri: ancRenamed.rightUri,
+                label: 'new_ren.ts',
+                oldLabel: 'old_ren.ts',
+                status: 'renamed',
+            },
+            {
+                leftUri: ancCopied.leftUri,
+                rightUri: ancCopied.rightUri,
+                label: 'copy_dst.ts',
+                oldLabel: 'copy_src.ts',
+                status: 'copied',
+            },
+            { leftUri: ancOmitted.leftUri, rightUri: ancOmitted.rightUri, label: 'omitted.ts' },
+            { leftUri: noneAddedLeft, rightUri: cmpAddedRight, label: 'cmp_added.ts', status: 'added' },
+            { leftUri: cmpDeletedLeft, rightUri: noneDeletedRight, label: 'cmp_deleted.yml', status: 'deleted' },
+        ]);
+
+        const executeCommandMock = vi.mocked(vscode.commands.executeCommand);
+        expect(executeCommandMock).toHaveBeenCalledTimes(1);
+        const [commandId, title, changes] = executeCommandMock.mock.calls[0] as [
+            string,
+            string,
+            Array<[Uri, Uri | undefined, Uri | undefined]>,
+        ];
+        expect(commandId).toBe('vscode.changes');
+        expect(title).toBe('all statuses');
+        expect(changes).toHaveLength(10);
+
+        expect(changes[0]).toEqual([wcAdded.rightUri, undefined, wcAdded.rightUri]);
+        expect(changes[1]).toEqual([wcDeleted.leftUri, wcDeleted.leftUri, undefined]);
+        expect(changes[2]).toEqual([ancAdded.rightUri, undefined, ancAdded.rightUri]);
+        expect(changes[3]).toEqual([ancDeleted.leftUri, ancDeleted.leftUri, undefined]);
+
+        expect(changes[4]).toEqual([ancModified.rightUri, ancModified.leftUri, ancModified.rightUri]);
+        expect(changes[4][1]?.path).toBe(changes[4][2]?.path);
+
+        expect(changes[5]).toEqual([ancRenamed.rightUri, ancRenamed.leftUri, ancRenamed.rightUri]);
+        expect(changes[5][1]?.path).not.toBe(changes[5][2]?.path);
+
+        expect(changes[6]).toEqual([ancCopied.rightUri, ancCopied.leftUri, ancCopied.rightUri]);
+        expect(changes[6][1]?.path).not.toBe(changes[6][2]?.path);
+
+        expect(changes[7]).toEqual([ancOmitted.rightUri, ancOmitted.leftUri, ancOmitted.rightUri]);
+        expect(changes[7][1]?.path).toBe(changes[7][2]?.path);
+
+        // Compare-style revision=none sentinel URIs are also replaced with undefined
+        expect(changes[8]).toEqual([cmpAddedRight, undefined, cmpAddedRight]);
+        expect(changes[9]).toEqual([cmpDeletedLeft, cmpDeletedLeft, undefined]);
     });
 });
 

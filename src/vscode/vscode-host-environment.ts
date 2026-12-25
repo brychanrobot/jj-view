@@ -379,8 +379,20 @@ export class VsCodeHostNavigation implements HostNavigation {
     }
 
     async openMultiDiff(title: string, resources: MultiDiffResource[], _options?: HostOpenOptions): Promise<void> {
-        // vscode.changes expects 3-tuples of [labelUri, leftUri, rightUri] where labelUri is the target resource URI
-        const changes = resources.map((r) => [r.rightUri, r.leftUri, r.rightUri]);
+        // vscode.changes expects 3-tuples of [labelUri, originalUri, modifiedUri].
+        // Pass undefined for the absent side of added/deleted entries so VS Code's
+        // multi-diff header and Toggle Files sidebar derive A/D instead of M.
+        // vscode.changes has no separate 'C' status, so renamed and copied both
+        // pass distinct-path pairs (rendered as R).
+        const changes: Array<[Uri, Uri | undefined, Uri | undefined]> = resources.map((r) => {
+            if (r.status === 'added') {
+                return [r.rightUri, undefined, r.rightUri];
+            }
+            if (r.status === 'deleted') {
+                return [r.leftUri, r.leftUri, undefined];
+            }
+            return [r.rightUri, r.leftUri, r.rightUri];
+        });
         await vscode.commands.executeCommand('vscode.changes', title, changes);
     }
 
