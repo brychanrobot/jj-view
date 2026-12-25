@@ -25,6 +25,8 @@ interface MultiDiffEntryInfo {
     description: string;
     originalText: string;
     statusText: string;
+    isAdded: boolean;
+    isDeleted: boolean;
     isRenamed: boolean;
 }
 
@@ -56,7 +58,12 @@ const MODIFIED_CLI_UTIL = ['pub fn load_config() -> bool {', '    println!("v2")
 async function readMultiDiffEntries(page: Page): Promise<MultiDiffEntryInfo[]> {
     return await page.evaluate(() => {
         return Array.from(document.querySelectorAll<HTMLElement>('.multiDiffEntry'))
-            .filter((entry) => entry.offsetParent !== null && entry.getBoundingClientRect().height > 0)
+            .filter(
+                (entry) =>
+                    entry.offsetParent !== null &&
+                    getComputedStyle(entry).visibility !== 'hidden' &&
+                    entry.getBoundingClientRect().height > 0,
+            )
             .map((entry) => {
                 const modifiedLabel =
                     entry.querySelector('.file-path .title.modified .label-name')?.textContent?.trim() ?? '';
@@ -66,12 +73,16 @@ async function readMultiDiffEntries(page: Page): Promise<MultiDiffEntryInfo[]> {
                     entry.querySelector('.file-path .title.original .label-name')?.textContent?.trim() ?? '';
                 const statusEl = entry.querySelector('.file-path .status');
                 const statusText = statusEl?.textContent?.trim() ?? '';
+                const isAdded = statusEl?.classList.contains('added') ?? false;
+                const isDeleted = statusEl?.classList.contains('deleted') ?? false;
                 const isRenamed = statusEl?.classList.contains('renamed') ?? false;
                 return {
                     modifiedLabel,
                     description,
                     originalText,
                     statusText,
+                    isAdded,
+                    isDeleted,
                     isRenamed,
                 };
             });
@@ -515,6 +526,208 @@ test.describe('Multi-File Diff Modified vs Renamed (#655)', () => {
                         await vs.workspace
                             .getConfiguration('jj-view')
                             .update('editableMutableDiffs', true, vs.ConfigurationTarget.Global);
+                    })
+                    .catch(() => {});
+            }
+            vscode.requestReset();
+            await repo.dispose();
+        }
+    });
+
+    test('Working copy and ancestor multi-diff show A, D, M, R status icons in headers and Toggle Files (#732)', async ({
+        vscode,
+    }) => {
+        const repo = new TestRepo();
+        let toggledFileList = false;
+
+        try {
+            repo.init();
+            const commits = await buildGraph(repo, [
+                {
+                    label: 'base',
+                    description: 'base commit',
+                    files: {
+                        'mkdocs.yml': 'site_name: demo\n',
+                        'anc_mkdocs.yml': 'site_name: anc\n',
+                        'cli/src/cli_util.rs': INITIAL_CLI_UTIL,
+                        'legacy/old_name.txt': SHARED_RENAME_LINES,
+                    },
+                },
+            ]);
+            repo.new([commits.base.changeId], 'ancestor mixed changes');
+            repo.deleteFile('anc_mkdocs.yml');
+            repo.writeFile('anc_added.md', '# ancestor added\n');
+
+            repo.new(undefined, 'working copy mixed changes');
+            repo.writeFile('new_file.md', '# newly added\n');
+            repo.deleteFile('mkdocs.yml');
+            repo.writeFile('cli/src/cli_util.rs', MODIFIED_CLI_UTIL);
+            repo.writeFile('modern/new_name.txt', `${SHARED_RENAME_LINES}\nexport const extra = "updated";`);
+            repo.deleteFile('legacy/old_name.txt');
+
+            const { page } = await vscode.openWorkspace(repo);
+            await focusSCM(page);
+            await expect(page.getByRole('treeitem', { name: /new_file\.md/ }).first()).toBeVisible({ timeout: 15000 });
+
+            const ensureFileListVisible = async (): Promise<void> => {
+                const fileListContainer = page.locator('.multi-diff-editor-with-file-list-files').first();
+                await expect(fileListContainer).toBeAttached({ timeout: 15000 });
+                const isVisible = await fileListContainer.evaluate((el) => {
+                    const style = getComputedStyle(el);
+                    return (
+                        style.display !== 'none' &&
+                        style.visibility !== 'hidden' &&
+                        el.getBoundingClientRect().width > 0
+                    );
+                });
+                if (!isVisible) {
+                    await vscode.evaluate(async (vs) => {
+                        await vs.commands.executeCommand('multiDiffEditor.toggleFileList');
+                    });
+                    toggledFileList = !toggledFileList;
+                }
+            };
+
+            const readFileListStatuses = async () =>
+                page.evaluate(() =>
+                    Array.from(document.querySelectorAll<HTMLElement>('.multi-diff-file-list-item')).map((item) => {
+                        const statusEl = item.querySelector<HTMLElement>('.multi-diff-file-list-item-status');
+                        return {
+                            label: item.querySelector('.label-name')?.textContent?.trim() ?? '',
+                            statusText: statusEl?.textContent?.trim() ?? '',
+                            dataStatus: statusEl?.dataset.status ?? '',
+                        };
+                    }),
+                );
+
+            await clickScmAction(page, /working copy mixed changes/, SCM_ACTIONS.MultiFileDiff);
+            await waitForTab(page, /working copy mixed changes/);
+            await waitForVisibleMultiDiff(page);
+            await ensureFileListVisible();
+
+            await expect
+                .poll(
+                    async () => {
+                        const items = await readFileListStatuses();
+                        return items.length === 4 ? items : [];
+                    },
+                    { timeout: 15000 },
+                )
+                .toEqual(
+                    expect.arrayContaining([
+                        { label: 'new_file.md', statusText: 'A', dataStatus: 'added' },
+                        { label: 'mkdocs.yml', statusText: 'D', dataStatus: 'deleted' },
+                        { label: 'cli_util.rs', statusText: 'M', dataStatus: 'modified' },
+                        { label: 'new_name.txt', statusText: 'R', dataStatus: 'renamed' },
+                    ]),
+                );
+
+            await expect
+                .poll(
+                    async () => {
+                        const entries = await readMultiDiffEntries(page);
+                        return entries.length === 4 ? entries : [];
+                    },
+                    { timeout: 15000 },
+                )
+                .toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            modifiedLabel: 'new_file.md',
+                            originalText: '',
+                            statusText: 'A',
+                            isAdded: true,
+                            isDeleted: false,
+                            isRenamed: false,
+                        }),
+                        expect.objectContaining({
+                            modifiedLabel: 'mkdocs.yml',
+                            originalText: '',
+                            statusText: 'D',
+                            isAdded: false,
+                            isDeleted: true,
+                            isRenamed: false,
+                        }),
+                        expect.objectContaining({
+                            modifiedLabel: 'cli_util.rs',
+                            originalText: '',
+                            statusText: '',
+                            isAdded: false,
+                            isDeleted: false,
+                            isRenamed: false,
+                        }),
+                        expect.objectContaining({
+                            modifiedLabel: 'new_name.txt',
+                            originalText: 'old_name.txt',
+                            statusText: 'R',
+                            isAdded: false,
+                            isDeleted: false,
+                            isRenamed: true,
+                        }),
+                    ]),
+                );
+
+            // Also verify ancestor commit multi-diff with added + deleted entries
+            await vscode.evaluate(async (vs) => {
+                await vs.commands.executeCommand('workbench.action.closeAllEditors', { skipConfirm: true });
+            });
+            await expect(page.getByRole('tab', { name: /working copy mixed changes/ })).toHaveCount(0, {
+                timeout: 10000,
+            });
+
+            await clickScmAction(page, /ancestor mixed changes/, SCM_ACTIONS.MultiFileDiff);
+            await waitForTab(page, /ancestor mixed changes/);
+            await waitForVisibleMultiDiff(page);
+            await ensureFileListVisible();
+
+            await expect
+                .poll(
+                    async () => {
+                        const items = await readFileListStatuses();
+                        return items.length === 2 ? items : [];
+                    },
+                    { timeout: 15000 },
+                )
+                .toEqual(
+                    expect.arrayContaining([
+                        { label: 'anc_added.md', statusText: 'A', dataStatus: 'added' },
+                        { label: 'anc_mkdocs.yml', statusText: 'D', dataStatus: 'deleted' },
+                    ]),
+                );
+
+            await expect
+                .poll(
+                    async () => {
+                        const entries = await readMultiDiffEntries(page);
+                        return entries.length === 2 ? entries : [];
+                    },
+                    { timeout: 15000 },
+                )
+                .toEqual(
+                    expect.arrayContaining([
+                        expect.objectContaining({
+                            modifiedLabel: 'anc_added.md',
+                            originalText: '',
+                            statusText: 'A',
+                            isAdded: true,
+                            isDeleted: false,
+                            isRenamed: false,
+                        }),
+                        expect.objectContaining({
+                            modifiedLabel: 'anc_mkdocs.yml',
+                            originalText: '',
+                            statusText: 'D',
+                            isAdded: false,
+                            isDeleted: true,
+                            isRenamed: false,
+                        }),
+                    ]),
+                );
+        } finally {
+            if (toggledFileList) {
+                await vscode
+                    .evaluate(async (vs) => {
+                        await vs.commands.executeCommand('multiDiffEditor.toggleFileList');
                     })
                     .catch(() => {});
             }

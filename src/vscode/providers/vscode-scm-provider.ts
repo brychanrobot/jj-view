@@ -205,6 +205,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
         this._workingCopyGroup.contextValue = snapshot.workingCopyContextValue;
 
         const platform = this.jj.system.platform;
+        const conflictedPaths = new Set(snapshot.conflictedPaths);
         this._workingCopyGroup.resourceStates = snapshot.workingCopyChanges.map((c) => {
             const state = this.toResourceState(c, currentEntry?.change_id || '@', {
                 squashable: snapshot.parentMutable,
@@ -216,6 +217,12 @@ export class VsCodeScmProvider implements vscode.Disposable {
             });
             decorationMap.set(state.resourceUri.toString(), c);
             decorationMap.set(getRepoRelativePath(state.resourceUri, this.jj.workspaceRoot, platform), c);
+            if (c.status === 'deleted' && state.leftUri && state.leftUri.toString() !== state.resourceUri.toString()) {
+                decorationMap.set(
+                    state.leftUri.toString(),
+                    conflictedPaths.has(c.path) ? { ...c, conflicted: true } : c,
+                );
+            }
             return state;
         });
 
@@ -265,6 +272,13 @@ export class VsCodeScmProvider implements vscode.Disposable {
                 decorationMap.set(state.resourceUri.toString(), c);
                 if (state.rightUri && state.rightUri.toString() !== state.resourceUri.toString()) {
                     decorationMap.set(state.rightUri.toString(), c);
+                }
+                if (
+                    c.status === 'deleted' &&
+                    state.leftUri &&
+                    state.leftUri.toString() !== state.resourceUri.toString()
+                ) {
+                    decorationMap.set(state.leftUri.toString(), c);
                 }
                 return state;
             });
