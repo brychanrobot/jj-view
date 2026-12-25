@@ -5,6 +5,7 @@
     "icon.jj-icon-workspace-add.description": "Ícone de Adicionar Workspace",
     "config.refreshDebounceMillis.description": "Tempo base de debounce (ms) para atualização do SCM com base em eventos de arquivo.",
     "config.readTimeoutSeconds.description": "Tempo limite em segundos para operações de leitura executadas pelo serviço jj.",
+    "config.mutationTimeoutSeconds.description": "Tempo limite em segundos para operações de escrita/modificação executadas pelo serviço jj.",
     "config.showProcessMonitorPanel.description": "Controla se a visualização de diagnóstico do Monitor de Processos JJ é exibida no painel inferior.",
     "config.refreshDebounceMaxMultiplier.description": "Multiplicador máximo para o tempo limite de debounce quando os eventos continuam ocorrendo.",
     "config.fileWatcherMode.description": "Controla como a extensão detecta alterações externas em arquivos.",

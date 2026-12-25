@@ -290,3 +290,80 @@ func TestMergeSafeEnvReplacesExistingKeys(t *testing.T) {
 		t.Fatalf("unexpected merged values: %v", values)
 	}
 }
+
+func TestCeilingMaxBufferMatches100MB(t *testing.T) {
+	if ceilingMaxBuffer != 100*1024*1024 {
+		t.Fatalf("expected ceilingMaxBuffer to be 100 MiB, got %d", ceilingMaxBuffer)
+	}
+}
+
+func TestExecMaxBufferOverflowCancelsProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell output generator test")
+	}
+	tmpDir := t.TempDir()
+	scriptPath := filepath.Join(tmpDir, "flood.sh")
+	if err := os.WriteFile(scriptPath, []byte("#!/usr/bin/env sh\nwhile true; do printf '0123456789abcdef'; done\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := NewManager()
+	mgr.testAllowedExec = scriptPath
+	mgr.killGrace = 250 * time.Millisecond
+
+	start := time.Now()
+	_, err := mgr.ExecFile(context.Background(), ExecParams{
+		File:      scriptPath,
+		MaxBuffer: 1024,
+		Timeout:   5000,
+	})
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected maxBuffer overflow error, got nil")
+	}
+	var exitErr *ProcessExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected ProcessExitError, got %T: %v", err, err)
+	}
+	if exitErr.TimedOut {
+		t.Fatalf("expected TimedOut=false on maxBuffer overflow, got true")
+	}
+	if exitErr.ExitCode != 1 {
+		t.Fatalf("expected overflow exit code 1, got %d", exitErr.ExitCode)
+	}
+	if exitErr.Stdout != "" || exitErr.Stderr != "" {
+		t.Fatalf("expected raw truncated streams omitted on overflow, got stdout=%d stderr=%d", len(exitErr.Stdout), len(exitErr.Stderr))
+	}
+	if !strings.Contains(exitErr.Message, "maxBuffer") {
+		t.Fatalf("expected maxBuffer in error message, got %q", exitErr.Message)
+	}
+	if elapsed > 4*time.Second {
+		t.Fatalf("expected overflow to cancel before 5s timeout, took %v", elapsed)
+	}
+
+	// Stderr overflow must also cancel with ExitCode 1 and empty streams.
+	stderrScript := filepath.Join(tmpDir, "stderr-flood.sh")
+	if err := os.WriteFile(stderrScript, []byte("#!/usr/bin/env sh\nwhile true; do printf '0123456789abcdef' >&2; done\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	mgr.testAllowedExec = stderrScript
+	_, err = mgr.ExecFile(context.Background(), ExecParams{File: stderrScript, MaxBuffer: 512, Timeout: 5000})
+	if err == nil || !errors.As(err, &exitErr) || exitErr.ExitCode != 1 || exitErr.TimedOut || !strings.Contains(exitErr.Message, "maxBuffer") {
+		t.Fatalf("expected stderr maxBuffer overflow error, got %v", err)
+	}
+
+	// Exact MaxBuffer output must succeed without triggering overflow.
+	exactScript := filepath.Join(tmpDir, "exact.sh")
+	if err := os.WriteFile(exactScript, []byte("#!/usr/bin/env sh\nprintf '0123456789abcdef'\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	mgr.testAllowedExec = exactScript
+	exactRes, err := mgr.ExecFile(context.Background(), ExecParams{File: exactScript, MaxBuffer: 16, Timeout: 5000})
+	if err != nil {
+		t.Fatalf("expected exact MaxBuffer output to succeed, got %v", err)
+	}
+	if exactRes.Stdout != "0123456789abcdef" {
+		t.Fatalf("unexpected exact stdout: %q", exactRes.Stdout)
+	}
+}

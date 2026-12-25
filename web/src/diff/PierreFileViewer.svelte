@@ -113,8 +113,10 @@ function handleLineSelection(range: { start?: number; end?: number } | null | un
     onSelectionChange?.(selectedRanges);
 }
 
+let isDestroyed = false;
+
 async function handleSave(): Promise<void> {
-    if (!onSave || isSaving || !isDirty) {
+    if (!onSave || isSaving || !isDirty || isDestroyed) {
         return;
     }
 
@@ -124,6 +126,9 @@ async function handleSave(): Promise<void> {
         isSaving = true;
         saveMessage = t('Saving...');
         await onSave(savingContent);
+        if (isDestroyed) {
+            return;
+        }
         if (currentContent === savingContent) {
             isDirty = false;
             lastLoadedContent = currentContent;
@@ -145,10 +150,12 @@ async function handleSave(): Promise<void> {
             }
         }, 2000);
     } catch {
-        saveMessage = t('Failed to save');
+        if (!isDestroyed) {
+            saveMessage = t('Failed to save');
+        }
     } finally {
         isSaving = false;
-        if (shouldRescheduleSave && !saveDebounceTimer) {
+        if (!isDestroyed && shouldRescheduleSave && !saveDebounceTimer) {
             scheduleAutoSave();
         }
     }
@@ -343,6 +350,7 @@ onMount(() => {
 });
 
 onDestroy(() => {
+    isDestroyed = true;
     if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', handleKeyDown, true);
     }

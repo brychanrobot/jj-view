@@ -817,6 +817,7 @@
     "Quick Input": "快速输入",
     "Quick Input Entry": "快速输入框",
     "Read Timeout Seconds": "读取超时时间（秒）",
+    "Mutation Timeout Seconds": "修改超时时间（秒）",
     "Refresh": "刷新",
     "Refresh Debounce Max Multiplier": "刷新防抖最大倍数",
     "Refresh Debounce Millis": "刷新防抖毫秒数",

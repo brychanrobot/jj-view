@@ -77,6 +77,7 @@ export interface TabEntry {
     iconClass?: string;
     preview: boolean;
     isDirty?: boolean;
+    editVersion?: number;
     view: TabViewData;
 }
 

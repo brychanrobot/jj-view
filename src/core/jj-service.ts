@@ -150,6 +150,7 @@ export interface RebaseOptions {
 const ONE_MINUTE = 60_000;
 const MUTATION_TIMEOUT_MS = ONE_MINUTE;
 const READ_TIMEOUT_MS = 2 * ONE_MINUTE;
+const MAX_TIMEOUT_MS = 2_147_483_647; // Node signed 32-bit setTimeout maximum
 const UPLOAD_TIMEOUT_MS = 6 * ONE_MINUTE;
 const FALLBACK_TIMEOUT_GRACE_MS = REMOTE_KILL_HEADROOM_MS + 5_000;
 
@@ -262,11 +263,27 @@ export class JjService {
     private getReadTimeoutMs(): number {
         if (this._getConfig) {
             const seconds = this._getConfig<number>('readTimeoutSeconds', 120);
-            if (typeof seconds === 'number' && seconds > 0) {
-                return seconds * 1000;
+            if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
+                const ms = seconds * 1000;
+                if (Number.isFinite(ms) && ms <= MAX_TIMEOUT_MS) {
+                    return ms;
+                }
             }
         }
         return READ_TIMEOUT_MS;
+    }
+
+    private getMutationTimeoutMs(): number {
+        if (this._getConfig) {
+            const seconds = this._getConfig<number>('mutationTimeoutSeconds', 60);
+            if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
+                const ms = seconds * 1000;
+                if (Number.isFinite(ms) && ms <= MAX_TIMEOUT_MS) {
+                    return ms;
+                }
+            }
+        }
+        return MUTATION_TIMEOUT_MS;
     }
 
     private _repoRoot?: string;
@@ -651,7 +668,7 @@ export class JjService {
         const logSummaryStr = `${prefix}jj ${[command, ...args].slice(0, 2).join(' ')}${[command, ...args].length > 2 ? '...' : ''}`;
 
         const isMutation = !!options.isMutation;
-        const maxDuration = options.timeout ?? (isMutation ? MUTATION_TIMEOUT_MS : this.getReadTimeoutMs());
+        const maxDuration = options.timeout ?? (isMutation ? this.getMutationTimeoutMs() : this.getReadTimeoutMs());
         const timeoutSeconds = maxDuration / 1000;
         const buildTimeoutError = (): Error =>
             new Error(
@@ -1376,13 +1393,16 @@ export class JjService {
     }
 
     /**
-     * Atomic write operation for multiple files in a revision.
+     * Atomic binary-safe write operation for multiple files in a revision.
      * Serialized via a mutation queue to prevent divergent commits.
      */
-    async setFilesContent(revision: string, files: Map<string, string>): Promise<void> {
+    async setFilesBinaryContent(revision: string, files: Map<string, Uint8Array>): Promise<void> {
         if (files.size === 0) {
             return;
         }
+        const clonedEntries = Array.from(files.entries()).map(
+            ([filePath, content]) => [filePath, content.slice()] as const,
+        );
 
         return this.runMutation(async () => {
             const hostPlatform = this.system.platform;
@@ -1390,13 +1410,13 @@ export class JjService {
                 pathJoin([this.system.fs.tempDir, 'jj-batch-edit-'], hostPlatform),
             );
             try {
-                const writePromises = Array.from(files.entries()).map(async ([filePath, content], idx) => {
+                const writePromises = clonedEntries.map(async ([filePath, content], idx) => {
                     const repoRelPath = normalizeRepoSeparators(
                         await this.toRepoRelative(filePath),
                         this._pathPlatform,
                     );
                     const tmpPath = pathJoin([tempDir, `src_${idx}`], hostPlatform);
-                    await this.system.fs.writeTextFile(tmpPath, content);
+                    await this.system.fs.writeBinaryFile(tmpPath, content);
                     return { repoRelPath, src: pathNormalize(tmpPath, hostPlatform) };
                 });
 
@@ -1427,12 +1447,28 @@ export class JjService {
                         '--',
                         ...fileList.map((f) => formatRootFileFileset(f.repoRelPath)),
                     ],
-                    { isMutation: true, label: 'setFilesContent' },
+                    { isMutation: true, label: 'setFilesBinaryContent' },
                 );
             } finally {
                 await this.system.fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
             }
         });
+    }
+
+    /**
+     * Atomic write operation for multiple UTF-8 text files in a revision.
+     * Serialized via a mutation queue to prevent divergent commits.
+     */
+    async setFilesContent(revision: string, files: Map<string, string>): Promise<void> {
+        if (files.size === 0) {
+            return;
+        }
+        const encoder = new TextEncoder();
+        const binaryFiles = new Map<string, Uint8Array>();
+        for (const [filePath, content] of files) {
+            binaryFiles.set(filePath, encoder.encode(content));
+        }
+        return this.setFilesBinaryContent(revision, binaryFiles);
     }
 
     /**

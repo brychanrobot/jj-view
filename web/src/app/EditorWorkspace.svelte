@@ -39,13 +39,13 @@ interface EditorWorkspaceProps {
     activeOutputChannel: OutputChannel | WebOutputChannel;
     processMonitorBridge: InMemoryBridge;
     activeCommitDetailsSession: CommitDetailsSession | undefined;
-    onDirtyChange: (dirty: boolean) => void;
-    onContentChange: (content: string) => void;
-    onSaveFile: (newContent: string) => Promise<void>;
-    onDiscardFile: () => Promise<void>;
-    onResolveConflict: () => Promise<void>;
+    onDirtyChange: (tabId: string, dirty: boolean) => void;
+    onContentChange: (tabId: string, content: string) => void;
+    onSaveFile: (tabId: string, newContent: string) => Promise<void>;
+    onDiscardFile: (tabId: string) => Promise<void>;
+    onResolveConflict: (tabId: string) => Promise<void>;
     onOpenMergeEditor: (resource: JjResourceState) => void;
-    onCompleteMerge: (resolvedContent: string) => Promise<void>;
+    onCompleteMerge: (tabId: string, resolvedContent: string) => Promise<void>;
     onOpenTwoWayDiff: (resource: JjResourceState) => void;
     onSquashSelection: (ranges: { startLine: number; endLine: number }[]) => Promise<void>;
     onAddSelectionToChat: (selection?: EditorChatContextSelection) => Promise<void>;
@@ -119,6 +119,7 @@ export function resolveActiveChatContextSelection(): EditorChatContextSelection 
             <div class="editor-loading-placeholder"></div>
         {:else}
             {#key activeTab.id}
+                {@const boundTabId = activeTab.id}
                 <PierreDiffViewer
                     bind:this={activeDiffViewerRef}
                     filename={activeTab.title}
@@ -143,16 +144,16 @@ export function resolveActiveChatContextSelection(): EditorChatContextSelection 
                     commentThreads={activeDiffThreads}
                     onReplyToThread={onReplyToThread}
                     onSetThreadResolved={onSetThreadResolved}
-                    onSave={onSaveFile}
-                    onDiscard={onDiscardFile}
-                    onResolveConflict={onResolveConflict}
+                    onSave={(content) => onSaveFile(boundTabId, content)}
+                    onDiscard={() => onDiscardFile(boundTabId)}
+                    onResolveConflict={() => onResolveConflict(boundTabId)}
                     onOpenMergeEditor={() => {
                         if (activeTab?.view.type === 'diff' && activeTab.view.resourceState) {
                             onOpenMergeEditor(activeTab.view.resourceState);
                         }
                     }}
-                    onDirtyChange={onDirtyChange}
-                    onContentChange={onContentChange}
+                    onDirtyChange={(dirty) => onDirtyChange(boundTabId, dirty)}
+                    onContentChange={(content) => onContentChange(boundTabId, content)}
                     onSelectionChange={onSelectionChange}
                     onSquashSelection={onSquashSelection}
                     onAddSelectionToChat={() => onAddSelectionToChat()}
@@ -164,16 +165,17 @@ export function resolveActiveChatContextSelection(): EditorChatContextSelection 
             <div class="editor-loading-placeholder"></div>
         {:else}
             {#key activeTab.id}
+                {@const boundTabId = activeTab.id}
                 <MergeEditorView
                     bind:this={activeMergeViewerRef}
                     filePath={activeTab.view.resourceState?.relativePath || activeTab.view.uri.fsPath || activeTab.title}
                     baseContent={activeTab.view.baseContent}
                     leftContent={activeTab.view.leftContent}
                     rightContent={activeTab.view.rightContent}
-                    onCompleteMerge={onCompleteMerge}
-                    onSave={onSaveFile}
-                    onDirtyChange={onDirtyChange}
-                    onContentChange={onContentChange}
+                    onCompleteMerge={(resolved) => onCompleteMerge(boundTabId, resolved)}
+                    onSave={(content) => onSaveFile(boundTabId, content)}
+                    onDirtyChange={(dirty) => onDirtyChange(boundTabId, dirty)}
+                    onContentChange={(content) => onContentChange(boundTabId, content)}
                     onOpenTwoWayDiff={() => {
                         if (activeTab?.view.type === 'merge' && activeTab.view.resourceState) {
                             onOpenTwoWayDiff(activeTab.view.resourceState);
@@ -199,6 +201,7 @@ export function resolveActiveChatContextSelection(): EditorChatContextSelection 
         {/key}
     {:else if activeTab && activeTab.view.type === 'file'}
         {#key activeTab.id}
+            {@const boundTabId = activeTab.id}
             <PierreFileViewer
                 bind:this={activeFileViewerRef}
                 filename={activeTab.title}
@@ -208,10 +211,10 @@ export function resolveActiveChatContextSelection(): EditorChatContextSelection 
                 theme={activeTheme}
                 initialDirty={activeTab.isDirty ?? false}
                 isWorkingCopy={activeTab.view.uri.scheme === 'file' || activeTab.view.uri.scheme === 'jj-edit'}
-                onSave={onSaveFile}
-                onDiscard={onDiscardFile}
-                onDirtyChange={onDirtyChange}
-                onContentChange={onContentChange}
+                onSave={(content) => onSaveFile(boundTabId, content)}
+                onDiscard={() => onDiscardFile(boundTabId)}
+                onDirtyChange={(dirty) => onDirtyChange(boundTabId, dirty)}
+                onContentChange={(content) => onContentChange(boundTabId, content)}
                 onSelectionChange={onSelectionChange}
                 onAddSelectionToChat={() => onAddSelectionToChat()}
             />

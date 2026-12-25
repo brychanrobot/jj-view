@@ -717,4 +717,18 @@ describe('JjService Diff Tests', () => {
             await fs.rm(tempBase, { recursive: true, force: true }).catch(() => {});
         }
     });
+
+    test('setFilesBinaryContent preserves invalid UTF-8 binary bytes round-trip', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'blob.bin': 'initial' } },
+            { label: 'child', parents: ['base'], description: 'child', files: { 'blob.bin': 'v1' } },
+        ]);
+        const payload = new Uint8Array([0xff, 0xfe, 0x00, 0x1a, 0x80, 0xc0, 0x42, 0x00]);
+        await jjService.setFilesBinaryContent(ids.child.changeId, new Map([['blob.bin', payload]]));
+
+        const readBack = await jjService.getFileBinaryContent('blob.bin', ids.child.changeId);
+        expect(Buffer.from(readBack)).toEqual(Buffer.from(payload));
+
+        await expect(jjService.setFilesBinaryContent(ids.child.changeId, new Map())).resolves.toBeUndefined();
+    });
 });

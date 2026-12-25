@@ -753,6 +753,7 @@
     "Quick Input": "Entrada rápida",
     "Quick Input Entry": "Elemento de entrada rápida",
     "Read Timeout Seconds": "Tiempo límite de lectura (segundos)",
+    "Mutation Timeout Seconds": "Tiempo límite de modificación (segundos)",
     "Refresh": "Actualizar",
     "Refresh Debounce Max Multiplier": "Multiplicador máximo de espera de actualización",
     "Refresh Debounce Millis": "Tiempo de espera de actualización (ms)",

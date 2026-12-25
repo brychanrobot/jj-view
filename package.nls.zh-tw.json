@@ -5,6 +5,7 @@
     "icon.jj-icon-workspace-add.description": "新增工作區圖示",
     "config.refreshDebounceMillis.description": "依據檔案事件觸發 SCM 重新整理的基礎防抖時間（毫秒）。",
     "config.readTimeoutSeconds.description": "jj 服務執行讀取操作的逾時時間（秒）。",
+    "config.mutationTimeoutSeconds.description": "jj 服務執行寫入/修改操作的逾時時間（秒）。",
     "config.showProcessMonitorPanel.description": "控制是否在底部面板中顯示 JJ 處理程序監視器診斷檢視。",
     "config.refreshDebounceMaxMultiplier.description": "事件持續發生時防抖逾時的最大倍增係數。",
     "config.fileWatcherMode.description": "控制擴充功能如何偵測外部檔案變更。",

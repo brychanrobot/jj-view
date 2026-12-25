@@ -753,6 +753,7 @@
     "Quick Input": "快速輸入",
     "Quick Input Entry": "快速輸入項目",
     "Read Timeout Seconds": "讀取逾時秒數",
+    "Mutation Timeout Seconds": "修改逾時秒數",
     "Refresh": "重新整理",
     "Refresh Debounce Max Multiplier": "重新整理防抖最大倍數",
     "Refresh Debounce Millis": "重新整理防抖毫秒數",

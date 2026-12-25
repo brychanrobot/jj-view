@@ -817,6 +817,7 @@
     "Quick Input": "Quick Input",
     "Quick Input Entry": "Quick Input Entry",
     "Read Timeout Seconds": "Read Timeout Seconds",
+    "Mutation Timeout Seconds": "Mutation Timeout Seconds",
     "Refresh": "Refresh",
     "Refresh Debounce Max Multiplier": "Refresh Debounce Max Multiplier",
     "Refresh Debounce Millis": "Refresh Debounce Millis",

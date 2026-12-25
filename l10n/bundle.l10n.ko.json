@@ -753,6 +753,7 @@
     "Quick Input": "빠른 입력",
     "Quick Input Entry": "빠른 입력 항목",
     "Read Timeout Seconds": "읽기 제한 시간(초)",
+    "Mutation Timeout Seconds": "변경 제한 시간(초)",
     "Refresh": "새로 고침",
     "Refresh Debounce Max Multiplier": "새로 고침 디바운스 최대 배수",
     "Refresh Debounce Millis": "새로 고침 디바운스(밀리초)",
