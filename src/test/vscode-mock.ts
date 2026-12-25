@@ -8,12 +8,20 @@ import type * as vscode from 'vscode';
 import { Uri } from '../core/uri-utils';
 
 let activeTextEditorState: unknown;
+let activeNotebookEditorState: unknown;
 
 /**
  * Helper to set or reset vscode.window.activeTextEditor in tests without type casting.
  */
 export function setActiveTextEditor(editor: Partial<vscode.TextEditor> | undefined): void {
     activeTextEditorState = editor;
+}
+
+/**
+ * Helper to set or reset vscode.window.activeNotebookEditor in tests without type casting.
+ */
+export function setActiveNotebookEditor(editor: Partial<vscode.NotebookEditor> | undefined): void {
+    activeNotebookEditorState = editor;
 }
 
 /**
@@ -97,6 +105,8 @@ export function createVscodeMock(overrides: Record<string, unknown> = {}): Recor
     const onDidChangeWindowStateEmitter = new EventEmitter<unknown>();
     const onDidChangeConfigurationEmitter = new EventEmitter<unknown>();
     const onDidSaveTextDocumentEmitter = new EventEmitter<unknown>();
+    const onDidSaveNotebookDocumentEmitter = new EventEmitter<unknown>();
+    const onDidChangeActiveNotebookEditorEmitter = new EventEmitter<unknown>();
     const onDidChangeWorkspaceFoldersEmitter = new EventEmitter<unknown>();
 
     class FileSystemError extends Error {
@@ -362,11 +372,18 @@ export function createVscodeMock(overrides: Record<string, unknown> = {}): Recor
                 close: vi.fn(),
             },
             visibleTextEditors: [],
+            get activeNotebookEditor() {
+                return activeNotebookEditorState;
+            },
+            onDidChangeActiveNotebookEditor: onDidChangeActiveNotebookEditorEmitter.event,
             onDidChangeWindowState: onDidChangeWindowStateEmitter.event,
             state: { focused: true, active: true },
         },
         workspace: {
             get textDocuments() {
+                return [];
+            },
+            get notebookDocuments() {
                 return [];
             },
             get workspaceFolders() {
@@ -419,6 +436,7 @@ export function createVscodeMock(overrides: Record<string, unknown> = {}): Recor
             }),
             onDidChangeConfiguration: onDidChangeConfigurationEmitter.event,
             onDidSaveTextDocument: onDidSaveTextDocumentEmitter.event,
+            onDidSaveNotebookDocument: onDidSaveNotebookDocumentEmitter.event,
 
             registerTextDocumentContentProvider: vi.fn().mockReturnValue({ dispose: vi.fn() }),
             findFiles: vi.fn().mockResolvedValue([]),
@@ -469,6 +487,8 @@ export function createVscodeMock(overrides: Record<string, unknown> = {}): Recor
             onDidChangeWindowState: onDidChangeWindowStateEmitter,
             onDidChangeConfiguration: onDidChangeConfigurationEmitter,
             onDidSaveTextDocument: onDidSaveTextDocumentEmitter,
+            onDidSaveNotebookDocument: onDidSaveNotebookDocumentEmitter,
+            onDidChangeActiveNotebookEditor: onDidChangeActiveNotebookEditorEmitter,
             onDidChangeWorkspaceFolders: onDidChangeWorkspaceFoldersEmitter,
         },
     };

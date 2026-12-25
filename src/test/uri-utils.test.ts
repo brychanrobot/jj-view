@@ -38,6 +38,7 @@ import {
     getOriginalResourceUri,
     getRepoRelativePath,
     getRevisionFromUri,
+    getUriParams,
     isInsideRelativePath,
     isJjScheme,
     isWorkingCopyRevision,
@@ -653,6 +654,128 @@ describe('decodeJjViewQuery and encodeJjViewQuery', () => {
     it('throws on invalid side', () => {
         const uri = Uri.from({ scheme: 'jj-view', path: '/file.ts', fragment: 'base=rev1&side=middle' });
         expect(() => decodeJjViewQuery(uri)).toThrow('Invalid side');
+    });
+});
+
+describe('.ipynb notebook URI query params (#610)', () => {
+    it('stores jj-view/jj-edit metadata in query with empty fragment for .ipynb and .IPYNB while keeping fragment for other files', () => {
+        const root = '/workspaces/repo';
+        const winRoot = 'C:\\workspaces\\repo';
+
+        const posixDiff = createDiffUris({ path: 'notebooks/demo.ipynb', status: 'modified' }, 'rev123', root, {
+            editable: true,
+            workingCopyChangeId: 'wc999',
+        });
+        expect(posixDiff.leftUri.query).toContain('root=');
+        expect(posixDiff.leftUri.query).toContain('side=left');
+        expect(posixDiff.leftUri.fragment).toBe('');
+        expect(posixDiff.rightUri.scheme).toBe('jj-edit');
+        expect(posixDiff.rightUri.query).toContain('revision=rev123');
+        expect(posixDiff.rightUri.fragment).toBe('');
+        expect(posixDiff.resourceUri.query).toContain('relative=1');
+        expect(posixDiff.resourceUri.fragment).toBe('');
+        expect(posixDiff.leftUri.query).not.toBe(posixDiff.rightUri.query);
+
+        // Case-insensitive .IPYNB on Windows root and empty root
+        const winRev = createRevisionUri(winRoot, 'analysis/REPORT.IPYNB', 'rev456', 'win32');
+        expect(winRev.query).toContain('revision=rev456');
+        expect(winRev.fragment).toBe('');
+
+        const noRoot = createRepoFileUri('', 'solo.ipynb', 'jj-view', { fragment: 'root=/r&revision=abc' });
+        expect(noRoot.query).toBe('root=/r&revision=abc');
+        expect(noRoot.fragment).toBe('');
+
+        const uploaded = createUploadedFileUri(root, 'nb.ipynb', { changeId: 'ch1', commitId: 'co1' });
+        expect(uploaded.query).toContain('mode=uploaded');
+        expect(uploaded.fragment).toBe('');
+
+        const original = getOriginalResourceUri(root, Uri.file(`${root}/nb.ipynb`));
+        expect(original.query).toContain('side=left');
+        expect(original.fragment).toBe('');
+
+        // Non-.ipynb files (including .ipynb.bak) remain on fragment
+        for (const nonNotebook of ['src/app.ts', 'notes.ipynb.bak']) {
+            const diff = createDiffUris({ path: nonNotebook, status: 'modified' }, 'rev123', root, {
+                editable: false,
+                workingCopyChangeId: 'wc999',
+            });
+            expect(diff.leftUri.query).toBe('');
+            expect(diff.leftUri.fragment).toContain('side=left');
+            expect(diff.rightUri.query).toBe('');
+            expect(diff.rightUri.fragment).toContain('side=right');
+        }
+
+        // .txt -> .ipynb renames keep BOTH sides in query so CellUri never strips leftUri metadata
+        const txtToNb = createDiffUris({ path: 'nb.ipynb', oldPath: 'notes.txt', status: 'renamed' }, 'rev123', root, {
+            editable: false,
+            workingCopyChangeId: 'wc999',
+        });
+        expect(txtToNb.leftUri.query).toContain('side=left');
+        expect(txtToNb.leftUri.fragment).toBe('');
+        expect(txtToNb.rightUri.query).toContain('side=right');
+        expect(txtToNb.rightUri.fragment).toBe('');
+
+        // Working-copy .ipynb diff uses file:// rightUri with empty query and fragment
+        const wcNb = createDiffUris({ path: 'nb.ipynb', status: 'modified' }, 'wc999', root, {
+            editable: true,
+            workingCopyChangeId: 'wc999',
+        });
+        expect(wcNb.leftUri.query).toContain('side=left');
+        expect(wcNb.rightUri.scheme).toBe('file');
+        expect(wcNb.rightUri.query).toBe('');
+        expect(wcNb.rightUri.fragment).toBe('');
+    });
+
+    it('keeps query authoritative without leaking injected fragment keys and round-trips special characters', () => {
+        const root = '/workspaces/my repo+1';
+        const diff = createDiffUris({ path: 'a+b #1?.ipynb', status: 'modified' }, 'rev123', root, {
+            editable: false,
+            workingCopyChangeId: 'wc999',
+            platform: 'linux',
+        });
+
+        const roundTripped = Uri.parse(diff.leftUri.toString());
+        expect(decodeJjViewQuery(roundTripped)).toEqual({ mode: 'diff', root, base: 'rev123', side: 'left' });
+        expect(getFsPathFromUri(roundTripped, 'linux')).toBe('/workspaces/my repo+1/a+b #1?.ipynb');
+        expect(getRevisionFromUri(roundTripped)).toBe('rev123');
+
+        const stripped = diff.leftUri.with({ fragment: '' });
+        expect(decodeJjViewQuery(stripped)).toEqual({ mode: 'diff', root, base: 'rev123', side: 'left' });
+        expect(getFsPathFromUri(stripped, 'linux')).toBe('/workspaces/my repo+1/a+b #1?.ipynb');
+        expect(getRevisionFromUri(stripped)).toBe('rev123');
+
+        // Even keys absent from query (mode, revision, jj-revision, path, relative) must not leak from fragment
+        const overwritten = diff.leftUri.with({
+            fragment:
+                'root=/wrong&base=wrong&side=right&revision=hijack&jj-revision=hijack&mode=text&text=bad&path=/evil',
+        });
+        const params = getUriParams(overwritten);
+        expect(params.get('side')).toBe('left');
+        expect(params.get('mode')).toBeNull();
+        expect(params.get('revision')).toBeNull();
+        expect(params.get('jj-revision')).toBeNull();
+        expect(params.get('path')).toBeNull();
+        expect(decodeJjViewQuery(overwritten)).toEqual({ mode: 'diff', root, base: 'rev123', side: 'left' });
+        expect(getFsPathFromUri(overwritten, 'linux')).toBe('/workspaces/my repo+1/a+b #1?.ipynb');
+        expect(getRevisionFromUri(overwritten)).toBe('rev123');
+
+        const winRoot = 'C:\\workspaces\\my repo+1';
+        const winDiff = createDiffUris({ path: 'a+b #1.ipynb', status: 'modified' }, 'rev123', winRoot, {
+            editable: false,
+            workingCopyChangeId: 'wc999',
+            platform: 'win32',
+        });
+        const winRoundTripped = Uri.parse(winDiff.leftUri.toString());
+        expect(decodeJjViewQuery(winRoundTripped)).toEqual({
+            mode: 'diff',
+            root: winRoot,
+            base: 'rev123',
+            side: 'left',
+        });
+        expect(getRevisionFromUri(winRoundTripped)).toBe('rev123');
+        expect(toFsComparisonKey(getFsPathFromUri(winRoundTripped, 'win32'), 'win32')).toBe(
+            toFsComparisonKey('C:\\workspaces\\my repo+1\\a+b #1.ipynb', 'win32'),
+        );
     });
 });
 

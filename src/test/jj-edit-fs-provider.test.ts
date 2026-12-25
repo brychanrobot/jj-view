@@ -4,7 +4,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Uri } from '../core/uri-utils';
+import { JjViewFsService } from '../core/jj-view-fs-service';
+import { createDiffUris, Uri } from '../core/uri-utils';
 import { createVscodeMock } from './vscode-mock';
 
 vi.mock('vscode', () => createVscodeMock());
@@ -591,5 +592,48 @@ describe('VsCodeEditFsProvider', () => {
         // Revset suffix (<wcChangeId>-) must NOT misroute to live disk
         const revsetSuffixBytes = await provider.readFile(getUri('live.txt', `${ids.wc.changeId}-`));
         expect(Buffer.from(revsetSuffixBytes).toString('utf8')).toBe('parent\n');
+    });
+
+    it('reads and edits .ipynb URIs even after VS Code strips or overwrites fragment (#610)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'parent', description: 'parent', files: { 'demo.ipynb': '{"cells":["v1"]}\n' } },
+            {
+                label: 'wc',
+                parents: ['parent'],
+                description: 'wc',
+                files: { 'demo.ipynb': '{"cells":["v2"]}\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        const viewService = new JjViewFsService(repoManager);
+        try {
+            const roDiff = createDiffUris({ path: 'demo.ipynb', status: 'modified' }, ids.parent.changeId, repo.path, {
+                editable: false,
+                workingCopyChangeId: ids.wc.changeId,
+            });
+            const rwDiff = createDiffUris({ path: 'demo.ipynb', status: 'modified' }, ids.parent.changeId, repo.path, {
+                editable: true,
+                workingCopyChangeId: ids.wc.changeId,
+            });
+
+            // Simulate VS Code round-tripping, stripping fragment, or injecting cell/conflicting fragments
+            const strippedLeft = Uri.parse(roDiff.leftUri.toString()).with({ fragment: '' });
+            const strippedRight = Uri.parse(roDiff.rightUri.toString()).with({ fragment: '' });
+            const cellFragmentRight = Uri.parse(roDiff.rightUri.toString()).with({ fragment: 'X0samps' });
+            const cellFragmentEdit = Uri.parse(rwDiff.rightUri.toString()).with({ fragment: 'X0samps' });
+
+            expect(Buffer.from(await viewService.readFile(strippedLeft)).toString('utf8')).toBe('');
+            expect(Buffer.from(await viewService.readFile(strippedRight)).toString('utf8')).toBe('{"cells":["v1"]}\n');
+            expect(Buffer.from(await viewService.readFile(cellFragmentRight)).toString('utf8')).toBe(
+                '{"cells":["v1"]}\n',
+            );
+            expect(Buffer.from(await provider.readFile(cellFragmentEdit)).toString('utf8')).toBe('{"cells":["v1"]}\n');
+
+            await provider.writeFile(cellFragmentEdit, Buffer.from('{"cells":["v3"]}\n', 'utf8'));
+            expect(repo.getFileContent(ids.parent.changeId, 'demo.ipynb')).toBe('{"cells":["v3"]}\n');
+        } finally {
+            viewService.dispose();
+        }
     });
 });
