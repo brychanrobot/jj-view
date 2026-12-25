@@ -6,9 +6,11 @@
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
+import { NodeHostSystem } from '../core/host/node-host-system';
 import { resolveRepository } from '../core/host/ui-helpers';
 import type { JjRepository } from '../core/jj-repository';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
+import { getSquashStorageDir } from '../core/squash-storage';
 import { Uri } from '../core/uri-utils';
 import { FakeHostEnvironment } from './fake-host-environment';
 import { ScopedSymlink, ScopedTempDir } from './scoped-helpers';
@@ -25,7 +27,15 @@ describe('resolveRepository', () => {
         repo = new TestRepo();
         repo.init();
 
-        host = new FakeHostEnvironment();
+        host = new FakeHostEnvironment(
+            new NodeHostSystem({
+                watcher: {
+                    watch: async () => ({
+                        unsubscribe: async () => {},
+                    }),
+                },
+            }),
+        );
         host.workspace.addFolder(Uri.file(repo.path));
 
         const codeForgeRegistry = new CodeForgeRegistry();
@@ -129,10 +139,11 @@ describe('resolveRepository', () => {
 
     it('resolves owning repository from { uri, lineNumber } editor/lineNumber/context args in multi-repo workspace', async () => {
         const secondRepo = new TestRepo();
+        let registeredSecond: JjRepository | undefined;
         try {
             secondRepo.init();
             host.workspace.addFolder(Uri.file(secondRepo.path));
-            const registeredSecond = await repoManager.maybeRegisterRepositoryContainingUri(Uri.file(secondRepo.path));
+            registeredSecond = await repoManager.maybeRegisterRepositoryContainingUri(Uri.file(secondRepo.path));
             if (!registeredSecond) {
                 throw new Error('Failed to register second repository');
             }
@@ -145,6 +156,36 @@ describe('resolveRepository', () => {
 
             expect(result).toBe(registeredSecond);
         } finally {
+            await registeredSecond?.dispose();
+            await secondRepo.dispose();
+        }
+    });
+
+    it('resolves owning repository from SQUASH_MSG URI in multi-repo workspace and falls back for unrelated SQUASH_MSG', async () => {
+        const secondRepo = new TestRepo();
+        let registeredSecond: JjRepository | undefined;
+        try {
+            secondRepo.init();
+            host.workspace.addFolder(Uri.file(secondRepo.path));
+            registeredSecond = await repoManager.maybeRegisterRepositoryContainingUri(Uri.file(secondRepo.path));
+            if (!registeredSecond) {
+                throw new Error('Failed to register second repository');
+            }
+
+            repoManager.setFocusedRepository(registeredSecond);
+            const repoASquashMsg = Uri.file(
+                path.join(getSquashStorageDir(resolvedRepo.rootUri.fsPath, host.system?.fs?.tempDir), 'SQUASH_MSG'),
+            );
+
+            expect(resolveRepository(repoManager, { args: [repoASquashMsg], host })).toBe(resolvedRepo);
+            expect(resolveRepository(repoManager, { args: [repoASquashMsg] })).toBe(resolvedRepo);
+            expect(resolveRepository(repoManager, { activeUri: repoASquashMsg, host })).toBe(resolvedRepo);
+
+            const unrelatedSquashMsg = Uri.file(path.join('/tmp', 'other', 'SQUASH_MSG'));
+            expect(resolveRepository(repoManager, { args: [unrelatedSquashMsg], host })).toBe(registeredSecond);
+            expect(resolveRepository(repoManager, { activeUri: unrelatedSquashMsg, host })).toBe(registeredSecond);
+        } finally {
+            await registeredSecond?.dispose();
             await secondRepo.dispose();
         }
     });

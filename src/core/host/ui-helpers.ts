@@ -12,6 +12,7 @@ import type { JjRepositoryManager } from '../jj-repository-manager';
 import { JjService } from '../jj-service';
 import { t } from '../l10n';
 import { pathJoin } from '../path-utils';
+import { findRepositoryForSquashMsgUri } from '../squash-storage';
 import { parseCommitDetailsUri, Uri } from '../uri-utils';
 import type { HostEnvironment, HostNavigation, HostUi } from './host-environment';
 
@@ -387,6 +388,12 @@ export function resolveRepository(
 
     // 3. Resolve repository matching candidate URI or fall back to focused repository
     let repo = uri ? repositoryManager.getRepositoryForUri(uri) : undefined;
+    if (!repo && uri) {
+        repo = findRepositoryForSquashMsgUri(uri, repositoryManager.repositories, {
+            tempDir: options?.host?.system?.fs?.tempDir,
+            platform: options?.host?.system?.platform,
+        });
+    }
     if (repo) {
         repositoryManager.outputChannel.info(
             `[resolveRepository] Successfully resolved repository for URI: ${repo.rootUri.fsPath}`,

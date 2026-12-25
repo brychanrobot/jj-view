@@ -1566,6 +1566,56 @@ log = "none()"
         expect(grandparentContent).toBe('line 0\n');
     });
 
+    test('concurrent squashSelectionIntoParent calls serialize without losing hunks or diverging', async () => {
+        const fileName = 'concurrent.txt';
+        // Keep the three edited lines >= 7 lines apart so each edit sits outside -U3
+        // unified-diff context of the others; this catches stale _diffContentCache reads.
+        const parentLines = Array.from({ length: 17 }, (_, i) => `line${i + 1}`);
+        const childLines = [...parentLines];
+        childLines[1] = 'mod2';
+        childLines[8] = 'mod9';
+        childLines[15] = 'mod16';
+
+        const expectedParentLines = [...parentLines];
+        expectedParentLines[1] = 'mod2';
+        expectedParentLines[8] = 'mod9';
+
+        await buildGraph(repo, [
+            {
+                label: 'parent',
+                description: 'parent',
+                files: { [fileName]: `${parentLines.join('\n')}\n` },
+            },
+            {
+                label: 'child',
+                parents: ['parent'],
+                description: 'child',
+                files: { [fileName]: `${childLines.join('\n')}\n` },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        await Promise.all([
+            jjService.squashSelectionIntoParent(fileName, [{ startLine: 1, endLine: 1 }]),
+            jjService.squashSelectionIntoParent(fileName, [{ startLine: 8, endLine: 8 }]),
+        ]);
+
+        const parentContent = await jjService.getFileContent(fileName, '@-');
+        expect(parentContent).toBe(`${expectedParentLines.join('\n')}\n`);
+
+        const childContent = repo.readFile(fileName);
+        expect(childContent).toBe(`${childLines.join('\n')}\n`);
+
+        const childDiff = await jjService.getDiff('@', fileName);
+        expect(childDiff).not.toContain('+mod2');
+        expect(childDiff).not.toContain('+mod9');
+        expect(childDiff).toContain('+mod16');
+
+        const entries = await jjService.getLog({ revision: '@ | @-', omitChanges: true });
+        expect(entries).toHaveLength(2);
+        expect(entries.every((e) => !e.is_divergent)).toBe(true);
+    });
+
     test('getConflictedFiles returns conflicted paths', async () => {
         await buildGraph(repo, [
             { label: 'base', description: 'base', files: { 'conflict.txt': 'base\n' } },

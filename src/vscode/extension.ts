@@ -11,7 +11,7 @@ import type { CodeForgeProvider } from '../core/code-forge-provider';
 import type { CodeForgeProviderFactory } from '../core/code-forge-provider-factory';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import type { CodeForgeService } from '../core/code-forge-service';
-import { getSquashStorageDir, isSquashInProgress } from '../core/commands/squash-revision';
+import { isSquashInProgress } from '../core/commands/squash-revision';
 import { CommentsManager } from '../core/comments-manager';
 import { GerritProvider } from '../core/gerrit-provider';
 import { GitHubProvider } from '../core/github-provider';
@@ -23,6 +23,8 @@ import { JjProcessTracker } from '../core/jj-process-tracker';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { JjViewFsService } from '../core/jj-view-fs-service';
 import { configureL10n, t } from '../core/l10n';
+import { pathJoin } from '../core/path-utils';
+import { findRepositoryForSquashMsgUri, getSquashStorageDir } from '../core/squash-storage';
 import { resolveJjBinary } from '../utils/binary-utils';
 import { toError } from '../utils/error-utils';
 import { type LoggerChannel, OutputChannel } from '../utils/output-channel';
@@ -371,24 +373,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     context.subscriptions.push(
         vscode.window.tabGroups.onDidChangeTabs(async (e) => {
             for (const tab of e.closed) {
-                if (tab.input instanceof vscode.TabInputText && path.basename(tab.input.uri.fsPath) === 'SQUASH_MSG') {
-                    const focused = repositoryManager.focusedRepository;
-                    if (!focused) {
-                        return;
-                    }
-                    const storageDir = getSquashStorageDir(focused.jj.workspaceRoot);
-                    const metaPath = path.join(storageDir, 'SQUASH_META.json');
+                if (!(tab.input instanceof vscode.TabInputText)) {
+                    continue;
+                }
+                const matchedRepo = findRepositoryForSquashMsgUri(tab.input.uri, repositoryManager.repositories, {
+                    tempDir: hostEnvironment.system.fs.tempDir,
+                    platform: hostEnvironment.system.platform,
+                });
+                if (!matchedRepo) {
+                    continue;
+                }
+                const storageDir = getSquashStorageDir(
+                    matchedRepo.rootUri.fsPath,
+                    matchedRepo.jj.system.fs.tempDir ?? hostEnvironment.system.fs.tempDir,
+                );
+                const metaPath = pathJoin([storageDir, 'SQUASH_META.json'], hostEnvironment.system.platform);
 
-                    try {
-                        await fs.access(metaPath);
-                        if (isSquashInProgress(focused.jj.workspaceRoot)) {
-                            return;
-                        }
-
-                        await vscode.commands.executeCommand('jj-view.completeSquashRevision');
-                    } catch {
-                        // No pending squash, ignore
+                try {
+                    await fs.access(metaPath);
+                    if (isSquashInProgress(matchedRepo.rootUri.fsPath, hostEnvironment.system.platform)) {
+                        continue;
                     }
+
+                    await vscode.commands.executeCommand('jj-view.completeSquashRevision', {
+                        rootUri: matchedRepo.rootUri,
+                    });
+                } catch {
+                    // No pending squash, ignore
                 }
             }
         }),
