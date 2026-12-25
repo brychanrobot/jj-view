@@ -544,6 +544,134 @@ describe('Web SCM Components (SSR & Rendering)', () => {
             expect(html).toContain('Working Copy - drt');
             expect(html).toContain('dirty.ts');
         });
+
+        it('renders canSquashIntoAncestor actions accurately in single-repo and true multi-repo modes', () => {
+            const rootContext = new ContextKeyService();
+            const dagAncestors = [
+                {
+                    entry: createMockLogEntry({
+                        commit_id: 'merge-commit-1',
+                        change_id: 'mergechg1111',
+                        description: 'merge parent',
+                    }),
+                    prefix: '@-1',
+                    isMutable: true,
+                    canSquash: false,
+                    canSquashIntoAncestor: true,
+                    changes: [{ path: 'merge.ts', status: 'modified' as const }],
+                    label: '@-1: merge parent',
+                    contextValue: 'jj.group.allowShowMultiFileDiff jj.group.allowShowDetails jj.group.allowEdit',
+                },
+                {
+                    entry: createMockLogEntry({
+                        commit_id: 'branch-a-commit',
+                        change_id: 'brancha11111',
+                        description: 'branch A commit',
+                    }),
+                    prefix: '@-2',
+                    isMutable: true,
+                    canSquash: true,
+                    canSquashIntoAncestor: false,
+                    changes: [{ path: 'a.ts', status: 'added' as const }],
+                    label: '@-2: branch A commit',
+                    contextValue:
+                        'jj.group.allowShowMultiFileDiff jj.group.allowShowDetails jj.group.allowEdit jj.group.allowSquash',
+                },
+                {
+                    entry: createMockLogEntry({
+                        commit_id: 'branch-b-commit',
+                        change_id: 'branchb22222',
+                        description: 'branch B commit',
+                    }),
+                    prefix: '@-2',
+                    isMutable: true,
+                    canSquash: false,
+                    canSquashIntoAncestor: false,
+                    changes: [{ path: 'b.ts', status: 'added' as const }],
+                    label: '@-2: branch B commit',
+                    contextValue: 'jj.group.allowShowMultiFileDiff jj.group.allowShowDetails jj.group.allowEdit',
+                },
+            ];
+
+            const dagSnap = createCleanSnapshot({
+                parentMutable: false,
+                canSquashIntoAncestor: true,
+                workingCopyChanges: [{ path: 'wc.ts', status: 'modified' }],
+                workingCopyCount: 1,
+                ancestors: dagAncestors,
+            });
+            const secondSnap = createCleanSnapshot({
+                workingCopyChanges: [{ path: 'repo2.ts', status: 'modified' }],
+                workingCopyCount: 1,
+            });
+
+            const extractItemHtml = (html: string, filename: string): string => {
+                const idx = html.indexOf(filename);
+                expect(idx).toBeGreaterThan(-1);
+                const start = html.lastIndexOf('data-testid="scm-resource-item"', idx);
+                const next = html.indexOf('data-testid="scm-resource-item"', idx);
+                return html.slice(start, next === -1 ? html.length : next);
+            };
+
+            const assertDagActions = (html: string) => {
+                const wcRow = extractItemHtml(html, 'wc.ts');
+                expect(wcRow).toContain('scm-resource-action-jj-view.squashFilesIntoAncestor');
+                expect(wcRow).not.toContain('scm-resource-action-jj-view.squashFilesIntoParent');
+
+                const mergeRow = extractItemHtml(html, 'merge.ts');
+                expect(mergeRow).toContain('scm-resource-action-jj-view.squashFilesIntoAncestor');
+                expect(mergeRow).not.toContain('scm-resource-action-jj-view.squashFilesIntoParent');
+
+                const branchARow = extractItemHtml(html, 'a.ts');
+                expect(branchARow).toContain('scm-resource-action-jj-view.squashFilesIntoParent');
+                expect(branchARow).not.toContain('scm-resource-action-jj-view.squashFilesIntoAncestor');
+
+                const branchBRow = extractItemHtml(html, 'b.ts');
+                expect(branchBRow).not.toContain('scm-resource-action-jj-view.squashFilesIntoParent');
+                expect(branchBRow).not.toContain('scm-resource-action-jj-view.squashFilesIntoAncestor');
+            };
+
+            const singleResult = render(ScmPane, {
+                props: {
+                    snapshot: dagSnap,
+                    workspaceRoot: '/mock/repo',
+                    menuRegistry,
+                    rootContext,
+                    openDiffOnClick: true,
+                    onOpenResource: () => {},
+                    onCommit: () => {},
+                    onSetDescription: () => {},
+                    onAction: () => {},
+                },
+            });
+            expect(singleResult.body).toContain('branch A commit');
+            expect(singleResult.body).toContain('branch B commit');
+            expect(singleResult.body).toContain('merge parent');
+            assertDagActions(singleResult.body);
+
+            const multiResult = render(ScmPane, {
+                props: {
+                    snapshot: dagSnap,
+                    workspaceRoot: '/mock/repo',
+                    repositories: [
+                        { workspaceRoot: '/mock/repo', snapshot: dagSnap },
+                        { workspaceRoot: '/mock/repo-2', snapshot: secondSnap },
+                    ],
+                    menuRegistry,
+                    rootContext,
+                    openDiffOnClick: true,
+                    onOpenResource: () => {},
+                    onCommit: () => {},
+                    onSetDescription: () => {},
+                    onAction: () => {},
+                },
+            });
+            expect(multiResult.body).toContain('scm-repository-section');
+            expect(multiResult.body).toContain('branch A commit');
+            expect(multiResult.body).toContain('branch B commit');
+            expect(multiResult.body).toContain('merge parent');
+            assertDagActions(multiResult.body);
+        });
     });
 
     describe('AppLayout & SplitPane', () => {

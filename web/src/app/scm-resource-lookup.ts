@@ -105,6 +105,7 @@ export function resolveScmResourceState(params: ResolveScmResourceParams): JjRes
         if (change) {
             return createJjResourceState(change, '@', workspaceRoot, {
                 squashable: snapshot?.parentMutable ?? false,
+                canSquashIntoAncestor: snapshot?.canSquashIntoAncestor,
                 multipleAncestors: (snapshot?.ancestors.length ?? 0) > 1,
                 openDiffOnClick: true,
                 hasChild: snapshot?.hasChild ?? false,
@@ -141,6 +142,7 @@ export function resolveScmResourceState(params: ResolveScmResourceParams): JjRes
         return createJjResourceState(change, ancestor.entry.change_id, workspaceRoot, {
             editable,
             squashable: ancestor.canSquash,
+            canSquashIntoAncestor: ancestor.canSquashIntoAncestor,
             multipleAncestors: remainingAncestors > 0,
             openDiffOnClick: true,
             workingCopyChangeId: snapshot?.currentEntry?.change_id,

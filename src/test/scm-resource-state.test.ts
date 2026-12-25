@@ -289,6 +289,26 @@ describe('createJjResourceState', () => {
             expect(flags).not.toContain('jj.resource.allowSquashIntoAncestor');
         });
 
+        it('respects explicit canSquashIntoAncestor independently of squashable and multipleAncestors', () => {
+            const mergeState = createJjResourceState(entry, 'merge123', root, {
+                squashable: false,
+                canSquashIntoAncestor: true,
+                multipleAncestors: false,
+            });
+            const mergeFlags = mergeState.contextValue?.split(' ') || [];
+            expect(mergeFlags).not.toContain('jj.resource.allowSquashIntoParent');
+            expect(mergeFlags).toContain('jj.resource.allowSquashIntoAncestor');
+
+            const siblingState = createJjResourceState(entry, 'sib123', root, {
+                squashable: true,
+                canSquashIntoAncestor: false,
+                multipleAncestors: true,
+            });
+            const siblingFlags = siblingState.contextValue?.split(' ') || [];
+            expect(siblingFlags).toContain('jj.resource.allowSquashIntoParent');
+            expect(siblingFlags).not.toContain('jj.resource.allowSquashIntoAncestor');
+        });
+
         describe('Squash Into Child capability', () => {
             it('sets squash-into-child for working copy (@) ONLY when hasChild is true', () => {
                 const stateWithChild = createJjResourceState(entry, '@', root, { hasChild: true });

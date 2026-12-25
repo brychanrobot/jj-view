@@ -206,6 +206,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
         this._workingCopyGroup.resourceStates = snapshot.workingCopyChanges.map((c) => {
             const state = this.toResourceState(c, currentEntry?.change_id || '@', {
                 squashable: snapshot.parentMutable,
+                canSquashIntoAncestor: snapshot.canSquashIntoAncestor,
                 multipleAncestors: snapshot.ancestors.length > 1,
                 openDiffOnClick,
                 hasChild: snapshot.hasChild,
@@ -254,6 +255,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
                 const state = this.toResourceState(c, ancestor.entry.change_id, {
                     editable: ancestor.isMutable && editableMutableDiffs,
                     squashable: ancestor.canSquash,
+                    canSquashIntoAncestor: ancestor.canSquashIntoAncestor,
                     multipleAncestors: remainingAncestors > 0,
                     openDiffOnClick,
                     mutableCommit: ancestor.isMutable,

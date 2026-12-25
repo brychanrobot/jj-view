@@ -41,6 +41,7 @@ export function createJjResourceState(
         editable?: boolean;
         workingCopyChangeId?: string;
         squashable?: boolean;
+        canSquashIntoAncestor?: boolean;
         multipleAncestors?: boolean;
         openDiffOnClick?: boolean;
         hasChild?: boolean;
@@ -91,9 +92,11 @@ export function createJjResourceState(
         flags.push(ScmContextValue.ResourceAllowOpen);
         if (options.squashable) {
             flags.push(ScmContextValue.ResourceAllowSquashIntoParent);
-            if (options.multipleAncestors) {
-                flags.push(ScmContextValue.ResourceAllowSquashIntoAncestor);
-            }
+        }
+        const allowSquashIntoAncestor =
+            options.canSquashIntoAncestor ?? Boolean(options.squashable && options.multipleAncestors);
+        if (allowSquashIntoAncestor) {
+            flags.push(ScmContextValue.ResourceAllowSquashIntoAncestor);
         }
         if (!isCurrentWorkingCopy || options.hasChild) {
             flags.push(ScmContextValue.ResourceAllowSquashIntoChild);

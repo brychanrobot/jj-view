@@ -113,6 +113,7 @@ function buildWorkingCopyItems(snap: ScmSnapshot | undefined, root: string): JjR
         .map((c) =>
             createJjResourceState(c, '@', root, {
                 squashable: snap?.parentMutable,
+                canSquashIntoAncestor: snap?.canSquashIntoAncestor,
                 multipleAncestors: (snap?.ancestors.length ?? 0) > 1,
                 openDiffOnClick,
                 hasChild: snap?.hasChild,
@@ -415,12 +416,13 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
                                 />
 
                                 {#if snap?.ancestors}
-                                    {#each snap.ancestors as ancestor, idx (ancestor.prefix)}
+                                    {#each snap.ancestors as ancestor, idx (ancestor.entry.commit_id)}
                                         {@const remainingAncestors = snap.ancestors.length - 1 - idx}
                                         {@const ancestorItems = ancestor.changes.map((c) =>
                                             createJjResourceState(c, ancestor.entry.change_id, root, {
                                                 editable: ancestor.isMutable && editableMutableDiffs,
                                                 squashable: ancestor.canSquash,
+                                                canSquashIntoAncestor: ancestor.canSquashIntoAncestor,
                                                 multipleAncestors: remainingAncestors > 0,
                                                 openDiffOnClick,
                                                 workingCopyChangeId: repoChangeId,
@@ -516,12 +518,13 @@ function getRepoTitleActions(entry: ScmRepositoryEntry): ResolvedMenuItem[] {
             />
 
             {#if snapshot?.ancestors}
-                {#each snapshot.ancestors as ancestor, idx (ancestor.prefix)}
+                {#each snapshot.ancestors as ancestor, idx (ancestor.entry.commit_id)}
                     {@const remainingAncestors = snapshot.ancestors.length - 1 - idx}
                     {@const ancestorItems = ancestor.changes.map((c) =>
                         createJjResourceState(c, ancestor.entry.change_id, workspaceRoot, {
                             editable: ancestor.isMutable && editableMutableDiffs,
                             squashable: ancestor.canSquash,
+                            canSquashIntoAncestor: ancestor.canSquashIntoAncestor,
                             multipleAncestors: remainingAncestors > 0,
                             openDiffOnClick,
                             workingCopyChangeId: currentChangeId,
