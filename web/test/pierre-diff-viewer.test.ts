@@ -17,6 +17,7 @@ import {
     isSvgByExtension,
     uint8ArrayToDataUrl,
 } from '../src/diff/binary-detection';
+import { buildDiffFileCacheKey } from '../src/diff/diff-cache-key';
 import { ensureHighlighterRegistered } from '../src/diff/highlighter-setup';
 import ImageDiffViewer from '../src/diff/ImageDiffViewer.svelte';
 import PierreDiffViewer from '../src/diff/PierreDiffViewer.svelte';
@@ -223,5 +224,13 @@ describe('PierreDiffViewer Component', () => {
         expect(() => {
             ensureHighlighterRegistered();
         }).not.toThrow();
+    });
+
+    it('produces distinct content-hashed cacheKeys for equal-length edits (#575)', () => {
+        expect(buildDiffFileCacheKey('file.ts', 'orig', 'foo')).not.toBe(
+            buildDiffFileCacheKey('file.ts', 'orig', 'bar'),
+        );
+        expect(buildDiffFileCacheKey('file.ts', 'mod', 'foo')).not.toBe(buildDiffFileCacheKey('file.ts', 'mod', 'bar'));
+        expect(buildDiffFileCacheKey('file.ts', 'mod', 'same')).toBe(buildDiffFileCacheKey('file.ts', 'mod', 'same'));
     });
 });

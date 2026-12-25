@@ -264,6 +264,87 @@ describe('ChangeDetectionManager', () => {
             expect(triggerRefreshSpy).not.toHaveBeenCalled();
         });
 
+        it('matches saves with Windows drive-letter case differences and ..-prefixed filenames while rejecting cross-drive and prefix collisions (#575)', () => {
+            host.system = { ...host.system, platform: 'win32' };
+            changeManager = new ChangeDetectionManager('C:\\repo', jj, outputChannel, triggerRefreshSpy, host);
+
+            host.documents.fireDidSaveDocument(Uri.from({ scheme: 'file', path: '/c:/repo/a.txt' }));
+            host.documents.fireDidSaveDocument(Uri.from({ scheme: 'file', path: '/c:/repo/..notes.txt' }));
+            host.documents.fireDidSaveDocument(Uri.from({ scheme: 'file', path: '/d:/repo/a.txt' }));
+            host.documents.fireDidSaveDocument(Uri.from({ scheme: 'file', path: '/c:/repo-other/a.txt' }));
+
+            expect(triggerRefreshSpy).toHaveBeenCalledTimes(2);
+            expect(triggerRefreshSpy).toHaveBeenNthCalledWith(1, {
+                forceSnapshot: true,
+                reason: 'file saved',
+                skipIfOpUnchanged: true,
+            });
+            expect(triggerRefreshSpy).toHaveBeenNthCalledWith(2, {
+                forceSnapshot: true,
+                reason: 'file saved',
+                skipIfOpUnchanged: true,
+            });
+        });
+
+        it.skipIf(process.platform === 'win32')(
+            'matches saves through symlinked workspaceRoot while ignoring .jj and external files (#575)',
+            async () => {
+                const symlinkParent = await fs.mkdtemp(path.join(path.dirname(repo.path), 'jj-sym-'));
+                let symJj: JjService | undefined;
+
+                try {
+                    const symlinkRoot = path.join(symlinkParent, 'ws-link');
+                    await fs.symlink(repo.path, symlinkRoot);
+                    symJj = new JjService(symlinkRoot, NO_OP_LOGGER);
+                    changeManager = new ChangeDetectionManager(
+                        symlinkRoot,
+                        symJj,
+                        outputChannel,
+                        triggerRefreshSpy,
+                        host,
+                    );
+
+                    // Save using real path when workspaceRoot is a symlink
+                    host.documents.fireDidSaveDocument(Uri.file(path.join(repo.path, 'real.txt')));
+                    await vi.waitFor(() => {
+                        expect(triggerRefreshSpy).toHaveBeenCalledWith({
+                            forceSnapshot: true,
+                            reason: 'file saved',
+                            skipIfOpUnchanged: true,
+                        });
+                    });
+
+                    // Track actual async realpath calls so negative assertions wait for real I/O completion
+                    triggerRefreshSpy.mockClear();
+                    const realpathCalls: Promise<string>[] = [];
+                    const origRealpath = host.system.fs.realpath.bind(host.system.fs);
+                    host.system = {
+                        ...host.system,
+                        fs: {
+                            ...host.system.fs,
+                            realpath: (p: string) => {
+                                const promise = origRealpath(p);
+                                realpathCalls.push(promise);
+                                return promise;
+                            },
+                        },
+                    };
+                    host.documents.fireDidSaveDocument(Uri.file(path.join(repo.path, '.jj', 'repo', 'op_heads', 'h')));
+                    host.documents.fireDidSaveDocument(Uri.file(path.join(symlinkParent, 'outside.txt')));
+                    await vi.waitFor(() => {
+                        expect(realpathCalls.length).toBeGreaterThanOrEqual(2);
+                    });
+                    await Promise.allSettled(realpathCalls);
+                    expect(triggerRefreshSpy).not.toHaveBeenCalled();
+                } finally {
+                    await changeManager?.dispose();
+                    changeManager = undefined;
+                    await symJj?.dispose();
+                    await fs.rm(symlinkParent, { recursive: true, force: true });
+                }
+            },
+        );
+
         it('preserves skipIfOpUnchanged when all deferred callers allow it, and clears it when any requires unconditional refresh', async () => {
             changeManager = new ChangeDetectionManager(repo.path, jj, outputChannel, triggerRefreshSpy, host);
             await changeManager.awaitWatchersReady();

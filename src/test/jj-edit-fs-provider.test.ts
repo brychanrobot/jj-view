@@ -558,4 +558,38 @@ describe('VsCodeEditFsProvider', () => {
         const savedContent = repo.getFileContent(ids.commit1.changeId, 'nested/pkg/file.txt');
         expect(savedContent).toBe('sub updated\n');
     });
+
+    it('reads live unsnapshotted disk content when addressed by working-copy change_id or commit_id (#575)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'parent', description: 'parent', files: { 'live.txt': 'parent\n' } },
+            {
+                label: 'wc',
+                parents: ['parent'],
+                description: 'wc',
+                files: { 'live.txt': 'committed\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        // Modify file on disk without running jj snapshot
+        fs.writeFileSync(path.join(repo.path, 'live.txt'), 'unsnapshotted live edit\n', 'utf8');
+
+        const byChangeId = await provider.readFile(getUri('live.txt', ids.wc.changeId));
+        expect(Buffer.from(byChangeId).toString('utf8')).toBe('unsnapshotted live edit\n');
+
+        const byCommitId = await provider.readFile(getUri('live.txt', ids.wc.commitId));
+        expect(Buffer.from(byCommitId).toString('utf8')).toBe('unsnapshotted live edit\n');
+
+        // Ancestor revision still reads from jj, not disk
+        const parentBytes = await provider.readFile(getUri('live.txt', ids.parent.changeId));
+        expect(Buffer.from(parentBytes).toString('utf8')).toBe('parent\n');
+
+        // Prefix of working-copy change_id must NOT misroute to live disk (reads committed snapshot from jj)
+        const prefixBytes = await provider.readFile(getUri('live.txt', ids.wc.changeId.slice(0, 4)));
+        expect(Buffer.from(prefixBytes).toString('utf8')).toBe('committed\n');
+
+        // Revset suffix (<wcChangeId>-) must NOT misroute to live disk
+        const revsetSuffixBytes = await provider.readFile(getUri('live.txt', `${ids.wc.changeId}-`));
+        expect(Buffer.from(revsetSuffixBytes).toString('utf8')).toBe('parent\n');
+    });
 });
