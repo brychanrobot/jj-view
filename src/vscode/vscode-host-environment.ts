@@ -36,12 +36,19 @@ import type {
 import type { HostSystem } from '../core/host/host-system';
 import { NodeHostSystem } from '../core/host/node-host-system';
 import { t } from '../core/l10n';
+import { toFsComparisonKey } from '../core/path-utils';
 import { createCommitDetailsUri, getFsPathFromUri, getUriParams, toFileUri, type Uri } from '../core/uri-utils';
 import { formatCommitTitle } from '../utils/jj-utils';
 import { NodeHostHttp } from '../utils/node-host-http';
 import type { LoggerChannel } from '../utils/output-channel';
 import { getJjViewConfig } from './config-utils';
-import { getActiveDocumentUriFromWindow, getUriFromTab } from './payloads/payload-helpers';
+import {
+    getActiveDocumentUriFromWindow,
+    getUriFromTab,
+    isDiffTabInput,
+    isTabInputNotebook,
+    isTabInputText,
+} from './payloads/payload-helpers';
 
 export class VsCodeHostUi implements HostUi {
     async showInputBox(options?: {
@@ -390,18 +397,21 @@ export class VsCodeHostNavigation implements HostNavigation {
             scheme: 'jj-merge-output',
             authority: 'jj-merge',
             path: virtualPath,
+            query: '',
             fragment: `path=${encodedPath}&part=base${rootParam}`,
         });
         const leftUri = resourceUri.with({
             scheme: 'jj-merge-output',
             authority: 'jj-merge',
             path: virtualPath,
+            query: '',
             fragment: `path=${encodedPath}&part=left${rootParam}`,
         });
         const rightUri = resourceUri.with({
             scheme: 'jj-merge-output',
             authority: 'jj-merge',
             path: virtualPath,
+            query: '',
             fragment: `path=${encodedPath}&part=right${rootParam}`,
         });
         const outputUri = toFileUri(resourceUri);
@@ -503,7 +513,10 @@ export class VsCodeHostNavigation implements HostNavigation {
 
 function isUriMatchForTab(tabUri: Uri, targetUri: Uri): boolean {
     if (targetUri.scheme === 'file') {
-        return tabUri.scheme === 'file' && tabUri.fsPath.toLowerCase() === targetUri.fsPath.toLowerCase();
+        return (
+            tabUri.scheme === 'file' &&
+            toFsComparisonKey(tabUri.fsPath, process.platform) === toFsComparisonKey(targetUri.fsPath, process.platform)
+        );
     }
     return tabUri.toString() === targetUri.toString();
 }
@@ -515,10 +528,10 @@ export async function closeTabsForUri(uri: Uri): Promise<void> {
     }
     const tabs = tabGroups.flatMap((g) => g.tabs);
     const matchingTabs = tabs.filter((t) => {
-        if (t.input instanceof vscode.TabInputText) {
+        if (isTabInputText(t.input) || isTabInputNotebook(t.input)) {
             return isUriMatchForTab(t.input.uri, uri);
         }
-        if (t.input instanceof vscode.TabInputTextDiff) {
+        if (isDiffTabInput(t.input)) {
             return isUriMatchForTab(t.input.modified, uri) || isUriMatchForTab(t.input.original, uri);
         }
         return false;
@@ -534,13 +547,22 @@ export class VsCodeHostDocuments implements HostDocuments, HostDisposable {
     private readonly _disposables: vscode.Disposable[] = [];
 
     readonly onDidSaveDocument: Event<Uri> = (listener, thisArgs, disposables) => {
-        const disposable = vscode.workspace.onDidSaveTextDocument((doc) => {
+        const textDisposable = vscode.workspace.onDidSaveTextDocument((doc) => {
             listener.call(thisArgs, doc.uri);
         });
+        const notebookDisposable = vscode.workspace.onDidSaveNotebookDocument?.((doc) => {
+            listener.call(thisArgs, doc.uri);
+        });
+        const composite: vscode.Disposable = {
+            dispose: () => {
+                textDisposable.dispose();
+                notebookDisposable?.dispose();
+            },
+        };
         if (disposables) {
-            disposables.push(disposable);
+            disposables.push(composite);
         }
-        return disposable;
+        return composite;
     };
 
     constructor() {
@@ -558,6 +580,10 @@ export class VsCodeHostDocuments implements HostDocuments, HostDisposable {
         const d3 = vscode.window.onDidChangeActiveTextEditor?.(notify);
         if (d3) {
             this._disposables.push(d3);
+        }
+        const d4 = vscode.window.onDidChangeActiveNotebookEditor?.(notify);
+        if (d4) {
+            this._disposables.push(d4);
         }
     }
 
@@ -607,7 +633,31 @@ export class VsCodeHostDocuments implements HostDocuments, HostDisposable {
         return (
             vscode.workspace.textDocuments.find((d) => d.uri.toString() === uriStr) ??
             (uri.scheme === 'file'
-                ? vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && d.uri.fsPath === uri.fsPath)
+                ? vscode.workspace.textDocuments.find(
+                      (d) =>
+                          d.uri.scheme === 'file' &&
+                          toFsComparisonKey(d.uri.fsPath, process.platform) ===
+                              toFsComparisonKey(uri.fsPath, process.platform),
+                  )
+                : undefined)
+        );
+    }
+
+    private findOpenNotebookDocument(uri: Uri): vscode.NotebookDocument | undefined {
+        const notebooks = vscode.workspace.notebookDocuments;
+        if (!Array.isArray(notebooks)) {
+            return undefined;
+        }
+        const uriStr = uri.toString();
+        return (
+            notebooks.find((d) => d.uri.toString() === uriStr) ??
+            (uri.scheme === 'file'
+                ? notebooks.find(
+                      (d) =>
+                          d.uri.scheme === 'file' &&
+                          toFsComparisonKey(d.uri.fsPath, process.platform) ===
+                              toFsComparisonKey(uri.fsPath, process.platform),
+                  )
                 : undefined)
         );
     }
@@ -616,6 +666,11 @@ export class VsCodeHostDocuments implements HostDocuments, HostDisposable {
         const doc = this.findOpenDocument(uri);
         if (doc?.isDirty) {
             await doc.save();
+            return;
+        }
+        const notebook = this.findOpenNotebookDocument(uri);
+        if (notebook?.isDirty) {
+            await notebook.save();
         }
     }
 
@@ -652,9 +707,8 @@ export class VsCodeHostDocuments implements HostDocuments, HostDisposable {
         }
         return tabGroups
             .flatMap((group) => group.tabs)
-            .filter(
-                (tab): tab is vscode.Tab & { input: vscode.TabInputTextDiff } =>
-                    tab.input instanceof vscode.TabInputTextDiff,
+            .filter((tab): tab is vscode.Tab & { input: vscode.TabInputTextDiff | vscode.TabInputNotebookDiff } =>
+                isDiffTabInput(tab.input),
             )
             .map((tab) => ({
                 originalUri: tab.input.original,

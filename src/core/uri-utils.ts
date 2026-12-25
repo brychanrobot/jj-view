@@ -93,14 +93,22 @@ function stripPrefix(str: string | undefined): string {
     return (str || '').replace(/^[#?]/, '');
 }
 
+const NOTEBOOK_EXTENSION_PATTERN = /\.ipynb$/i;
+
+function shouldUseQueryParams(filePath: string): boolean {
+    return NOTEBOOK_EXTENSION_PATTERN.test(filePath);
+}
+
 /**
- * Helper to parse URL parameters from a URI, checking fragment first with query fallback.
+ * Helper to parse URL parameters from a URI, treating non-empty `query` as
+ * authoritative and falling back to `fragment` only when `query` is empty.
  */
 export function getUriParams(uri: Uri): URLSearchParams {
-    const fragmentStr = stripPrefix(uri.fragment);
     const queryStr = stripPrefix(uri.query);
-    const combinedStr = fragmentStr && queryStr ? `${fragmentStr}&${queryStr}` : fragmentStr || queryStr;
-    return new URLSearchParams(combinedStr);
+    if (queryStr) {
+        return new URLSearchParams(queryStr);
+    }
+    return new URLSearchParams(stripPrefix(uri.fragment));
 }
 
 export function decodeJjViewQuery(uri: Uri): JjViewQuery {
@@ -239,22 +247,29 @@ export function getFsPathFromUri(uri: Uri, platform?: HostPlatform | string): st
  * Builds a repository file URI under `root` for `file`, `jj-view`, or `jj-edit`
  * schemes, resolving the full filesystem path when `root` is provided so VS Code
  * diff editors compare matching `.path` segments for modified files.
+ * For non-`file` `.ipynb` URIs (or when `forceQuery` is true), `options.fragment`
+ * metadata is routed to `uri.query` with an empty `fragment` so VS Code's
+ * `CellUri` fragment rewriting never strips or collides metadata.
  */
 export function createRepoFileUri(
     root: string,
     filePath: string,
     scheme: 'file' | 'jj-view' | 'jj-edit',
-    options: { fragment?: string; platform?: HostPlatform | string } = {},
+    options: { fragment?: string; platform?: HostPlatform | string; forceQuery?: boolean } = {},
 ): Uri {
-    const { fragment, platform } = options;
+    const { fragment, platform, forceQuery } = options;
     const effectivePlatform = inferRootPlatform(root, platform);
     const cleanPath = stripLeadingSeparators(normalizeRepoSeparators(filePath, effectivePlatform), effectivePlatform);
+    const useQuery = scheme !== 'file' && Boolean(fragment) && (forceQuery || shouldUseQueryParams(cleanPath));
+    const query = useQuery ? fragment : '';
+    const resolvedFragment = useQuery ? '' : (fragment ?? '');
     if (!root) {
         const relPathStr = cleanPath ? `/${cleanPath}` : '/';
         return Uri.from({
             scheme,
             path: relPathStr,
-            fragment,
+            query,
+            fragment: resolvedFragment,
         });
     }
     const resolvedPath = cleanPath
@@ -264,7 +279,8 @@ export function createRepoFileUri(
         return Uri.from({
             scheme,
             path: resolvedPath.startsWith('/') ? resolvedPath : `/${resolvedPath}`,
-            fragment: fragment ?? '',
+            query,
+            fragment: resolvedFragment,
         });
     }
     const baseFileUri = Uri.file(resolvedPath);
@@ -273,7 +289,8 @@ export function createRepoFileUri(
     }
     return baseFileUri.with({
         scheme,
-        fragment: fragment ?? '',
+        query,
+        fragment: resolvedFragment,
     });
 }
 
@@ -285,13 +302,15 @@ export function createRepoFileUri(
 function createRelativeRepoFileUri(
     filePath: string,
     scheme: 'jj-view' | 'jj-edit',
-    options: { fragment?: string; platform?: HostPlatform | string } = {},
+    options: { fragment?: string; platform?: HostPlatform | string; forceQuery?: boolean } = {},
 ): Uri {
     const cleanPath = stripLeadingSeparators(normalizeRepoSeparators(filePath, options.platform), options.platform);
+    const useQuery = Boolean(options.fragment) && (options.forceQuery || shouldUseQueryParams(cleanPath));
     return Uri.from({
         scheme,
         path: cleanPath ? `/${cleanPath}` : '/',
-        fragment: options.fragment ?? '',
+        query: useQuery ? options.fragment : '',
+        fragment: useQuery ? '' : (options.fragment ?? ''),
     });
 }
 
@@ -307,10 +326,12 @@ export function createDiffUris(
     // For renames/copies, the left side shows the old path
     const leftFilePath =
         (entry.status === 'renamed' || entry.status === 'copied') && entry.oldPath ? entry.oldPath : entry.path;
+    const forceQuery = shouldUseQueryParams(leftFilePath) || shouldUseQueryParams(entry.path);
 
     const leftUri = createRepoFileUri(root, leftFilePath, 'jj-view', {
         fragment: encodeJjViewQuery({ mode: 'diff', root, base: revision, side: 'left' }),
         platform: effectivePlatform,
+        forceQuery,
     });
 
     const resourceParams = new URLSearchParams();
@@ -322,7 +343,7 @@ export function createDiffUris(
     relativeResourceParams.set('relative', '1');
 
     // Non-working-copy SCM resourceUri keeps a repo-relative `.path` (with `root` and
-    // `relative=1` in the fragment) so VS Code's SCM Tree and List views never render
+    // `relative=1` in the fragment/query) so VS Code's SCM Tree and List views never render
     // full filesystem paths for ancestor revisions and `getFsPathFromUri` never
     // conflates leading repo segments with `root`, while leftUri/rightUri use full
     // repo paths so MultiDiffEditor Modified-vs-Renamed path comparisons match `file://`.
@@ -331,6 +352,7 @@ export function createDiffUris(
         : createRelativeRepoFileUri(entry.path, options.editable ? 'jj-edit' : 'jj-view', {
               fragment: relativeResourceParams.toString(),
               platform: effectivePlatform,
+              forceQuery,
           });
 
     const isDeleted = entry.status === 'deleted';
@@ -341,10 +363,12 @@ export function createDiffUris(
               ? createRepoFileUri(root, entry.path, 'jj-edit', {
                     fragment: resourceParams.toString(),
                     platform: effectivePlatform,
+                    forceQuery,
                 })
               : createRepoFileUri(root, entry.path, 'jj-view', {
                     fragment: encodeJjViewQuery({ mode: 'diff', root, base: revision, side: 'right' }),
                     platform: effectivePlatform,
+                    forceQuery,
                 });
 
     return { leftUri, rightUri, resourceUri };

@@ -65,9 +65,9 @@ export function createRemoteFileUrlPayload(args: unknown[]): RemoteFileUrlPayloa
         };
     }
 
-    // Command Palette / keybinding with no arguments: prefer focused activeTextEditor (handles split diff panes)
+    // Command Palette / keybinding with no arguments: prefer focused non-cell activeTextEditor (handles split diff panes)
     const activeEditor = vscode.window.activeTextEditor;
-    if (activeEditor?.document?.uri) {
+    if (activeEditor?.document?.uri && activeEditor.document.uri.scheme !== 'vscode-notebook-cell') {
         const coreUri = reviveUriLike(activeEditor.document.uri);
         const lineRange = activeEditor.selection ? toOneBasedSelectionLineRange(activeEditor.selection) : undefined;
         return {

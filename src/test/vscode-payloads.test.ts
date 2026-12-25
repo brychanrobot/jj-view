@@ -33,6 +33,7 @@ import { createShowMultiFileDiffPayload } from '../vscode/payloads/multi-diff.pa
 import { createNewPayload } from '../vscode/payloads/new.payload';
 import { createNewAfterPayload } from '../vscode/payloads/new-after.payload';
 import { createNewBeforePayload } from '../vscode/payloads/new-before.payload';
+import { getActiveDocumentUriFromWindow } from '../vscode/payloads/payload-helpers';
 import { createPickChangePayload } from '../vscode/payloads/pick-change.payload';
 import { createRebaseOntoSelectedPayload } from '../vscode/payloads/rebase.payload';
 import { createRemoteFileUrlPayload } from '../vscode/payloads/remote-file-url.payload';
@@ -61,6 +62,7 @@ import {
 } from '../vscode/payloads/workspace-open.payload';
 import type { VsCodeScmProvider } from '../vscode/providers/vscode-scm-provider';
 import { createMock } from './test-utils';
+import { setActiveNotebookEditor } from './vscode-mock';
 
 describe('vscode payloads', () => {
     describe('abandon payload', () => {
@@ -669,6 +671,67 @@ describe('vscode payloads', () => {
             } finally {
                 tabGroup.activeTab = prevTab;
                 vscode.window.activeTextEditor = prevEditor;
+            }
+        });
+
+        it('handles TabInputNotebookDiff and TabInputNotebook while ignoring vscode-notebook-cell activeTextEditor (#610)', () => {
+            const leftNbUri = Uri.parse('jj-view:///repo/nb.ipynb?root=%2Frepo&base=abc&side=left');
+            const rightNbUri = Uri.parse('jj-view:///repo/nb.ipynb?root=%2Frepo&base=abc&side=right');
+            const cellUri = Uri.parse('vscode-notebook-cell:///repo/nb.ipynb?root=%2Frepo&base=abc&side=right#X0samps');
+            const tabGroup = vscode.window.tabGroups.activeTabGroup as { activeTab?: vscode.Tab };
+            const prevTab = tabGroup.activeTab;
+            const prevEditor = vscode.window.activeTextEditor;
+            const prevNotebook = vscode.window.activeNotebookEditor;
+
+            try {
+                vscode.window.activeTextEditor = createMock<vscode.TextEditor>({
+                    document: createMock<vscode.TextDocument>({ uri: cellUri }),
+                });
+
+                // Active notebook diff tab ignores focused cell URI and returns diff endpoints
+                tabGroup.activeTab = createMock<vscode.Tab>({
+                    label: 'nb.ipynb (abc)',
+                    input: new vscode.TabInputNotebookDiff(leftNbUri, rightNbUri, 'jupyter-notebook'),
+                });
+                const fromNbDiff = createToggleDiffEditablePayload([]);
+                expect(fromNbDiff.leftUri?.toString()).toBe(leftNbUri.toString());
+                expect(fromNbDiff.rightUri?.toString()).toBe(rightNbUri.toString());
+                expect(fromNbDiff.resourceUri?.toString()).toBe(rightNbUri.toString());
+                expect(fromNbDiff.title).toBe('nb.ipynb (abc)');
+
+                // Explicit leftUri arg keeps leftUri only as resourceUri
+                const fromExplicitLeft = createToggleDiffEditablePayload([leftNbUri]);
+                expect(fromExplicitLeft.leftUri).toBeUndefined();
+                expect(fromExplicitLeft.resourceUri?.toString()).toBe(leftNbUri.toString());
+
+                // Active standalone notebook tab ignores focused cell URI and resolves notebook URI
+                tabGroup.activeTab = createMock<vscode.Tab>({
+                    label: 'nb.ipynb',
+                    input: new vscode.TabInputNotebook(rightNbUri, 'jupyter-notebook'),
+                });
+                const fromNbTab = createToggleDiffEditablePayload([]);
+                expect(fromNbTab.leftUri).toBeUndefined();
+                expect(fromNbTab.resourceUri?.toString()).toBe(rightNbUri.toString());
+
+                // With no activeTab, falls back to activeNotebookEditor.notebook.uri instead of cell URI
+                tabGroup.activeTab = undefined;
+                setActiveNotebookEditor({
+                    notebook: createMock<vscode.NotebookDocument>({ uri: rightNbUri }),
+                });
+                const fromActiveNotebook = createToggleDiffEditablePayload([]);
+                expect(fromActiveNotebook.resourceUri?.toString()).toBe(rightNbUri.toString());
+
+                // remote-file-url also ignores focused cell URI and uses activeNotebookEditor
+                const remoteFromNotebook = createRemoteFileUrlPayload([]);
+                expect(remoteFromNotebook.fileUri?.toString()).toBe(rightNbUri.toString());
+
+                // With neither activeTab nor activeNotebookEditor, cell URI returns undefined
+                setActiveNotebookEditor(undefined);
+                expect(getActiveDocumentUriFromWindow()).toBeUndefined();
+            } finally {
+                tabGroup.activeTab = prevTab;
+                vscode.window.activeTextEditor = prevEditor;
+                setActiveNotebookEditor(prevNotebook);
             }
         });
     });
