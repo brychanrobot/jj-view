@@ -9,6 +9,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
 import { NodeHostFs, NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjService, NO_OP_LOGGER } from '../core/jj-service';
 import { ScopedTempDir } from './scoped-helpers';
@@ -25,7 +26,7 @@ describe('JjService Diff Tests', () => {
     });
 
     afterEach(async () => {
-        await jjService.clearCache();
+        await jjService.dispose();
         await repo.dispose();
     });
 
@@ -730,5 +731,101 @@ describe('JjService Diff Tests', () => {
         expect(Buffer.from(readBack)).toEqual(Buffer.from(payload));
 
         await expect(jjService.setFilesBinaryContent(ids.child.changeId, new Map())).resolves.toBeUndefined();
+    });
+
+    test('retains immutable full commit_id diff caches across clearCache(), evicts non-immutable keys, and removes all tempDirs on dispose()', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'file.txt': 'v1\n' } },
+            { label: 'child', parents: ['base'], description: 'child', files: { 'file.txt': 'v2\n' } },
+            { label: 'wc', parents: ['child'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+
+        using scratchRoot = new ScopedTempDir(path.join(os.tmpdir(), 'jj-immutable-diff-'));
+        const isolatedService = new JjService(repo.path, NO_OP_LOGGER, {
+            system: new NodeHostSystem({ fs: new NodeHostFs(scratchRoot.path) }),
+        });
+
+        try {
+            const fullCommitId = ids.child.commitId;
+            const shortPrefix = fullCommitId.slice(0, 12);
+            const changeId = ids.child.changeId;
+
+            const immutableCache = await isolatedService.getDiffForRevision(fullCommitId);
+            const changeIdCache = await isolatedService.getDiffForRevision(changeId);
+            const shortCache = await isolatedService.getDiffForRevision(shortPrefix);
+            const wcCache = await isolatedService.getDiffForRevision('@');
+            await isolatedService.getDiffContent(fullCommitId, 'file.txt');
+            await isolatedService.getDiffContent(changeId, 'file.txt');
+            await isolatedService.getDiffBinaryContent(fullCommitId, 'file.txt');
+            await isolatedService.getDiffBinaryContent(changeId, 'file.txt');
+
+            expect(path.dirname(immutableCache.tempDir)).toBeSameFsPath(scratchRoot.path);
+            await isolatedService.clearCache();
+
+            // Immutable full commit_id entry survives automatic clearCache()
+            expect((await isolatedService.getDiffForRevision(fullCommitId)).tempDir).toBe(immutableCache.tempDir);
+            expect(fsSync.existsSync(immutableCache.tempDir)).toBe(true);
+
+            // Change ID, abbreviated hex prefix, and @ entries are evicted
+            expect(fsSync.existsSync(changeIdCache.tempDir)).toBe(false);
+            expect(fsSync.existsSync(shortCache.tempDir)).toBe(false);
+            expect(fsSync.existsSync(wcCache.tempDir)).toBe(false);
+
+            // Verify in-memory content/binary caches retain full commit_id and clear changeId
+            // (after removing tempDir files behind the scenes? Check via tempDir file deletion)
+            await fs.rm(path.join(immutableCache.tempDir, 'right', 'file.txt'), { force: true });
+            await fs.rm(path.join(immutableCache.tempDir, 'left', 'file.txt'), { force: true });
+            expect(await isolatedService.getDiffContent(fullCommitId, 'file.txt')).toEqual({
+                left: 'v1\n',
+                right: 'v2\n',
+            });
+            expect(Buffer.from((await isolatedService.getDiffBinaryContent(fullCommitId, 'file.txt')).right)).toEqual(
+                Buffer.from('v2\n'),
+            );
+
+            // dispose() removes even immutable diff tempDirs and rejects subsequent getDiffForRevision()
+            await isolatedService.dispose();
+            expect(fsSync.existsSync(immutableCache.tempDir)).toBe(false);
+            const remaining = (await fs.readdir(scratchRoot.path)).filter((name) => name.startsWith('jj-bulk-diff-'));
+            expect(remaining).toEqual([]);
+            await expect(isolatedService.getDiffForRevision(fullCommitId)).rejects.toThrow(/disposed/i);
+        } finally {
+            await isolatedService.dispose();
+        }
+    });
+
+    test('does not cache transient fallback errors under immutable full commit_id', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'unchanged.txt': 'hello\n' } },
+            { label: 'child', parents: ['base'], description: 'child', files: { 'other.txt': 'x\n' } },
+        ]);
+
+        let failOnce = true;
+        class FlakyFileShowProcess extends NodeHostProcess {
+            override async execFile(
+                file: string,
+                args: readonly string[],
+                options?: ProcessExecOptions,
+            ): Promise<ProcessResult> {
+                if (file === 'jj' && args.includes('file') && args.includes('show') && failOnce) {
+                    failOnce = false;
+                    throw new Error('transient I/O failure');
+                }
+                return super.execFile(file, args, options);
+            }
+        }
+        const service = new JjService(repo.path, NO_OP_LOGGER, {
+            system: new NodeHostSystem({ process: new FlakyFileShowProcess() }),
+        });
+
+        try {
+            const first = await service.getDiffContent(ids.child.commitId, 'unchanged.txt');
+            expect(first).toEqual({ left: '', right: '' });
+
+            const second = await service.getDiffContent(ids.child.commitId, 'unchanged.txt');
+            expect(second).toEqual({ left: 'hello\n', right: 'hello\n' });
+        } finally {
+            await service.dispose();
+        }
     });
 });

@@ -5,6 +5,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { isIgnoreConfigFile } from '../../core/change-detection-manager';
 import { DiffTabCleaner } from '../../core/diff-tab-cleaner';
 import { JjContextKey, ScmContextValue } from '../../core/jj-context-keys';
 import { JjDecorationModel } from '../../core/jj-decoration-model';
@@ -31,6 +32,7 @@ export class VsCodeScmProvider implements vscode.Disposable {
     private readonly _conflictGroup: vscode.SourceControlResourceGroup;
     private _lastKnownDescription = '';
     private _lastKnownChangeId = '';
+    private _lastWorkingCopyStatusSignature: string | undefined;
     private readonly _diffTabCleaner: DiffTabCleaner;
 
     public readonly scmModel: ScmModel;
@@ -268,7 +270,20 @@ export class VsCodeScmProvider implements vscode.Disposable {
             });
         }
 
-        this.decorationProvider.updateScmAndTrackedStatus(decorationMap);
+        const wcChangeKeys = snapshot.workingCopyChanges
+            .map((c) => JSON.stringify([c.path, c.oldPath ?? '', c.status, Boolean(c.conflicted)]))
+            .sort();
+        const conflictKeys = [...snapshot.conflictedPaths].sort();
+        const nextSignature = JSON.stringify([wcChangeKeys, conflictKeys]);
+        const hasIgnoreFileChange = snapshot.workingCopyChanges.some((c) => isIgnoreConfigFile(c.path, platform));
+        const skipTrackedRevalidation =
+            snapshot.reason === 'file saved' &&
+            this._lastWorkingCopyStatusSignature !== undefined &&
+            nextSignature === this._lastWorkingCopyStatusSignature &&
+            !hasIgnoreFileChange;
+        this._lastWorkingCopyStatusSignature = nextSignature;
+
+        this.decorationProvider.updateScmAndTrackedStatus(decorationMap, { skipTrackedRevalidation });
         this._sourceControl.count = snapshot.workingCopyCount;
 
         this.viewFileSystemProvider?.invalidateCache();

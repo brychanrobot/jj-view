@@ -17,7 +17,7 @@ import type { JjRepositoryManager } from '../../src/core/jj-repository-manager';
 import type { JjStatusEntry } from '../../src/core/jj-types';
 import type { JjViewFsService } from '../../src/core/jj-view-fs-service';
 import { t } from '../../src/core/l10n';
-import { pathIsAbsolute, pathJoin, stripLeadingSeparators } from '../../src/core/path-utils';
+import { pathIsAbsolute, pathJoin, stripLeadingSeparators, toFsComparisonKey } from '../../src/core/path-utils';
 import type { ScmModel, ScmSnapshot } from '../../src/core/scm-model';
 import { createJjResourceState, type JjResourceState } from '../../src/core/scm-resource-state';
 import { getRepoRelativePath, getUriParams, Uri } from '../../src/core/uri-utils';
@@ -584,6 +584,9 @@ async function handleSquashSelection(ranges: { startLine: number; endLine: numbe
 $effect(() => {
     if (repoManager && getScmModel) {
         const modelSubscriptions = new Map<string, { dispose: () => void }>();
+        const diffTabCleaners = new Map<string, { repo: JjRepository; cleaner: DiffTabCleaner }>();
+
+        const getCleanerKey = (rootPath: string): string => toFsComparisonKey(rootPath, webHostEnv?.system.platform);
 
         const handleRepoSnapshot = async (repo: JjRepository, snapshot: ScmSnapshot): Promise<void> => {
             const rootPath = repo.rootUri.fsPath;
@@ -603,21 +606,31 @@ $effect(() => {
                 revisionCommitIds: buildRevisionCommitIdMap(snapshot),
             });
             if (webHostEnv) {
-                const cleaner = new DiffTabCleaner(
-                    repo.jj,
-                    (uri) => repoManager.getRepositoryForUri(uri) === repo,
-                    webHostEnv,
-                );
-                await cleaner.closeInvalidDiffEditors();
+                const cleanerKey = getCleanerKey(rootPath);
+                let cleanerEntry = diffTabCleaners.get(cleanerKey);
+                if (!cleanerEntry || cleanerEntry.repo !== repo) {
+                    cleanerEntry = {
+                        repo,
+                        cleaner: new DiffTabCleaner(
+                            repo.jj,
+                            (uri) => repoManager.getRepositoryForUri(uri) === repo,
+                            webHostEnv,
+                        ),
+                    };
+                    diffTabCleaners.set(cleanerKey, cleanerEntry);
+                }
+                await cleanerEntry.cleaner.closeInvalidDiffEditors();
             }
             void tabDocManager.reloadOpenDocumentTabs();
         };
 
         const syncSubscriptions = (): void => {
             const activeRoots = new Set<string>();
+            const activeCleanerKeys = new Set<string>();
             for (const repo of repoManager.repositories) {
                 const rootPath = repo.rootUri.fsPath;
                 activeRoots.add(rootPath);
+                activeCleanerKeys.add(getCleanerKey(rootPath));
                 if (!modelSubscriptions.has(rootPath)) {
                     const model = getScmModel(repo);
                     const sub = model.onDidChangeSnapshot((snap) => {
@@ -630,6 +643,11 @@ $effect(() => {
                 if (!activeRoots.has(rootPath)) {
                     sub.dispose();
                     modelSubscriptions.delete(rootPath);
+                }
+            }
+            for (const cleanerKey of diffTabCleaners.keys()) {
+                if (!activeCleanerKeys.has(cleanerKey)) {
+                    diffTabCleaners.delete(cleanerKey);
                 }
             }
             scmRepositories = repoManager.repositories.map((r) => ({
@@ -667,21 +685,29 @@ $effect(() => {
                 sub.dispose();
             }
             modelSubscriptions.clear();
+            diffTabCleaners.clear();
         };
     }
 
     if (!scmModel) {
         return;
     }
-    const repoRoot = currentRepoRoot || scmModel.repo.rootUri.fsPath;
-    const belongsToRepo = (uri: Uri): boolean => {
-        const root = getUriParams(uri).get('root');
-        return !root || root === repoRoot;
+    const createSingleRepoCleaner = (repo: JjRepository): DiffTabCleaner | undefined => {
+        if (!webHostEnv) {
+            return undefined;
+        }
+        const rootKey = toFsComparisonKey(repo.rootUri.fsPath, webHostEnv.system.platform);
+        const belongsToRepo = (uri: Uri): boolean => {
+            const root = getUriParams(uri).get('root');
+            return !root || toFsComparisonKey(root, webHostEnv.system.platform) === rootKey;
+        };
+        return new DiffTabCleaner(repo.jj, belongsToRepo, webHostEnv);
     };
-    const diffTabCleaner = webHostEnv ? new DiffTabCleaner(scmModel.jj, belongsToRepo, webHostEnv) : undefined;
+    let diffTabCleaner = createSingleRepoCleaner(scmModel.repo);
 
     const repoDisposable = scmModel.onDidChangeRepository((repo) => {
         currentRepoRoot = repo.rootUri.fsPath;
+        diffTabCleaner = createSingleRepoCleaner(repo);
     });
     const disposable = scmModel.onDidChangeSnapshot(async (snapshot) => {
         currentSnapshot = snapshot;

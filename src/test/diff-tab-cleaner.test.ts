@@ -3,9 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiffTabCleaner } from '../core/diff-tab-cleaner';
 import type { HostDiffTab } from '../core/host/host-environment';
+import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
+import { NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjService, NO_OP_LOGGER } from '../core/jj-service';
 import { getFsPathFromUri, Uri } from '../core/uri-utils';
 import { FakeHostEnvironment } from './fake-host-environment';
@@ -52,6 +54,11 @@ describe('Diff Tab Cleaner', () => {
         };
         cleaner = new DiffTabCleaner(jj, belongsToRepo, host);
         privateCleaner = exposePrivate<PrivateDiffTabCleaner>(cleaner);
+    });
+
+    afterEach(async () => {
+        await jj.dispose();
+        await repo.dispose();
     });
 
     describe('collectDiffTabs', () => {
@@ -279,6 +286,135 @@ describe('Diff Tab Cleaner', () => {
 
             expect(tab2.close).toHaveBeenCalledTimes(1);
             expect(tab1.close).not.toHaveBeenCalled();
+        });
+
+        it('batches uncached valid and invalid revisions into a single jj log call', async () => {
+            const ids = await buildGraph(repo, [
+                { label: 'commitA', description: 'A' },
+                { label: 'commitB', parents: ['commitA'], description: 'B' },
+            ]);
+            const jjLogCalls: string[][] = [];
+            class RecordingProcess extends NodeHostProcess {
+                override async execFile(
+                    file: string,
+                    args: readonly string[],
+                    options?: ProcessExecOptions,
+                ): Promise<ProcessResult> {
+                    if (file === 'jj' && args.includes('log')) {
+                        jjLogCalls.push([...args]);
+                    }
+                    return super.execFile(file, args, options);
+                }
+            }
+            const trackingJj = new JjService(repo.path, NO_OP_LOGGER, {
+                system: new NodeHostSystem({ process: new RecordingProcess() }),
+            });
+            try {
+                const trackingCleaner = new DiffTabCleaner(trackingJj, () => true, host);
+                const invalid = await exposePrivate<PrivateDiffTabCleaner>(trackingCleaner).checkRevisionsValidity(
+                    new Set([ids.commitA.changeId, ids.commitB.commitId, 'deadbeefdead']),
+                );
+                expect(invalid.has(ids.commitA.changeId)).toBe(false);
+                expect(invalid.has(ids.commitB.commitId)).toBe(false);
+                expect(invalid.has('deadbeefdead')).toBe(true);
+                expect(jjLogCalls).toHaveLength(1);
+            } finally {
+                await trackingJj.dispose();
+            }
+        });
+
+        it('reuses jj._logEntryCache when op_heads is unchanged and rejects stale cache on cold start or external op change', async () => {
+            const ids = await buildGraph(repo, [
+                { label: 'commitA', description: 'A' },
+                { label: 'commitB', parents: ['commitA'], description: 'B' },
+            ]);
+            const jjLogCalls: string[][] = [];
+            class RecordingProcess extends NodeHostProcess {
+                override async execFile(
+                    file: string,
+                    args: readonly string[],
+                    options?: ProcessExecOptions,
+                ): Promise<ProcessResult> {
+                    if (file === 'jj' && args.includes('log')) {
+                        jjLogCalls.push([...args]);
+                    }
+                    return super.execFile(file, args, options);
+                }
+            }
+            const trackingJj = new JjService(repo.path, NO_OP_LOGGER, {
+                system: new NodeHostSystem({ process: new RecordingProcess() }),
+            });
+            try {
+                const trackingCleaner = new DiffTabCleaner(trackingJj, () => true, host);
+                const privateTracking = exposePrivate<PrivateDiffTabCleaner>(trackingCleaner);
+
+                // Populate _logEntryCache at op1 for both commits, then abandon commitA externally (op2)
+                // without clearing trackingJj cache. Cold start (lastOpHeadsSignature === '') must NOT trust it.
+                await trackingJj.getLog({ revision: ids.commitA.changeId, omitChanges: true });
+                await trackingJj.getLog({ revision: ids.commitB.changeId, omitChanges: true });
+                repo.abandon(ids.commitA.changeId);
+                jjLogCalls.length = 0;
+
+                const coldInvalid = await privateTracking.checkRevisionsValidity(new Set([ids.commitA.changeId]));
+                expect(coldInvalid.has(ids.commitA.changeId)).toBe(true);
+                expect(jjLogCalls).toHaveLength(1);
+
+                // Populate commitB at op2 (coldInvalid rightly evicted stale op1 entries from trackingJj cache).
+                // At the SAME op2 signature, commitB cached in jj._logEntryCache takes 0 jj calls.
+                await trackingJj.getLog({ revision: ids.commitB.changeId, omitChanges: true });
+                jjLogCalls.length = 0;
+                const sameOpInvalid = await privateTracking.checkRevisionsValidity(new Set([ids.commitB.changeId]));
+                expect(sameOpInvalid.size).toBe(0);
+                expect(jjLogCalls).toHaveLength(0);
+
+                // After clearCache(), external op3 abandonment must NOT trust stale op2 cache even with cacheEpoch 0 != -1
+                repo.abandon(ids.commitB.changeId);
+                trackingCleaner.clearCache();
+                jjLogCalls.length = 0;
+                const postClearInvalid = await privateTracking.checkRevisionsValidity(new Set([ids.commitB.changeId]));
+                expect(postClearInvalid.has(ids.commitB.changeId)).toBe(true);
+                expect(jjLogCalls).toHaveLength(1);
+            } finally {
+                await trackingJj.dispose();
+            }
+        });
+
+        it('routes uppercase identifiers to per-revision fallback rather than batching case-insensitive prefixes', async () => {
+            const ids = await buildGraph(repo, [{ label: 'commitA', description: 'A' }]);
+            const jjLogCalls: string[][] = [];
+            class RecordingProcess extends NodeHostProcess {
+                override async execFile(
+                    file: string,
+                    args: readonly string[],
+                    options?: ProcessExecOptions,
+                ): Promise<ProcessResult> {
+                    if (file === 'jj' && args.includes('log')) {
+                        jjLogCalls.push([...args]);
+                    }
+                    return super.execFile(file, args, options);
+                }
+            }
+            const trackingJj = new JjService(repo.path, NO_OP_LOGGER, {
+                system: new NodeHostSystem({ process: new RecordingProcess() }),
+            });
+            try {
+                const trackingCleaner = new DiffTabCleaner(trackingJj, () => true, host);
+                const upperPrefix = ids.commitA.changeId.slice(0, 8).toUpperCase();
+                const missingChangeId = 'kkkkkkkkkkkk';
+                const invalid = await exposePrivate<PrivateDiffTabCleaner>(trackingCleaner).checkRevisionsValidity(
+                    new Set([ids.commitA.changeId, missingChangeId, upperPrefix]),
+                );
+                // Ground-truth: jj resolves valid change IDs and rejects missing ones
+                expect(invalid.has(ids.commitA.changeId)).toBe(false);
+                expect(invalid.has(missingChangeId)).toBe(true);
+                // Only lowercase IDs are batched; uppercase token uses individual fallback call
+                expect(jjLogCalls.some((args) => args.some((a) => a.includes(`present(${upperPrefix})`)))).toBe(false);
+                expect(jjLogCalls.some((args) => args.some((a) => a.includes(`present(${missingChangeId})`)))).toBe(
+                    true,
+                );
+            } finally {
+                await trackingJj.dispose();
+            }
         });
     });
 });

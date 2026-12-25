@@ -691,9 +691,14 @@ export class JjDecorationModel implements Disposable {
         }
     }
 
-    updateScmAndTrackedStatus(scmStatusDecorations: Map<string, JjStatusEntry>): void {
+    updateScmAndTrackedStatus(
+        scmStatusDecorations: Map<string, JjStatusEntry>,
+        options?: { skipTrackedRevalidation?: boolean },
+    ): void {
         this.updateScmStatusDecorations(scmStatusDecorations);
-        void this.updateTrackedStatusDecorations();
+        if (!options?.skipTrackedRevalidation) {
+            void this.updateTrackedStatusDecorations();
+        }
     }
 
     dispose(): void {

@@ -12,7 +12,7 @@ import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system
 import { NodeHostFs, NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { JjProcessTracker } from '../core/jj-process-tracker';
 import { JjWorkspaceSchema } from '../core/jj-schemas';
-import { formatRootFileFileset, JjService, NO_OP_LOGGER } from '../core/jj-service';
+import { formatRootFileFileset, isImmutableCommitId, JjService, NO_OP_LOGGER } from '../core/jj-service';
 import { normalizeDriveLetter } from '../core/uri-utils';
 import { ScopedSymlink, ScopedTempDir } from './scoped-helpers';
 import { buildGraph, ScopedTestRepo, TestRepo } from './test-repo';
@@ -29,7 +29,9 @@ describe('JjService Unit Tests', () => {
         jjService = new JjService(repo.path, NO_OP_LOGGER);
     });
 
-    afterEach(() => {});
+    afterEach(async () => {
+        await jjService.dispose();
+    });
 
     test('getLog returns valid log entry', async () => {
         const [log] = await jjService.getLog({ revision: '@' });
@@ -2840,5 +2842,225 @@ describe('JjService Symlinked workspaceRoot', () => {
         expect(realpathCalls.filter((p) => p.endsWith('ghost.txt'))).toHaveLength(1);
         expect(realpathCalls.filter((p) => p.endsWith('missing-b'))).toHaveLength(1);
         expect(realpathCalls.filter((p) => p.endsWith('missing-a'))).toHaveLength(1);
+    });
+
+    test('isImmutableCommitId accepts only full 40-hex or 64-hex IDs', () => {
+        expect(isImmutableCommitId('a'.repeat(40))).toBe(true);
+        expect(isImmutableCommitId('0123456789ABCDEF'.repeat(4))).toBe(true);
+        expect(isImmutableCommitId('a'.repeat(39))).toBe(false);
+        expect(isImmutableCommitId('a'.repeat(12))).toBe(false);
+        expect(isImmutableCommitId('a'.repeat(65))).toBe(false);
+        expect(isImmutableCommitId('k'.repeat(32))).toBe(false);
+        expect(isImmutableCommitId('@')).toBe(false);
+        expect(isImmutableCommitId('@-')).toBe(false);
+        expect(isImmutableCommitId('main')).toBe(false);
+        expect(isImmutableCommitId('present(@)')).toBe(false);
+        expect(isImmutableCommitId(`${'a'.repeat(40)}:file.txt`)).toBe(false);
+    });
+
+    test('caches immutable git metadata across clearCache() while evicting mutable/short/negative entries', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'a.txt': 'v1\n' } },
+            { label: 'child', parents: ['base'], description: 'child', files: { 'a.txt': 'v2\n' } },
+        ]);
+
+        const gitCalls: string[][] = [];
+        const jjCalls: string[][] = [];
+        class RecordingProcess extends NodeHostProcess {
+            override async execFile(
+                file: string,
+                args: readonly string[],
+                options?: ProcessExecOptions,
+            ): Promise<ProcessResult> {
+                if (file === 'git') {
+                    gitCalls.push([...args]);
+                } else {
+                    jjCalls.push([...args]);
+                }
+                return super.execFile(file, args, options);
+            }
+        }
+        const service = new JjService(repo.path, NO_OP_LOGGER, {
+            system: new NodeHostSystem({ process: new RecordingProcess() }),
+        });
+
+        try {
+            const fullBase = ids.base.commitId;
+            const fullChild = ids.child.commitId;
+            const shortChild = fullChild.slice(0, 12);
+
+            await service.getGitBlobHashes(fullChild, ['a.txt']);
+            await service.getGitCommitDetails(fullChild);
+            await service.getGitCommitDetails(shortChild);
+            await service.getGitRangeFiles(fullBase, fullChild);
+            await service.getCommitDiffHunks(fullBase, fullChild, ['a.txt']);
+            await service.getCommitDiffHunks('nonexistent-a', 'nonexistent-b', ['a.txt']);
+
+            // Warm revsets.log cache
+            await service.getLog({ omitChanges: true, includeNearestVisibleAncestors: true });
+
+            const countGitCmd = (sub: string) => gitCalls.filter((args) => args.includes(sub)).length;
+            const countRevsetConfig = () => jjCalls.filter((args) => args.includes('revsets.log')).length;
+            const gitRootBefore = jjCalls.filter((args) => args.includes('git') && args.includes('root')).length;
+            const lsTreeBefore = countGitCmd('ls-tree');
+            const diffTreeBefore = countGitCmd('diff-tree');
+            const rangeBefore = gitCalls.filter((args) => args.includes(`${fullBase}...${fullChild}`)).length;
+            const diffHunksBefore = jjCalls.filter((args) => args.includes('--context=0')).length;
+            const revsetBefore = countRevsetConfig();
+
+            await service.clearCache();
+
+            // Immutable entries + non-null gitRoot + revsets.log survive automatic clearCache()
+            await service.getGitBlobHashes(fullChild, ['a.txt']);
+            await service.getGitCommitDetails(fullChild);
+            await service.getGitRangeFiles(fullBase, fullChild);
+            await service.getCommitDiffHunks(fullBase, fullChild, ['a.txt']);
+            await service.getLog({ omitChanges: true, includeNearestVisibleAncestors: true });
+
+            expect(jjCalls.filter((args) => args.includes('git') && args.includes('root')).length).toBe(gitRootBefore);
+            expect(countGitCmd('ls-tree')).toBe(lsTreeBefore);
+            expect(countGitCmd('diff-tree')).toBe(diffTreeBefore);
+            expect(gitCalls.filter((args) => args.includes(`${fullBase}...${fullChild}`)).length).toBe(rangeBefore);
+            expect(jjCalls.filter((args) => args.includes('--context=0')).length).toBe(diffHunksBefore);
+            expect(countRevsetConfig()).toBe(revsetBefore);
+
+            // Short hex prefix and negative diffHunks entries were cleared
+            await service.getGitCommitDetails(shortChild);
+            expect(countGitCmd('diff-tree')).toBe(diffTreeBefore + 1);
+            await service.getCommitDiffHunks('nonexistent-a', 'nonexistent-b', ['a.txt']);
+            expect(jjCalls.filter((args) => args.includes('--context=0')).length).toBe(diffHunksBefore + 1);
+
+            // includeConfig clears revsets.log
+            await service.clearCache({ includeConfig: true });
+            await service.getLog({ omitChanges: true, includeNearestVisibleAncestors: true });
+            expect(countRevsetConfig()).toBe(revsetBefore + 1);
+
+            // includeImmutable clears even full commit_id caches
+            await service.clearCache({ includeImmutable: true });
+            await service.getGitCommitDetails(fullChild);
+            expect(countGitCmd('diff-tree')).toBe(diffTreeBefore + 2);
+        } finally {
+            await service.dispose();
+        }
+    });
+
+    test('populates secondary log entry index from omitChanges: false and handles divergence safely', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base', files: { 'a.txt': 'v1\n' } },
+            {
+                label: 'wc',
+                parents: ['base'],
+                description: 'wc',
+                files: { 'a.txt': 'v2\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        let logCalls = 0;
+        class CountingProcess extends NodeHostProcess {
+            override async execFile(
+                file: string,
+                args: readonly string[],
+                options?: ProcessExecOptions,
+            ): Promise<ProcessResult> {
+                if (file === 'jj' && args.includes('log')) {
+                    logCalls++;
+                }
+                return super.execFile(file, args, options);
+            }
+        }
+        const service = new JjService(repo.path, NO_OP_LOGGER, {
+            system: new NodeHostSystem({ process: new CountingProcess() }),
+        });
+
+        try {
+            const entries = await service.getLog({ revision: '@ | ancestors(@, 2)', omitChanges: false });
+            expect(entries.length).toBeGreaterThanOrEqual(2);
+            expect(logCalls).toBe(1);
+
+            // Lookup by commit_id, change_id, @, and limit: 2 all hit the secondary index without spawning jj
+            const byCommit = await service.getLog({ revision: ids.wc.commitId, limit: 1, omitChanges: true });
+            const byChange = await service.getLog({ revision: ids.wc.changeId, limit: 2, omitChanges: true });
+            const byAt = await service.getLog({ revision: '@', limit: 1, omitChanges: true });
+            expect(byCommit[0]?.changes).toBeUndefined();
+            expect(byChange[0]?.commit_id).toBe(ids.wc.commitId);
+            expect(byAt[0]?.commit_id).toBe(ids.wc.commitId);
+            expect(logCalls).toBe(1);
+
+            // clearCache() always clears all metadata caches
+            await service.clearCache();
+            expect(service.hasCachedLogEntry(ids.wc.commitId)).toBe(false);
+            expect(service.hasCachedLogEntry(ids.wc.changeId)).toBe(false);
+            expect(service.hasCachedLogEntry('@')).toBe(false);
+
+            // External op advancing op_heads without clearCache() invalidates @ and change_id entries
+            await service.getLog({ revision: '@', limit: 1, omitChanges: true });
+            expect(service.hasCachedLogEntry('@')).toBe(true);
+            repo.describe('externally updated wc', '@');
+            const refreshedByAt = await service.getLog({ revision: '@', limit: 1, omitChanges: true });
+            const refreshedByChange = await service.getLog({
+                revision: ids.wc.changeId,
+                limit: 1,
+                omitChanges: true,
+            });
+            expect(refreshedByAt[0]?.description.trim()).toBe('externally updated wc');
+            expect(refreshedByChange[0]?.description.trim()).toBe('externally updated wc');
+
+            // Verify divergent commit marks bare change_id ambiguous while indexing qualified change_id/offset
+            repo.describe('div-1', ids.base.changeId);
+            // Force divergence by rewriting an ancestor via an earlier op history snapshot
+            const opId = cp
+                .execFileSync('jj', ['--no-pager', 'op', 'log', '--no-graph', '-n', '2', '-T', 'id ++ "\\n"'], {
+                    cwd: repo.path,
+                    encoding: 'utf8',
+                })
+                .trim()
+                .split('\n')[1];
+            cp.execFileSync('jj', ['--no-pager', '--at-op', opId, 'describe', '-r', ids.base.changeId, '-m', 'div-a'], {
+                cwd: repo.path,
+            });
+            const divEntries = await service.getLog({ revision: `change_id(${ids.base.changeId})`, omitChanges: true });
+            expect(divEntries.length).toBeGreaterThanOrEqual(2);
+            const divergent = divEntries.filter((e) => e.is_divergent);
+            expect(divergent.length).toBeGreaterThanOrEqual(2);
+            expect(service.hasCachedLogEntry(ids.base.changeId)).toBe(false);
+            expect(service.hasCachedLogEntry(divergent[0].change_id)).toBe(true);
+        } finally {
+            await service.dispose();
+        }
+    });
+
+    test('hasChildren uses -n 1 and reports presence accurately', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'parent', description: 'parent', files: { 'a.txt': 'v1\n' } },
+            { label: 'child1', parents: ['parent'], description: 'child1', files: { 'b.txt': '1\n' } },
+            { label: 'child2', parents: ['parent'], description: 'child2', files: { 'c.txt': '2\n' } },
+        ]);
+        const recordedArgs: string[][] = [];
+        class RecordingProcess extends NodeHostProcess {
+            override async execFile(
+                file: string,
+                args: readonly string[],
+                options?: ProcessExecOptions,
+            ): Promise<ProcessResult> {
+                if (file === 'jj') {
+                    recordedArgs.push([...args]);
+                }
+                return super.execFile(file, args, options);
+            }
+        }
+        const service = new JjService(repo.path, NO_OP_LOGGER, {
+            system: new NodeHostSystem({ process: new RecordingProcess() }),
+        });
+
+        try {
+            expect(await service.hasChildren(ids.parent.changeId)).toBe(true);
+            expect(await service.hasChildren(ids.child1.changeId)).toBe(false);
+            expect(recordedArgs).toHaveLength(2);
+            expect(recordedArgs[0]).toContain('-n');
+            expect(recordedArgs[0]).toContain('1');
+        } finally {
+            await service.dispose();
+        }
     });
 });

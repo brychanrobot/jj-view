@@ -24,7 +24,7 @@ export async function resolveGitRoot(system: HostSystem, repoRoot: string, binar
     const cacheKey = `${binaryPath}:${repoRoot}`;
     return gitRootCache.getOrFetch(cacheKey, async () => {
         try {
-            const { stdout } = await system.process.execFile(binaryPath, ['git', 'root'], {
+            const { stdout } = await system.process.execFile(binaryPath, ['--ignore-working-copy', 'git', 'root'], {
                 cwd: repoRoot,
                 timeout: 10000,
             });

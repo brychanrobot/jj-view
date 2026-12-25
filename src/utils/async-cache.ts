@@ -6,7 +6,12 @@
 import { Duration } from './duration';
 import { LruCache } from './lru-cache';
 
-export interface AsyncCacheOptions<V> {
+/**
+ * Options for {@link AsyncCache}. Type parameters are ordered `<V, K>` (value first)
+ * for backwards compatibility with single-argument `AsyncCacheOptions<V>` callers,
+ * unlike `AsyncCache<K, V>`.
+ */
+export interface AsyncCacheOptions<V, K = string> {
     /** Default Time-To-Live as a Duration for cached entries */
     ttl?: Duration;
     /** Default Time-To-Live in milliseconds for cached entries (alternative to ttl) */
@@ -14,7 +19,7 @@ export interface AsyncCacheOptions<V> {
     /** Maximum number of entries to keep in cache before evicting the least recently used entry */
     maxEntries?: number;
     /** Optional cleanup hook called when an entry is evicted or cleared */
-    onEvict?: (value: V) => Promise<void> | void;
+    onEvict?: (value: V, key: K) => Promise<void> | void;
     /** Optional clone function applied to returned values to prevent external mutation */
     clone?: (value: V) => V;
     /** Retain expired/stale entry in cache if fetcher throws an error */
@@ -42,13 +47,13 @@ export class AsyncCache<K = string, V = unknown> {
     private readonly _cache: LruCache<K, { value: V; expires: number }>;
     private readonly _promises = new Map<K, Promise<FetchOutcome<V>>>();
     private readonly _defaultTtl: Duration;
-    private readonly _onEvict?: (value: V) => Promise<void> | void;
+    private readonly _onEvict?: (value: V, key: K) => Promise<void> | void;
     private readonly _clone?: (value: V) => V;
     private readonly _keepStaleOnError: boolean;
 
     private _epoch = 0;
 
-    constructor(options: AsyncCacheOptions<V> = {}) {
+    constructor(options: AsyncCacheOptions<V, K> = {}) {
         this._defaultTtl =
             options.ttl ?? (options.ttlMs !== undefined ? Duration.milliseconds(options.ttlMs) : Duration.INFINITY);
         this._onEvict = options.onEvict;
@@ -57,9 +62,9 @@ export class AsyncCache<K = string, V = unknown> {
 
         this._cache = new LruCache<K, { value: V; expires: number }>({
             maxEntries: options.maxEntries ?? Number.MAX_SAFE_INTEGER,
-            onEvict: (entry) => {
+            onEvict: (entry, key) => {
                 if (this._onEvict) {
-                    void Promise.resolve(this._onEvict(entry.value)).catch(() => {});
+                    void Promise.resolve(this._onEvict(entry.value, key)).catch(() => {});
                 }
             },
         });
@@ -120,7 +125,7 @@ export class AsyncCache<K = string, V = unknown> {
             if (cached && !this._keepStaleOnError) {
                 this._cache.delete(key);
                 if (this._onEvict) {
-                    await this._onEvict(cached.value);
+                    await this._onEvict(cached.value, key);
                 }
             }
 
@@ -137,7 +142,7 @@ export class AsyncCache<K = string, V = unknown> {
             const stillCurrent = this._promises.get(key) === promise && this._epoch === currentEpoch;
             if (stillCurrent) {
                 if (cached && this._cache.peek(key) === cached && this._keepStaleOnError && this._onEvict) {
-                    await this._onEvict(cached.value);
+                    await this._onEvict(cached.value, key);
                 }
                 this._store(key, value, ttl);
                 return { value, stored: true };
@@ -152,7 +157,7 @@ export class AsyncCache<K = string, V = unknown> {
                 return { value, stored: true };
             }
             if (this._onEvict) {
-                await this._onEvict(value);
+                await this._onEvict(value, key);
             }
             return { value, stored: false };
         })();
@@ -221,14 +226,14 @@ export class AsyncCache<K = string, V = unknown> {
     async clear(): Promise<void> {
         this._epoch++;
         this._promises.clear();
-        const entries = Array.from(this._cache.values());
+        const entries = Array.from(this._cache.entries());
         this._cache.clear();
 
         if (!this._onEvict || entries.length === 0) {
             return;
         }
         const onEvict = this._onEvict;
-        await Promise.all(entries.map((e) => onEvict(e.value)));
+        await Promise.all(entries.map(([key, entry]) => onEvict(entry.value, key)));
     }
 
     async delete(key: K): Promise<boolean> {
@@ -239,9 +244,30 @@ export class AsyncCache<K = string, V = unknown> {
         }
         this._cache.delete(key);
         if (this._onEvict) {
-            await this._onEvict(cached.value);
+            await this._onEvict(cached.value, key);
         }
         return true;
+    }
+
+    async deleteWhere(predicate: (key: K) => boolean): Promise<void> {
+        const promiseKeys = Array.from(this._promises.keys()).filter((key) => predicate(key));
+        const cacheKeys = Array.from(this._cache.keys()).filter((key) => predicate(key));
+        for (const key of promiseKeys) {
+            this._promises.delete(key);
+        }
+        const evicted: Array<[K, V]> = [];
+        for (const key of cacheKeys) {
+            const entry = this._cache.peek(key);
+            if (entry) {
+                this._cache.delete(key);
+                evicted.push([key, entry.value]);
+            }
+        }
+        if (!this._onEvict || evicted.length === 0) {
+            return;
+        }
+        const onEvict = this._onEvict;
+        await Promise.all(evicted.map(([key, value]) => onEvict(value, key)));
     }
 
     has(key: K): boolean {

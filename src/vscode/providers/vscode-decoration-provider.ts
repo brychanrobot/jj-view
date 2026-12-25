@@ -67,8 +67,11 @@ export class VsCodeDecorationProvider implements vscode.FileDecorationProvider, 
         return fileDec;
     }
 
-    updateScmAndTrackedStatus(scmStatusDecorations: Map<string, JjStatusEntry>): void {
-        this.model.updateScmAndTrackedStatus(scmStatusDecorations);
+    updateScmAndTrackedStatus(
+        scmStatusDecorations: Map<string, JjStatusEntry>,
+        options?: { skipTrackedRevalidation?: boolean },
+    ): void {
+        this.model.updateScmAndTrackedStatus(scmStatusDecorations, options);
     }
 
     clearIgnoredFileDecorationsCache(): void {

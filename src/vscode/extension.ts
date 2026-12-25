@@ -232,7 +232,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                     e.affectsConfiguration('jj-view.minChangeIdLength') ||
                     e.affectsConfiguration('jj-view.logTheme')
                 ) {
-                    await commitDetailsProvider.refresh();
+                    await commitDetailsProvider.refresh({ clearCache: false });
                 }
             }),
         );
@@ -489,7 +489,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                     // Refresh webview and commit details panel in parallel
                     Promise.all([
                         logWebviewProvider.controller.refresh(event.reason),
-                        commitDetailsProvider.refresh(),
+                        commitDetailsProvider.refresh({ clearCache: false }),
                     ]).catch((err) => {
                         outputChannel.error('[Extension] Failed to refresh views on status change', toError(err));
                     });
@@ -540,7 +540,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 logWebviewProvider.updateRepository(repo).catch((err) => {
                     outputChannel.error('[Extension] Failed to update webview repository', toError(err));
                 });
-                commitDetailsProvider.refresh().catch((err) => {
+                commitDetailsProvider.refresh({ clearCache: false }).catch((err) => {
                     outputChannel.error('[Extension] Failed to refresh commit details for focused repo', toError(err));
                 });
                 const scm = scmProviders.get(repo.rootUri.fsPath);
@@ -551,9 +551,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 focusedRepoActiveProviderSub = repo.codeForge.onDidActiveProviderChange((provider) => {
                     updateContextKeys(provider);
                 });
-                // Force active provider detection for the focused repo and then update context keys immediately
+                // Reuse throttled active provider detection when focus changes
                 repo.codeForge
-                    .detectActiveProvider(true)
+                    .detectActiveProvider(false)
                     .then(() => {
                         if (repositoryManager.focusedRepository === repo) {
                             updateContextKeys(repo.codeForge.activeProvider);

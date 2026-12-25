@@ -8,7 +8,8 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { NodeHostSystem } from '../core/host/node-host-system';
+import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
+import { NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
 import { clearGitRootCache, getGitConfig, resolveGitRoot } from '../utils/git-repo-utils';
 import { TestRepo } from './test-repo';
 
@@ -57,5 +58,26 @@ describe('git-repo-utils', () => {
         expect(await getGitConfig(system, gitDir, 'gerrit.host')).toBe('https://gerrit.example.com');
         expect(await getGitConfig(system, gitDir, 'gerrit.missing')).toBeNull();
         expect(await getGitConfig(system, null, 'gerrit.host')).toBeNull();
+    });
+
+    test('resolveGitRoot passes --ignore-working-copy', async () => {
+        repo = new TestRepo();
+        repo.init();
+        const recordedArgs: string[][] = [];
+        class RecordingProcess extends NodeHostProcess {
+            override async execFile(
+                file: string,
+                args: readonly string[],
+                options?: ProcessExecOptions,
+            ): Promise<ProcessResult> {
+                recordedArgs.push([...args]);
+                return super.execFile(file, args, options);
+            }
+        }
+        const recordingSystem = new NodeHostSystem({ process: new RecordingProcess() });
+        const gitRoot = await resolveGitRoot(recordingSystem, repo.path);
+        expect(gitRoot).toBeSameFsPath(path.join(repo.path, '.git'));
+        expect(recordedArgs).toHaveLength(1);
+        expect(recordedArgs[0]).toEqual(['--ignore-working-copy', 'git', 'root']);
     });
 });
