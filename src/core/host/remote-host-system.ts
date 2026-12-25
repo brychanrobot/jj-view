@@ -20,6 +20,8 @@ import {
     type ProcessExecOptions,
     ProcessExitError,
     type ProcessResult,
+    ProcessTimeoutError,
+    REMOTE_KILL_HEADROOM_MS,
     type ScratchExecRequest,
     type ScratchExecResult,
     type SystemApplyUpdateResult,
@@ -153,12 +155,19 @@ function uint8ArrayToBase64(bytes: Uint8Array): string {
     return btoa(binary);
 }
 
-function isProcessExitData(data: unknown): data is { exitCode: number; stdout: string; stderr: string } {
+function isProcessExitData(
+    data: unknown,
+): data is { exitCode: number; stdout: string; stderr: string; timedOut?: boolean } {
     if (typeof data !== 'object' || data === null) {
         return false;
     }
     const d = data as Record<string, unknown>;
-    return typeof d.exitCode === 'number' && typeof d.stdout === 'string' && typeof d.stderr === 'string';
+    return (
+        typeof d.exitCode === 'number' &&
+        typeof d.stdout === 'string' &&
+        typeof d.stderr === 'string' &&
+        (d.timedOut === undefined || typeof d.timedOut === 'boolean')
+    );
 }
 
 interface RawFileStat {
@@ -1113,6 +1122,7 @@ export class RemoteHostSystem implements HostSystem {
                         errData.exitCode,
                         errData.stdout,
                         errData.stderr,
+                        errData.timedOut === true,
                     );
                 }
 
@@ -1523,15 +1533,20 @@ export class RemoteHostSystem implements HostSystem {
 class RemoteHostProcess implements HostProcess {
     constructor(private readonly _host: RemoteHostSystem) {}
 
-    private _createAbortController(options?: ProcessExecOptions): AbortController {
+    private _createAbortController(options?: ProcessExecOptions): {
+        abortController: AbortController;
+        dispose: () => void;
+    } {
         const abortController = new AbortController();
         let isKilled = false;
+        let abortListener: (() => void) | undefined;
 
         if (options?.signal) {
             if (options.signal.aborted) {
                 abortController.abort();
             } else {
-                options.signal.addEventListener('abort', () => abortController.abort(), { once: true });
+                abortListener = () => abortController.abort();
+                options.signal.addEventListener('abort', abortListener, { once: true });
             }
         }
 
@@ -1548,37 +1563,64 @@ class RemoteHostProcess implements HostProcess {
             };
             options.onSpawn(proc);
         }
-        return abortController;
+
+        return {
+            abortController,
+            dispose: () => {
+                if (options?.signal && abortListener) {
+                    options.signal.removeEventListener('abort', abortListener);
+                    abortListener = undefined;
+                }
+            },
+        };
+    }
+
+    private _computeTransportTimeout(timeout?: number): number | undefined {
+        if (timeout !== undefined && timeout > 0) {
+            return timeout + REMOTE_KILL_HEADROOM_MS;
+        }
+        return timeout;
     }
 
     async execFile(file: string, args: readonly string[], options?: ProcessExecOptions): Promise<ProcessResult> {
-        const abortController = this._createAbortController(options);
+        const { abortController, dispose } = this._createAbortController(options);
+        const timeout = options?.timeout;
 
         const params = {
             file,
             args: [...args],
             cwd: options?.cwd,
             env: options?.env,
-            timeout: options?.timeout,
+            timeout,
             maxBuffer: options?.maxBuffer,
         };
 
-        const res = await this._host.request<ProcessResult>(
-            'process.execFile',
-            params,
-            abortController.signal,
-            options?.timeout,
-        );
-        return {
-            stdout: res.stdout ?? '',
-            stderr: res.stderr ?? '',
-            exitCode: res.exitCode ?? 0,
-        };
+        try {
+            const res = await this._host.request<ProcessResult>(
+                'process.execFile',
+                params,
+                abortController.signal,
+                this._computeTransportTimeout(timeout),
+            );
+            return {
+                stdout: res.stdout ?? '',
+                stderr: res.stderr ?? '',
+                exitCode: res.exitCode ?? 0,
+            };
+        } catch (err) {
+            if (err instanceof ProcessExitError && err.timedOut && timeout !== undefined && timeout > 0) {
+                throw new ProcessTimeoutError(`Command timed out after ${timeout}ms`, timeout, err.stdout, err.stderr);
+            }
+            throw err;
+        } finally {
+            dispose();
+        }
     }
 
     async execFileInScratchDir(request: ScratchExecRequest): Promise<ScratchExecResult> {
         const options = request.options;
-        const abortController = this._createAbortController(options);
+        const { abortController, dispose } = this._createAbortController(options);
+        const timeout = options?.timeout;
 
         const params = {
             file: request.file,
@@ -1589,23 +1631,33 @@ class RemoteHostProcess implements HostProcess {
             completionMarker: request.completionMarker,
             cwd: options?.cwd,
             env: options?.env,
-            timeout: options?.timeout,
+            timeout,
             maxBuffer: options?.maxBuffer,
         };
 
-        const res = await this._host.request<ScratchExecResult>(
-            'process.execFileInScratchDir',
-            params,
-            abortController.signal,
-            options?.timeout,
-        );
-        return {
-            scratchDir: res.scratchDir,
-            markerPresent: res.markerPresent ?? false,
-            stdout: res.stdout ?? '',
-            stderr: res.stderr ?? '',
-            exitCode: res.exitCode ?? 0,
-        };
+        try {
+            const res = await this._host.request<ScratchExecResult & { timedOut?: boolean }>(
+                'process.execFileInScratchDir',
+                params,
+                abortController.signal,
+                this._computeTransportTimeout(timeout),
+            );
+            const stdout = res.stdout ?? '';
+            const stderr = res.stderr ?? '';
+            const exitCode = res.exitCode ?? 0;
+            if (res.timedOut === true && timeout !== undefined && timeout > 0) {
+                throw new ProcessTimeoutError(`Command timed out after ${timeout}ms`, timeout, stdout, stderr);
+            }
+            return {
+                scratchDir: res.scratchDir,
+                markerPresent: res.markerPresent ?? false,
+                stdout,
+                stderr,
+                exitCode,
+            };
+        } finally {
+            dispose();
+        }
     }
 
     async getHelperScriptPath(scriptName: HelperScriptName): Promise<string> {

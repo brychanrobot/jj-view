@@ -26,15 +26,35 @@ export interface ProcessResult {
     readonly exitCode: number;
 }
 
+/**
+ * Extra time the remote client waits beyond `params.timeout` so the Go daemon
+ * can finish process-group termination (SIGTERM grace, SIGKILL/taskkill, WaitDelay,
+ * and scratch cleanup) before the browser aborts the RPC.
+ */
+export const REMOTE_KILL_HEADROOM_MS = 10_000;
+
 export class ProcessExitError extends Error {
     constructor(
         message: string,
         public readonly exitCode: number,
         public readonly stdout: string,
         public readonly stderr: string,
+        public readonly timedOut: boolean = false,
     ) {
         super(message);
         this.name = 'ProcessExitError';
+    }
+}
+
+export class ProcessTimeoutError extends Error {
+    constructor(
+        message: string,
+        public readonly timeoutMs: number,
+        public readonly stdout: string,
+        public readonly stderr: string,
+    ) {
+        super(message);
+        this.name = 'ProcessTimeoutError';
     }
 }
 

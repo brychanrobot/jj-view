@@ -287,6 +287,7 @@ func (s *Server) dispatchProcess(ctx context.Context, clientID string, req *prot
 						"exitCode": exitErr.ExitCode,
 						"stdout":   exitErr.Stdout,
 						"stderr":   exitErr.Stderr,
+						"timedOut": exitErr.TimedOut,
 					},
 				}
 			}

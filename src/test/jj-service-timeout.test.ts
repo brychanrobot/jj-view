@@ -4,11 +4,79 @@
  */
 
 import * as cp from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { REMOTE_KILL_HEADROOM_MS } from '../core/host/host-system';
 import { JjService, NO_OP_LOGGER } from '../core/jj-service';
+import { createMock } from './test-utils';
 
-// Mock node:child_process to control execution and simulate hangs
-vi.mock('node:child_process');
+vi.mock('node:child_process', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('node:child_process')>();
+    return {
+        ...actual,
+        spawn: vi.fn(),
+    };
+});
+
+function createFakeChild(options?: { autoComplete?: string }): cp.ChildProcess {
+    const emitter = new EventEmitter();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let exitCode: number | null = null;
+    let signalCode: NodeJS.Signals | null = null;
+    let killed = false;
+
+    const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
+        exitCode = code;
+        signalCode = signal;
+        stdout.end();
+        stderr.end();
+        emitter.emit('exit', code, signal);
+        emitter.emit('close', code, signal);
+    };
+
+    const killSpy = vi.fn((signal?: NodeJS.Signals | number) => {
+        killed = true;
+        finish(null, typeof signal === 'string' ? signal : 'SIGTERM');
+        return true;
+    });
+
+    const child = createMock<cp.ChildProcess>({
+        stdout,
+        stderr,
+        stdin: null,
+    });
+    Object.defineProperties(child, {
+        exitCode: {
+            get: () => exitCode,
+            configurable: true,
+        },
+        signalCode: {
+            get: () => signalCode,
+            configurable: true,
+        },
+        killed: {
+            get: () => killed,
+            configurable: true,
+        },
+    });
+    Reflect.set(child, 'kill', killSpy);
+    Reflect.set(child, 'on', emitter.on.bind(emitter));
+    Reflect.set(child, 'once', emitter.once.bind(emitter));
+    Reflect.set(child, 'off', emitter.off.bind(emitter));
+    Reflect.set(child, 'removeListener', emitter.removeListener.bind(emitter));
+    Reflect.set(child, 'emit', emitter.emit.bind(emitter));
+
+    if (options?.autoComplete !== undefined) {
+        queueMicrotask(() => {
+            stdout.write(options.autoComplete);
+            finish(0, null);
+        });
+    }
+
+    return child;
+}
 
 describe('JjService Timeout Tests', () => {
     let jjService: JjService;
@@ -24,49 +92,31 @@ describe('JjService Timeout Tests', () => {
     });
 
     test('upload command uses 6 minute timeout', async () => {
-        // Mock execFile to never call callback (simulate hang)
-        // We don't call the callback, so the promise stays pending until timeout
-        vi.mocked(cp.execFile).mockImplementation(() => {
-            return {} as cp.ChildProcess;
-        });
+        vi.mocked(cp.spawn).mockImplementation(() => createFakeChild());
 
         const uploadPromise = jjService.upload('@', 'git', 'push');
 
-        // Advance 2 minutes - should still be pending (upload timeout is 6 mins)
-        // We use advanceTimersByTimeAsync to ensure pending timers are processed
         await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
 
         let rejected = false;
-        // Attach a catch handler to spy on rejection status without waiting
         uploadPromise.catch(() => {
             rejected = true;
         });
 
-        // Allow any pending promises/microtasks to settle
         await new Promise((resolve) => process.nextTick(resolve));
         expect(rejected).toBe(false);
 
-        // Advance past 6 minutes (total time)
-        // We already advanced 2 mins, so advance 4 mins + 100ms
         await vi.advanceTimersByTimeAsync(4 * 60 * 1000 + 100);
 
         await expect(uploadPromise).rejects.toThrow('Mutation operation timed out after 360s');
     });
 
-    test('sync command uses 6 minute timeout and forwards timeout to execFile', async () => {
-        let capturedTimeout: number | undefined;
-        vi.mocked(cp.execFile).mockImplementation((_cmd, _args, opts) => {
-            if (opts && typeof opts === 'object' && 'timeout' in opts) {
-                capturedTimeout = opts.timeout;
-            }
-            return {} as cp.ChildProcess;
-        });
+    test('sync command uses 6 minute timeout', async () => {
+        vi.mocked(cp.spawn).mockImplementation(() => createFakeChild());
 
         const syncPromise = jjService.sync('sync', '-a');
         await Promise.resolve();
-        expect(capturedTimeout).toBe(360_000);
 
-        // Advance 2 minutes - should still be pending (sync timeout is 6 mins)
         await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
 
         let rejected = false;
@@ -77,20 +127,16 @@ describe('JjService Timeout Tests', () => {
         await new Promise((resolve) => process.nextTick(resolve));
         expect(rejected).toBe(false);
 
-        // Advance past 6 minutes (total time)
         await vi.advanceTimersByTimeAsync(4 * 60 * 1000 + 100);
 
         await expect(syncPromise).rejects.toThrow('Mutation operation timed out after 360s');
     });
 
     test('other mutations use 1 minute timeout', async () => {
-        vi.mocked(cp.execFile).mockImplementation(() => {
-            return {} as cp.ChildProcess;
-        });
+        vi.mocked(cp.spawn).mockImplementation(() => createFakeChild());
 
         const newPromise = jjService.new({ message: 'test' });
 
-        // Advance 30s - should be fine
         await vi.advanceTimersByTimeAsync(30_000);
 
         let rejected = false;
@@ -100,20 +146,16 @@ describe('JjService Timeout Tests', () => {
         await new Promise((resolve) => process.nextTick(resolve));
         expect(rejected).toBe(false);
 
-        // Advance past 1 minute
-        await vi.advanceTimersByTimeAsync(31_000); // Total > 60s
+        await vi.advanceTimersByTimeAsync(31_000);
 
         await expect(newPromise).rejects.toThrow('Mutation operation timed out after 60s');
     });
 
     test('read operations use 2 minute timeout', async () => {
-        vi.mocked(cp.execFile).mockImplementation(() => {
-            return {} as cp.ChildProcess;
-        });
+        vi.mocked(cp.spawn).mockImplementation(() => createFakeChild());
 
         const readPromise = jjService.getRepoRoot();
 
-        // Advance 1 minute - should still be pending
         await vi.advanceTimersByTimeAsync(60_000);
 
         let rejected = false;
@@ -123,7 +165,6 @@ describe('JjService Timeout Tests', () => {
         await new Promise((resolve) => process.nextTick(resolve));
         expect(rejected).toBe(false);
 
-        // Advance past 2 minutes (total > 120s)
         await vi.advanceTimersByTimeAsync(61_000);
 
         await expect(readPromise).rejects.toThrow('Read operation timed out after 120s');
@@ -134,27 +175,18 @@ describe('JjService Timeout Tests', () => {
         const logger = { ...NO_OP_LOGGER, warn: warnSpy };
         const service = new JjService('/mock/root', logger);
 
-        vi.mocked(cp.execFile).mockImplementation((_cmd, _args, _opts, callback) => {
-            if (typeof callback === 'function') {
-                callback(null, '/mock/root', '');
-            }
-            return {} as cp.ChildProcess;
-        });
+        vi.mocked(cp.spawn).mockImplementation(() => createFakeChild({ autoComplete: '/mock/root' }));
 
         const result = await service.getRepoRoot();
         expect(result).toBe('/mock/root');
 
-        // Advance fake timers by 3 minutes (past the 2-minute read timeout)
         await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
 
-        // Verify that logger.warn was never called with a timeout message
         expect(warnSpy).not.toHaveBeenCalled();
     });
 
     test('reads timeout duration from getConfig callback', async () => {
-        vi.mocked(cp.execFile).mockImplementation(() => {
-            return {} as cp.ChildProcess;
-        });
+        vi.mocked(cp.spawn).mockImplementation(() => createFakeChild());
 
         const getConfig = vi.fn().mockImplementation((key: string, defaultValue?: unknown) => {
             if (key === 'readTimeoutSeconds') {
@@ -166,7 +198,6 @@ describe('JjService Timeout Tests', () => {
         const service = new JjService('/mock/root', NO_OP_LOGGER, { getConfig });
         const readPromise = service.getRepoRoot();
 
-        // Advance 10s - should be pending
         await vi.advanceTimersByTimeAsync(10_000);
 
         let rejected = false;
@@ -176,10 +207,51 @@ describe('JjService Timeout Tests', () => {
         await new Promise((resolve) => process.nextTick(resolve));
         expect(rejected).toBe(false);
 
-        // Advance past 15s (total 16s)
         await vi.advanceTimersByTimeAsync(6000);
 
         await expect(readPromise).rejects.toThrow('Read operation timed out after 15s');
         expect(getConfig).toHaveBeenCalledWith('readTimeoutSeconds', 120);
+    });
+
+    test('fallback watchdog fires after REMOTE_KILL_HEADROOM_MS + 5s when host ignores options.timeout', async () => {
+        let killCalled = false;
+        const service = new JjService('/mock/root', NO_OP_LOGGER, {
+            system: {
+                platform: 'linux',
+                fs: createMock(),
+                watcher: createMock(),
+                process: {
+                    execFile: (_file, _args, opts) => {
+                        opts?.onSpawn?.({
+                            kill: () => {
+                                killCalled = true;
+                                return true;
+                            },
+                        });
+                        return new Promise(() => {});
+                    },
+                    execFileInScratchDir: async () => {
+                        throw new Error('unused');
+                    },
+                    getHelperScriptPath: async () => '',
+                },
+            },
+        });
+
+        const abandonPromise = service.abandon('rev');
+        let rejectionError: Error | undefined;
+        abandonPromise.catch((e: Error) => {
+            rejectionError = e;
+        });
+
+        // Must NOT fire at maxDuration (60s) or even maxDuration + REMOTE_KILL_HEADROOM_MS (70s).
+        await vi.advanceTimersByTimeAsync(60_000 + REMOTE_KILL_HEADROOM_MS);
+        expect(rejectionError).toBeUndefined();
+        expect(killCalled).toBe(false);
+
+        // Fires at maxDuration + REMOTE_KILL_HEADROOM_MS + 5_000 (75s).
+        await vi.advanceTimersByTimeAsync(5_500);
+        expect(killCalled).toBe(true);
+        expect(rejectionError?.message).toContain('Mutation operation timed out after 60s');
     });
 });

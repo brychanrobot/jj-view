@@ -7,9 +7,11 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/brychanrobot/jj-view/internal/process"
 	"github.com/brychanrobot/jj-view/internal/protocol"
 )
 
@@ -110,6 +112,44 @@ func TestExecFileInScratchDirRejectsEscapingPaths(t *testing.T) {
 		if res.Error == nil || res.Error.Code != protocol.CodeInvalidParams {
 			t.Fatalf("case %d: expected invalid params error, got %+v / %+v", i, res.Error, res.Result)
 		}
+	}
+}
+
+func TestExecFileInScratchDirCleansUpOnTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell sleep timeout test")
+	}
+	srv, _ := setupTestServer(t)
+	tmpScripts := t.TempDir()
+	scriptPath := filepath.Join(tmpScripts, "batch-diff.sh")
+	if err := os.WriteFile(scriptPath, []byte("#!/usr/bin/env sh\nsleep 30\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	srv.procMgr = process.NewManager(tmpScripts)
+
+	res := postRPC(t, srv, 1, "process.execFileInScratchDir", map[string]any{
+		"file":          scriptPath,
+		"args":          []string{},
+		"scratchPrefix": "scratch-timeout-",
+		"subdirs":       []string{"left", "right"},
+		"timeout":       150,
+	})
+	if res.Error != nil {
+		t.Fatalf("unexpected RPC error: %+v", res.Error)
+	}
+	out := res.Result.(map[string]any)
+	if out["timedOut"] != true {
+		t.Fatalf("expected timedOut=true, got %+v", out)
+	}
+	if out["exitCode"].(float64) != 124 {
+		t.Fatalf("expected exitCode=124, got %v", out["exitCode"])
+	}
+	if out["markerPresent"] != false {
+		t.Fatalf("expected markerPresent=false, got %v", out["markerPresent"])
+	}
+	scratchDir := out["scratchDir"].(string)
+	if _, err := os.Stat(scratchDir); !os.IsNotExist(err) {
+		t.Fatalf("expected scratchDir %q to be cleaned up on timeout, stat err: %v", scratchDir, err)
 	}
 }
 

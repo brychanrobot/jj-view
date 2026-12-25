@@ -5,10 +5,14 @@ package process
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExtractHelperScripts(t *testing.T) {
@@ -111,6 +115,92 @@ func TestExecCancellation(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected cancellation error, got nil")
 	}
+	var exitErr *ProcessExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected ProcessExitError, got %T: %v", err, err)
+	}
+	if exitErr.ExitCode != 130 {
+		t.Fatalf("expected exit code 130 on cancellation, got %d (stderr: %q)", exitErr.ExitCode, exitErr.Stderr)
+	}
+}
+
+func TestExecTimeoutEscalatesAndKillsProcessGroup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX process-group SIGTERM-trap test")
+	}
+
+	tmpDir := t.TempDir()
+	scriptPath := filepath.Join(tmpDir, "batch-diff.sh")
+	grandchildPidPath := filepath.Join(tmpDir, "grandchild.pid")
+	script := "#!/usr/bin/env sh\n" +
+		"trap '' TERM\n" +
+		"sleep 30 &\n" +
+		"printf '%s' \"$!\" > \"$1\"\n" +
+		"wait\n"
+	if err := os.WriteFile(scriptPath, []byte(script), 0755); err != nil {
+		t.Fatalf("failed to write test script: %v", err)
+	}
+
+	var grandchildPid int
+	t.Cleanup(func() {
+		if grandchildPid > 0 && isProcessAlive(grandchildPid) {
+			killProcessBestEffort(grandchildPid)
+		}
+	})
+
+	mgr := NewManager(tmpDir)
+	mgr.killGrace = 250 * time.Millisecond
+
+	start := time.Now()
+	_, err := mgr.ExecFile(context.Background(), ExecParams{
+		File:    scriptPath,
+		Args:    []string{grandchildPidPath},
+		Timeout: 400,
+	})
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected timeout error, got nil")
+	}
+	var exitErr *ProcessExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("expected ProcessExitError, got %T: %v", err, err)
+	}
+	if !exitErr.TimedOut {
+		t.Fatalf("expected TimedOut=true on timeout error")
+	}
+	if exitErr.ExitCode != 124 {
+		t.Fatalf("expected exit code 124 on timeout, got %d (stderr: %q)", exitErr.ExitCode, exitErr.Stderr)
+	}
+	if !strings.HasPrefix(exitErr.Stderr, "Process timed out\n") {
+		t.Fatalf("expected timeout stderr prefix, got %q", exitErr.Stderr)
+	}
+	if elapsed < 600*time.Millisecond {
+		t.Fatalf("expected SIGTERM grace period before SIGKILL, exited too quickly in %v", elapsed)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("timed out process took too long to exit: %v", elapsed)
+	}
+
+	pidBytes, readErr := os.ReadFile(grandchildPidPath)
+	if readErr != nil {
+		t.Fatalf("expected grandchild pid file at %s: %v", grandchildPidPath, readErr)
+	}
+	pidStr := strings.TrimSpace(string(pidBytes))
+	parsedPid, parseErr := strconv.Atoi(pidStr)
+	if parseErr != nil || parsedPid <= 0 {
+		t.Fatalf("invalid grandchild pid %q: %v", pidStr, parseErr)
+	}
+	grandchildPid = parsedPid
+
+	deadline := time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) {
+		if !isProcessAlive(grandchildPid) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("grandchild pid %d still alive after process-group timeout kill", grandchildPid)
 }
 
 func TestBlockedEnvVars(t *testing.T) {
