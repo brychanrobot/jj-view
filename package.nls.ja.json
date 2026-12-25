@@ -25,6 +25,7 @@
     "config.syncCommand.description": "同期時に実行するコマンド（先頭に 'jj' が付加されます）。既定値は 'git fetch' です。例: 'sync -a'。",
     "config.minChangeIdLength.description": "Change ID に表示する最小文字数。一意のプレフィックス計算および UI での省略表示に影響します。",
     "config.maxMutableAncestors.description": "SCM ビューに表示する変更可能な祖先リビジョンの最大数。",
+    "config.scm.ancestorsRevset.description": "SCM ビューに表示する祖先リビジョンを制御するオプションの Jujutsu revset（ancestors(@) との積集合になり、jj-view.maxMutableAncestors で上限が設定されます）。空のままにすると既定の変更可能な祖先ビューが使用され、'revsets.log' に設定すると jj の revsets.log 設定を再利用します。任意のカスタム revset（例: 'fork_point(@ | trunk())::@'）も指定できます。一致した変更不可の祖先は読み取り専用で表示されます。",
     "config.logTheme.description": "JJ ログビューのグラフレーンに使用する配色テーマ。",
     "config.graphLabelAlignment.description": "ログビューでのコミットメッセージの水平方向の配置を制御します。",
     "config.graphLabelAlignment.enumDescriptions.aligned": "コミットメッセージを単一の列に揃えて配置します。",

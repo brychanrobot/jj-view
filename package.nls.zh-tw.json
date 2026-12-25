@@ -25,6 +25,7 @@
     "config.syncCommand.description": "用於同步的命令（加上 'jj' 前綴）。預設為 'git fetch'。例如：'sync -a'。",
     "config.minChangeIdLength.description": "Change ID 顯示的最少字元數。這會影響唯一前綴計算與 UI 截斷。",
     "config.maxMutableAncestors.description": "在 SCM 檢視中顯示的可變祖先提交最大數量。",
+    "config.scm.ancestorsRevset.description": "可選的 Jujutsu revset，用於控制 SCM 檢視中顯示哪些祖先提交（與 ancestors(@) 取交集，並受 jj-view.maxMutableAncestors 限制）。留空以使用預設的可變祖先檢視，設為 'revsets.log' 以重複使用 jj 的 revsets.log 設定，或指定任何自訂 revset（例如 'fork_point(@ | trunk())::@'）。符合的不可變祖先將以唯讀方式顯示。",
     "config.logTheme.description": "JJ 日誌檢視中圖形泳道的色彩佈景主題。",
     "config.graphLabelAlignment.description": "控制日誌檢視中提交訊息的水平對齊方式。",
     "config.graphLabelAlignment.enumDescriptions.aligned": "將提交訊息對齊在同一欄中。",

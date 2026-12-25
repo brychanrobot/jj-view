@@ -384,6 +384,42 @@ describe('createJjResourceState', () => {
                 const defaultAncestorState = createJjResourceState(entry, 'rev123', root);
                 expect(defaultAncestorState.contextValue?.split(' ')).not.toContain('jj.resource.allowSplit');
             });
+
+            it('omits all mutating actions and keeps open read-only when mutableCommit is false', () => {
+                const immutableState = createJjResourceState(entry, 'rev123', root, {
+                    editable: false,
+                    mutableCommit: false,
+                    squashable: true,
+                    canSquashIntoAncestor: true,
+                    multipleAncestors: true,
+                    hasChild: true,
+                });
+                expect(immutableState.rightUri?.scheme).toBe('jj-view');
+                expect(immutableState.resourceUri.scheme).toBe('jj-view');
+                const flags = immutableState.contextValue?.split(' ') || [];
+                expect(flags).toContain('jj.resource.allowOpen');
+                expect(flags).not.toContain('jj.resource.allowRestore');
+                expect(flags).not.toContain('jj.resource.allowSquashIntoParent');
+                expect(flags).not.toContain('jj.resource.allowSquashIntoAncestor');
+                expect(flags).not.toContain('jj.resource.allowSquashIntoChild');
+                expect(flags).not.toContain('jj.resource.allowSplit');
+
+                const immutableWithEditableTrue = createJjResourceState(entry, 'rev123', root, {
+                    editable: true,
+                    mutableCommit: false,
+                    squashable: true,
+                    canSquashIntoAncestor: true,
+                    multipleAncestors: true,
+                    hasChild: true,
+                });
+                const flags2 = immutableWithEditableTrue.contextValue?.split(' ') || [];
+                expect(flags2).toContain('jj.resource.allowOpen');
+                expect(flags2).not.toContain('jj.resource.allowRestore');
+                expect(flags2).not.toContain('jj.resource.allowSquashIntoParent');
+                expect(flags2).not.toContain('jj.resource.allowSquashIntoAncestor');
+                expect(flags2).not.toContain('jj.resource.allowSquashIntoChild');
+                expect(flags2).not.toContain('jj.resource.allowSplit');
+            });
         });
     });
 });

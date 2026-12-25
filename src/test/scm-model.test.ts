@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CodeForgeRegistry } from '../core/code-forge-registry';
 import type { ProcessExecOptions, ProcessResult } from '../core/host/host-system';
 import { NodeHostProcess, NodeHostSystem } from '../core/host/node-host-system';
+import { ScmContextValue } from '../core/jj-context-keys';
 import { JjRepositoryManager } from '../core/jj-repository-manager';
 import { ScmModel, type ScmSnapshot } from '../core/scm-model';
 import { Uri } from '../core/uri-utils';
@@ -39,6 +40,8 @@ describe('ScmModel Domain Unit Tests', () => {
         if (!repo) {
             throw new Error('Failed to register repo in test');
         }
+        await repo.watcher.dispose();
+        await repo.activeRefresh;
 
         scmModel = new ScmModel(repo, outputChannel);
     });
@@ -523,15 +526,27 @@ describe('ScmModel Domain Unit Tests', () => {
             expect(jjArgs.some((args) => args.includes('resolve'))).toBe(false);
             expect(jjArgs.some((args) => args.includes('-n') && args.includes('1'))).toBe(true);
 
-            // maxMutableAncestors = 0 runs getLog('@') + hasChildren
-            localHost.config.set('maxMutableAncestors', 0);
+            const model = localModel;
+            const waitForStatus = (): Promise<void> =>
+                new Promise<void>((resolve) => {
+                    const sub = model.onDidChangeStatus(() => {
+                        sub.dispose();
+                        resolve();
+                    });
+                });
+
+            // maxMutableAncestors = 0 auto-refreshes via config listener using getLog('@') + hasChildren
             jjArgs.length = 0;
-            await localModel.updateSnapshot({ reason: 'zero ancestors' });
+            const zeroDone = waitForStatus();
+            localHost.config.set('maxMutableAncestors', 0);
+            await zeroDone;
             expect(jjArgs).toHaveLength(2);
             expect(jjArgs.some((args) => args.includes('resolve'))).toBe(false);
 
             // Conflicted working copy triggers getConflictedFiles()
+            const restoreDone = waitForStatus();
             localHost.config.set('maxMutableAncestors', 10);
+            await restoreDone;
             await buildGraph(localRepo, [
                 { label: 'cBase', description: 'cBase', files: { 'c.txt': 'line\n' } },
                 { label: 'left', parents: ['cBase'], description: 'left', files: { 'c.txt': 'left\n' } },
@@ -551,6 +566,295 @@ describe('ScmModel Domain Unit Tests', () => {
             localModel?.dispose();
             await localManager?.dispose();
             await localRepo.dispose();
+        }
+    });
+
+    test('supports custom scm.ancestorsRevset including read-only immutable ancestors (#596)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'rootMain', parents: ['root()'], description: 'rootMain', files: { 'r.txt': 'r\n' } },
+            { label: 'trunk1', parents: ['rootMain'], description: 'trunk1', files: { 't1.txt': '1\n' } },
+            { label: 'trunk2', parents: ['trunk1'], description: 'trunk2', files: { 't2.txt': '2\n' } },
+            { label: 'other', parents: ['trunk1'], description: 'other', files: { 'o.txt': 'o\n' } },
+            { label: 'feature1', parents: ['trunk2'], description: 'feature1', files: { 'f1.txt': 'f1\n' } },
+            { label: 'wc', parents: ['feature1'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.trunk2.commitId}")`);
+
+        host.config.set('scm.ancestorsRevset', `fork_point(@ | commit_id("${ids.other.commitId}"))::@`);
+        await scmModel.updateSnapshot({ reason: 'custom immutable revset' });
+
+        const ancestors = scmModel.snapshot?.ancestors ?? [];
+        expect(ancestors.map((a) => a.entry.commit_id)).toEqual([
+            ids.feature1.commitId,
+            ids.trunk2.commitId,
+            ids.trunk1.commitId,
+        ]);
+        expect(ancestors.map((a) => a.prefix)).toEqual(['@-1', '@-2', '@-3']);
+
+        const [feature1, trunk2, trunk1] = ancestors;
+        expect(feature1.isMutable).toBe(true);
+        expect(feature1.contextValue).toContain(ScmContextValue.GroupAllowEdit);
+
+        for (const imm of [trunk2, trunk1]) {
+            expect(imm.isMutable).toBe(false);
+            expect(imm.canSquash).toBe(false);
+            expect(imm.canSquashIntoAncestor).toBe(false);
+            expect(imm.contextValue).toContain(ScmContextValue.GroupAllowShowMultiFileDiff);
+            expect(imm.contextValue).toContain(ScmContextValue.GroupAllowShowDetails);
+            expect(imm.contextValue).not.toContain(ScmContextValue.GroupAllowEdit);
+            expect(imm.contextValue).not.toContain(ScmContextValue.GroupAllowSquash);
+        }
+    });
+
+    test('resolves scm.ancestorsRevset = "revsets.log" intersected with ancestors(@) and excludes cutoff (#733)', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'main', description: 'main', files: { 'm.txt': 'm\n' } },
+            { label: 'a1', parents: ['main'], description: 'a1', files: { 'a1.txt': '1\n' } },
+            { label: 'a2', parents: ['a1'], description: 'a2', files: { 'a2.txt': '2\n' } },
+            { label: 'sib', parents: ['main'], description: 'sib', files: { 'sib.txt': 's\n' } },
+            { label: 'wc', parents: ['a2'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.main.commitId}")`);
+
+        // Default unset revsets.log (e.g. builtin_log()) works cleanly with ancestors(@)
+        host.config.set('scm.ancestorsRevset', 'revsets.log');
+        await scmModel.updateSnapshot({ reason: 'default revsets.log mode' });
+        expect(scmModel.snapshot?.ancestors.map((a) => a.entry.commit_id)).toEqual([
+            ids.a2.commitId,
+            ids.a1.commitId,
+            ids.main.commitId,
+        ]);
+
+        // Explicit revsets.log filters out sibling branch outside ancestors(@)
+        testRepo.config(
+            'revsets.log',
+            `commit_id("${ids.a1.commitId}") | commit_id("${ids.a2.commitId}") | commit_id("${ids.sib.commitId}")`,
+        );
+        scmModel.jj.clearConfigCache();
+        await scmModel.updateSnapshot({ reason: 'revsets.log mode' });
+        expect(scmModel.snapshot?.ancestors.map((a) => a.entry.commit_id)).toEqual([ids.a2.commitId, ids.a1.commitId]);
+        expect(scmModel.snapshot?.ancestors.map((a) => a.prefix)).toEqual(['@-1', '@-2']);
+
+        // Range cutoff (megamerge..@ style) excludes the base commit itself
+        host.config.set('scm.ancestorsRevset', `commit_id("${ids.a1.commitId}")..@`);
+        await scmModel.updateSnapshot({ reason: 'range cutoff' });
+        expect(scmModel.snapshot?.ancestors.map((a) => a.entry.commit_id)).toEqual([ids.a2.commitId]);
+    });
+
+    test('handles multi-hop gapped custom revsets without bogus @-N prefixes and preserves capability checks', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'main', description: 'main', files: { 'm.txt': 'm\n' } },
+            { label: 'g4', parents: ['main'], description: '', files: { 'g4.txt': '4\n' } },
+            { label: 'g3', parents: ['g4'], description: 'g3', files: { 'g3.txt': '3\n' } },
+            { label: 'g2', parents: ['g3'], description: 'g2', files: { 'g2.txt': '2\n' } },
+            { label: 'g1', parents: ['g2'], description: 'g1', files: { 'g1.txt': '1\n' } },
+            { label: 'wc', parents: ['g1'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+        testRepo.config('revset-aliases."immutable_heads()"', `commit_id("${ids.main.commitId}")`);
+
+        host.config.set('scm.ancestorsRevset', `commit_id("${ids.g1.commitId}") | commit_id("${ids.g4.commitId}")`);
+        await scmModel.updateSnapshot({ reason: 'gapped revset' });
+
+        const ancestors = scmModel.snapshot?.ancestors ?? [];
+        expect(ancestors).toHaveLength(2);
+        expect(ancestors[0].entry.commit_id).toBe(ids.g1.commitId);
+        expect(ancestors[0].prefix).toBe('@-1');
+        expect(ancestors[0].label).toMatch(/^@-1: .+ - g1$/);
+        // g1 still sees >= 2 mutable ancestors across the 2-commit gap (g2, g3 elided)
+        expect(ancestors[0].canSquashIntoAncestor).toBe(true);
+
+        expect(ancestors[1].entry.commit_id).toBe(ids.g4.commitId);
+        expect(ancestors[1].prefix).toBe('');
+        expect(ancestors[1].label).not.toMatch(/^[:@]/);
+        expect(ancestors[1].label).toMatch(/^[a-z0-9]+ - \(no description\)$/);
+
+        // Working copy still sees two reachable mutable ancestors even though g2 and g3 are elided
+        expect(scmModel.snapshot?.canSquashIntoAncestor).toBe(true);
+    });
+
+    test('falls back to working copy only when custom scm.ancestorsRevset is invalid', async () => {
+        const warnings: string[] = [];
+        const warnChannel = createMockLogOutputChannel({
+            appendLine: () => {},
+            warn: (msg) => {
+                warnings.push(msg);
+            },
+        });
+        const localModel = new ScmModel(scmModel.repo, warnChannel);
+        try {
+            await buildGraph(testRepo, [
+                { label: 'base', description: 'base', files: { 'base.txt': 'base\n' } },
+                {
+                    label: 'wc',
+                    parents: ['base'],
+                    description: 'working copy msg',
+                    files: { 'keep.txt': 'keep\n' },
+                    isCurrentWorkingCopy: true,
+                },
+            ]);
+
+            for (const invalidRevset of ['(((', 'nonexistent_symbol_xyz']) {
+                warnings.length = 0;
+                host.config.set('scm.ancestorsRevset', invalidRevset);
+                await localModel.updateSnapshot({ reason: `invalid ${invalidRevset}` });
+
+                expect(warnings.some((w) => w.includes(invalidRevset))).toBe(true);
+                expect(localModel.snapshot?.currentEntry).toBeDefined();
+                expect(localModel.snapshot?.workingCopyChanges.some((c) => c.path === 'keep.txt')).toBe(true);
+                expect(localModel.snapshot?.workingCopyLabel).toContain('working copy msg');
+                expect(localModel.snapshot?.parentMutable).toBe(true);
+                expect(localModel.snapshot?.ancestors).toEqual([]);
+            }
+
+            // Invalid configured revsets.log logs both 'revsets.log' and the resolved expression
+            warnings.length = 0;
+            testRepo.config('revsets.log', 'invalid_revsets_log_symbol');
+            localModel.jj.clearConfigCache();
+            host.config.set('scm.ancestorsRevset', 'revsets.log');
+            await localModel.updateSnapshot({ reason: 'invalid revsets.log' });
+            expect(warnings.some((w) => w.includes('revsets.log') && w.includes('invalid_revsets_log_symbol'))).toBe(
+                true,
+            );
+            expect(localModel.snapshot?.ancestors).toEqual([]);
+            expect(localModel.snapshot?.workingCopyChanges.some((c) => c.path === 'keep.txt')).toBe(true);
+        } finally {
+            localModel.dispose();
+        }
+    });
+
+    test('caps custom scm.ancestorsRevset by maxMutableAncestors and returns empty at 0', async () => {
+        const defs: CommitDefinition[] = [{ label: 'main', description: 'main', files: { 'main.txt': 'm\n' } }];
+        let prev = 'main';
+        for (let i = 1; i <= 5; i++) {
+            const label = `c${i}`;
+            defs.push({ label, parents: [prev], description: label, files: { [`${label}.txt`]: `${i}\n` } });
+            prev = label;
+        }
+        defs.push({ label: 'wc', parents: ['c5'], description: 'wc', isCurrentWorkingCopy: true });
+        await buildGraph(testRepo, defs);
+
+        host.config.set('scm.ancestorsRevset', 'ancestors(@)');
+        host.config.set('maxMutableAncestors', 2);
+        await scmModel.updateSnapshot({ reason: 'capped custom revset' });
+        expect(scmModel.snapshot?.ancestors).toHaveLength(2);
+
+        host.config.set('maxMutableAncestors', 0);
+        await scmModel.updateSnapshot({ reason: 'zero cap custom revset' });
+        expect(scmModel.snapshot?.ancestors).toEqual([]);
+        expect(scmModel.snapshot?.canSquashIntoAncestor).toBe(false);
+    });
+
+    test('auto-refreshes on relevant config changes with value guarding and listener cleanup', async () => {
+        const ids = await buildGraph(testRepo, [
+            { label: 'base', description: 'base', files: { 'base.txt': 'base\n' } },
+            { label: 'c1', parents: ['base'], description: 'c1', files: { 'c1.txt': '1\n' } },
+            { label: 'c2', parents: ['c1'], description: 'c2', files: { 'c2.txt': '2\n' } },
+            { label: 'wc', parents: ['c2'], description: 'wc', isCurrentWorkingCopy: true },
+        ]);
+
+        const snapshots: ScmSnapshot[] = [];
+        scmModel.onDidChangeSnapshot((s) => {
+            snapshots.push(s);
+        });
+
+        const waitForSnapshot = (): Promise<ScmSnapshot> =>
+            new Promise<ScmSnapshot>((resolve) => {
+                const sub = scmModel.onDidChangeSnapshot((s) => {
+                    sub.dispose();
+                    resolve(s);
+                });
+            });
+
+        await scmModel.updateSnapshot({ reason: 'baseline' });
+        expect(snapshots).toHaveLength(1);
+        const baselineAncestorIds = snapshots[0].ancestors.map((a) => a.entry.commit_id);
+        expect(baselineAncestorIds.length).toBeGreaterThanOrEqual(3);
+
+        const updateSpy = vi.spyOn(scmModel, 'updateSnapshot');
+
+        // No-op / whitespace-only / unrelated config writes must not invoke updateSnapshot
+        host.config.set('maxMutableAncestors', 10);
+        host.config.set('scm.ancestorsRevset', '   ');
+        host.config.set('logTheme', 'nord');
+        expect(updateSpy).not.toHaveBeenCalled();
+
+        // minChangeIdLength change triggers refresh and updates labels
+        const minLenPromise = waitForSnapshot();
+        host.config.set('minChangeIdLength', 8);
+        const minLenSnap = await minLenPromise;
+        expect(minLenSnap.reason).toBe('scm-config-change');
+        expect(minLenSnap.workingCopyLabel).toMatch(/Working Copy: [a-z0-9]{8,} - wc/);
+
+        // maxMutableAncestors change triggers refresh
+        const maxPromise = waitForSnapshot();
+        host.config.set('maxMutableAncestors', 1);
+        const maxSnap = await maxPromise;
+        expect(maxSnap.ancestors).toHaveLength(1);
+
+        // Restore maxMutableAncestors before testing scm.ancestorsRevset filtering
+        const restoreMaxPromise = waitForSnapshot();
+        host.config.set('maxMutableAncestors', 10);
+        const restoreMaxSnap = await restoreMaxPromise;
+        expect(restoreMaxSnap.ancestors.map((a) => a.entry.commit_id)).toEqual(baselineAncestorIds);
+
+        // scm.ancestorsRevset change triggers refresh and alters displayed ancestors
+        const revsetPromise = waitForSnapshot();
+        host.config.set('scm.ancestorsRevset', `commit_id("${ids.c2.commitId}")`);
+        const revsetSnap = await revsetPromise;
+        expect(revsetSnap.reason).toBe('scm-config-change');
+        expect(revsetSnap.ancestors.map((a) => a.entry.commit_id)).toEqual([ids.c2.commitId]);
+
+        // Clearing scm.ancestorsRevset restores default mutable ancestors
+        const clearRevsetPromise = waitForSnapshot();
+        host.config.set('scm.ancestorsRevset', '');
+        const clearRevsetSnap = await clearRevsetPromise;
+        expect(clearRevsetSnap.reason).toBe('scm-config-change');
+        expect(clearRevsetSnap.ancestors.map((a) => a.entry.commit_id)).toEqual(baselineAncestorIds);
+
+        // setRepository rebinds listener cleanly to the new repo host
+        const secondRepo = new TestRepo();
+        const secondHost = new FakeHostEnvironment();
+        let secondManager: JjRepositoryManager | undefined;
+        try {
+            secondRepo.init();
+            await buildGraph(secondRepo, [
+                { label: 'sBase', description: 'sBase', files: { 's.txt': 's\n' } },
+                { label: 'sWc', parents: ['sBase'], description: 'sWc', isCurrentWorkingCopy: true },
+            ]);
+            secondHost.workspace.addFolder(Uri.file(secondRepo.path));
+            secondManager = new JjRepositoryManager(
+                new CodeForgeRegistry(),
+                createMockLogOutputChannel({ appendLine: () => {} }),
+                secondHost,
+            );
+            const repo2 = await secondManager.maybeRegisterRepositoryContainingUri(Uri.file(secondRepo.path));
+            if (!repo2) {
+                throw new Error('Failed to register second repo');
+            }
+            await repo2.watcher.dispose();
+            await repo2.activeRefresh;
+
+            const repo2Promise = waitForSnapshot();
+            scmModel.setRepository(repo2);
+            await repo2Promise;
+
+            updateSpy.mockClear();
+            host.config.set('maxMutableAncestors', 5);
+            expect(updateSpy).not.toHaveBeenCalled();
+
+            const secondConfigPromise = waitForSnapshot();
+            secondHost.config.set('maxMutableAncestors', 0);
+            const secondConfigSnap = await secondConfigPromise;
+            expect(secondConfigSnap.ancestors).toEqual([]);
+
+            // Dispose detaches the config listener
+            updateSpy.mockClear();
+            scmModel.dispose();
+            secondHost.config.set('maxMutableAncestors', 3);
+            expect(updateSpy).not.toHaveBeenCalled();
+        } finally {
+            await secondManager?.dispose();
+            await secondRepo.dispose();
         }
     });
 });

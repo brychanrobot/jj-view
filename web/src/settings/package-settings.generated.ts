@@ -222,6 +222,16 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         default: 10,
     },
     {
+        key: 'scm.ancestorsRevset',
+        title: 'Scm Ancestors Revset',
+        description:
+            "Optional Jujutsu revset controlling which ancestor commits are displayed in the SCM view (intersected with ancestors(@) and capped by jj-view.maxMutableAncestors). Leave empty for the default mutable-ancestors view, set to 'revsets.log' to reuse your jj revsets.log configuration, or specify any custom revset (e.g. 'fork_point(@ | trunk())::@'). Matched immutable ancestors are shown read-only.",
+        descriptionKey: 'config.scm.ancestorsRevset.description',
+        category: 'General',
+        type: 'string',
+        default: '',
+    },
+    {
         key: 'logTheme',
         title: 'Log Theme',
         description: 'Color theme for the graph lanes in the JJ Log view.',

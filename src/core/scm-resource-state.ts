@@ -82,7 +82,10 @@ export function createJjResourceState(
 
     const flags: string[] = [];
 
-    flags.push(ScmContextValue.ResourceAllowRestore);
+    const isExplicitlyImmutable = options.mutableCommit === false;
+    if (!isExplicitlyImmutable) {
+        flags.push(ScmContextValue.ResourceAllowRestore);
+    }
 
     const isMutableCommit = options.mutableCommit ?? (isCurrentWorkingCopy || Boolean(options.editable));
 
@@ -90,15 +93,15 @@ export function createJjResourceState(
         flags.push(ScmContextValue.ResourceAllowOpenMergeEditor);
     } else {
         flags.push(ScmContextValue.ResourceAllowOpen);
-        if (options.squashable) {
+        if (!isExplicitlyImmutable && options.squashable) {
             flags.push(ScmContextValue.ResourceAllowSquashIntoParent);
         }
         const allowSquashIntoAncestor =
             options.canSquashIntoAncestor ?? Boolean(options.squashable && options.multipleAncestors);
-        if (allowSquashIntoAncestor) {
+        if (!isExplicitlyImmutable && allowSquashIntoAncestor) {
             flags.push(ScmContextValue.ResourceAllowSquashIntoAncestor);
         }
-        if (!isCurrentWorkingCopy || options.hasChild) {
+        if (!isExplicitlyImmutable && (!isCurrentWorkingCopy || options.hasChild)) {
             flags.push(ScmContextValue.ResourceAllowSquashIntoChild);
         }
     }

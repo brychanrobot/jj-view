@@ -1102,7 +1102,7 @@ export class JjService {
      * The user's configured `revsets.log`, memoized for 60s across automatic cache clears.
      * Cleared explicitly on manual refreshes and disposal. Falls back to jj's default when unset or failing.
      */
-    private getConfiguredLogRevset(): Promise<string> {
+    getConfiguredLogRevset(): Promise<string> {
         if (this._logRevsetCache && Date.now() < this._logRevsetCache.expiresAt) {
             return this._logRevsetCache.promise;
         }
@@ -1110,14 +1110,16 @@ export class JjService {
         const promise = this.run('config', ['get', 'revsets.log'], {
             useCachedSnapshot: true,
             label: 'getLog:revsets.log',
-        }).catch((err: unknown) => {
-            const message = getErrorMessage(err);
-            const isUnset = /no such config|does not exist|doesn't exist|config .* not found/i.test(message);
-            if (!isUnset && cacheEntry && this._logRevsetCache === cacheEntry) {
-                this._logRevsetCache = undefined;
-            }
-            return JjService.FALLBACK_LOG_REVSET;
-        });
+        })
+            .then((value) => value.trim() || JjService.FALLBACK_LOG_REVSET)
+            .catch((err: unknown) => {
+                const message = getErrorMessage(err);
+                const isUnset = /no such config|does not exist|doesn't exist|config .* not found/i.test(message);
+                if (!isUnset && cacheEntry && this._logRevsetCache === cacheEntry) {
+                    this._logRevsetCache = undefined;
+                }
+                return JjService.FALLBACK_LOG_REVSET;
+            });
         if (!this._disposed) {
             cacheEntry = { promise, expiresAt: Date.now() + JjService.LOG_REVSET_TTL_MS };
             this._logRevsetCache = cacheEntry;

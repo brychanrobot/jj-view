@@ -233,6 +233,41 @@ describe('resolveScmResourceState', () => {
         expect(state).toBeUndefined();
     });
 
+    it('keeps stale jj-edit URIs read-only when the resolved ancestor is immutable', () => {
+        const ancestorChangeId = 'imm789abc';
+        const staleEditUri = Uri.from({
+            scheme: 'jj-edit',
+            path: '/repo/src/app.ts',
+            fragment: `root=${encodeURIComponent(workspaceRoot)}&revision=${ancestorChangeId}`,
+        });
+        const snapshot = createMock<ScmSnapshot>({
+            currentEntry: createMock<JjLogEntry>({ change_id: 'wc123', bookmarks: [] }),
+            conflictedPaths: [],
+            workingCopyChanges: [],
+            ancestors: [
+                createMock<ScmAncestorEntry>({
+                    entry: createMock<JjLogEntry>({ change_id: ancestorChangeId, is_immutable: true }),
+                    isMutable: false,
+                    canSquash: false,
+                    changes: [{ path: 'src/app.ts', status: 'modified' }],
+                }),
+            ],
+        });
+
+        const state = resolveScmResourceState({
+            rightUri: staleEditUri,
+            snapshot,
+            workspaceRoot,
+            editableMutableDiffs: true,
+        });
+
+        expect(state).toBeDefined();
+        expect(state?.rightUri?.scheme).toBe('jj-view');
+        expect(state?.contextValue).toContain(ScmContextValue.ResourceAllowOpen);
+        expect(state?.contextValue).not.toContain(ScmContextValue.ResourceAllowRestore);
+        expect(state?.contextValue).not.toContain(ScmContextValue.ResourceAllowSplit);
+    });
+
     it('preserves fallbackEntry status metadata when ancestor changes omit the file and on jj-edit fallback', () => {
         const deletedPath = 'src/removed.ts';
         const fallbackEntry: JjStatusEntry = { path: deletedPath, status: 'deleted' };

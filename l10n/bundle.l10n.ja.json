@@ -774,6 +774,7 @@
     "SOURCE CONTROL": "ソース管理",
     "Saved to {0} (takes precedence over VS Code {1}).": "{0} に保存しました（VS Code {1} より優先されます）。",
     "Saved to {0} (takes precedence over {1} and User settings).": "{0} に保存しました（{1} およびユーザー設定より優先されます）。",
+    "SCM Ancestors Revset": "SCM 祖先 Revset",
     "Scan Repositories": "リポジトリのスキャン",
     "Search files by name (append space to match path segments)...": "ファイル名で検索（スペースを追加してパスセグメントに一致）...",
     "Search settings...": "設定を検索...",

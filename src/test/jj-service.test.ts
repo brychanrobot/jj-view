@@ -2944,6 +2944,31 @@ describe('JjService Symlinked workspaceRoot', () => {
         }
     });
 
+    test('getConfiguredLogRevset returns trimmed configured revsets.log, refreshes after clearConfigCache, and falls back when empty', async () => {
+        const service = new JjService(repo.path);
+        try {
+            // Unset returns jj's built-in default (or fallback revset on jj versions without a default)
+            const defaultRevset = await service.getConfiguredLogRevset();
+            expect(defaultRevset.trim().length).toBeGreaterThan(0);
+
+            // Configure revsets.log with surrounding whitespace; cached until clearConfigCache()
+            repo.config('revsets.log', '  @ | @-  ');
+            expect(await service.getConfiguredLogRevset()).toBe(defaultRevset);
+            service.clearConfigCache();
+            expect(await service.getConfiguredLogRevset()).toBe('@ | @-');
+
+            // Whitespace-only value falls back to default
+            repo.removeConfig('revsets.log');
+            repo.config('revsets.log', '   ');
+            service.clearConfigCache();
+            expect(await service.getConfiguredLogRevset()).toBe(
+                'present(@) | ancestors(immutable_heads().., 2) | trunk()',
+            );
+        } finally {
+            await service.dispose();
+        }
+    });
+
     test('populates secondary log entry index from omitChanges: false and handles divergence safely', async () => {
         const ids = await buildGraph(repo, [
             { label: 'base', description: 'base', files: { 'a.txt': 'v1\n' } },

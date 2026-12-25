@@ -25,6 +25,7 @@
     "config.syncCommand.description": "Commande à exécuter pour la synchronisation (préfixée par 'jj'). Par défaut : 'git fetch'. Exemple : 'sync -a'.",
     "config.minChangeIdLength.description": "Nombre minimal de caractères à afficher pour les identifiants de changement (Change ID). Cela affecte le calcul de préfixe unique et la troncature dans l'interface.",
     "config.maxMutableAncestors.description": "Nombre maximal d'ancêtres mutables à afficher dans la vue de contrôle de code source.",
+    "config.scm.ancestorsRevset.description": "Revset Jujutsu facultatif contrôlant les commits ancêtres affichés dans la vue de contrôle de code source (intersecté avec ancestors(@) et limité par jj-view.maxMutableAncestors). Laissez vide pour la vue par défaut des ancêtres mutables, définissez sur 'revsets.log' pour réutiliser votre configuration jj revsets.log ou indiquez un revset personnalisé (p. ex. 'fork_point(@ | trunk())::@'). Les ancêtres immuables correspondants sont affichés en lecture seule.",
     "config.logTheme.description": "Thème de couleurs pour les voies du graphe dans la vue Journal JJ.",
     "config.graphLabelAlignment.description": "Contrôle l'alignement horizontal des messages de commit dans la vue Journal.",
     "config.graphLabelAlignment.enumDescriptions.aligned": "Garder les messages de commit alignés dans une seule colonne.",

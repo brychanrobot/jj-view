@@ -774,6 +774,7 @@
     "SOURCE CONTROL": "소스 제어",
     "Saved to {0} (takes precedence over VS Code {1}).": "{0}에 저장됨 (VS Code {1}보다 우선함).",
     "Saved to {0} (takes precedence over {1} and User settings).": "{0}에 저장됨 ({1} 및 사용자 설정보다 우선함).",
+    "SCM Ancestors Revset": "SCM 조상 Revset",
     "Scan Repositories": "리포지토리 스캔",
     "Search files by name (append space to match path segments)...": "이름으로 파일 검색(경로 세그먼트를 일치시키려면 공백 추가)...",
     "Search settings...": "설정 검색...",

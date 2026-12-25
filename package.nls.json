@@ -25,6 +25,7 @@
     "config.syncCommand.description": "Command to run for sync (prefixed with 'jj'). Defaults to 'git fetch'. Example: 'sync -a'.",
     "config.minChangeIdLength.description": "Minimum number of characters to display for change IDs. This affects the unique prefix calculation and UI truncation.",
     "config.maxMutableAncestors.description": "Maximum number of mutable ancestors to display in the SCM view.",
+    "config.scm.ancestorsRevset.description": "Optional Jujutsu revset controlling which ancestor commits are displayed in the SCM view (intersected with ancestors(@) and capped by jj-view.maxMutableAncestors). Leave empty for the default mutable-ancestors view, set to 'revsets.log' to reuse your jj revsets.log configuration, or specify any custom revset (e.g. 'fork_point(@ | trunk())::@'). Matched immutable ancestors are shown read-only.",
     "config.logTheme.description": "Color theme for the graph lanes in the JJ Log view.",
     "config.graphLabelAlignment.description": "Controls the horizontal alignment of commit messages in the log view.",
     "config.graphLabelAlignment.enumDescriptions.aligned": "Keep commit messages aligned in a single column.",

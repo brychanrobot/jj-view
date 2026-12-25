@@ -25,6 +25,7 @@
     "config.syncCommand.description": "Comando que se ejecutará para sincronizar (con prefijo 'jj'). Por defecto es 'git fetch'. Ejemplo: 'sync -a'.",
     "config.minChangeIdLength.description": "Número mínimo de caracteres que se muestran para los IDs de cambio. Esto afecta al cálculo del prefijo único y al truncamiento en la interfaz.",
     "config.maxMutableAncestors.description": "Número máximo de ancestros mutables que se muestran en la vista de control de código fuente.",
+    "config.scm.ancestorsRevset.description": "Revset opcional de Jujutsu que controla qué commits ancestros se muestran en la vista de control de código fuente (intersecado con ancestors(@) y limitado por jj-view.maxMutableAncestors). Déjalo vacío para la vista predeterminada de ancestros mutables, establécelo en 'revsets.log' para reutilizar tu configuración revsets.log de jj o especifica cualquier revset personalizado (p. ej., 'fork_point(@ | trunk())::@'). Los ancestros inmutables coincidentes se muestran como solo lectura.",
     "config.logTheme.description": "Tema de color para los carriles del grafo en la vista Registro de JJ.",
     "config.graphLabelAlignment.description": "Controla la alineación horizontal de los mensajes de commit en la vista de registro.",
     "config.graphLabelAlignment.enumDescriptions.aligned": "Mantener los mensajes de commit alineados en una sola columna.",

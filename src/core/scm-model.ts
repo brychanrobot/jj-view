@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { toError } from '../utils/error-utils';
+import { getErrorMessage, toError } from '../utils/error-utils';
 import { canAbsorbCommit, canSquashCommit, formatDisplayChangeId, isMutableCommit } from '../utils/jj-utils';
 import type { LoggerChannel } from '../utils/output-channel';
 import { type AsyncEvent, AsyncEventEmitter, type Disposable, type Event, EventEmitter } from './host/events';
+import type { HostConfig } from './host/host-environment';
 import { ScmContextValue } from './jj-context-keys';
 import type { JjRepository } from './jj-repository';
 import type { JjService } from './jj-service';
@@ -41,11 +42,20 @@ export interface ScmSnapshot {
     reason?: string;
 }
 
+interface ScmConfigState {
+    maxMutableAncestors: number;
+    ancestorsRevset: string;
+    minChangeIdLength: number;
+}
+
 export class ScmModel implements Disposable {
     private static readonly MAX_MUTABLE_ANCESTORS_CAP = 1000;
     private _disposed = false;
     private disposables: Disposable[] = [];
     private _repoStatusDisposable: Disposable | undefined;
+    private _configDisposable: Disposable | undefined;
+    private _snapshotGeneration = 0;
+    private _lastConfigState: ScmConfigState;
     private _repo: JjRepository;
     private _snapshot: ScmSnapshot | undefined;
     private _selectedCommitIds: string[] = [];
@@ -68,6 +78,7 @@ export class ScmModel implements Disposable {
         public readonly outputChannel: LoggerChannel,
     ) {
         this._repo = repo;
+        this._lastConfigState = this.bindConfigListener(repo);
         this._repoStatusDisposable = this._repo.onDidStatusChange(async (event) => {
             await this.updateSnapshot(event);
         });
@@ -78,17 +89,62 @@ export class ScmModel implements Disposable {
     }
 
     public setRepository(repo: JjRepository): void {
-        if (this._disposed || this._repo.rootUri.fsPath === repo.rootUri.fsPath) {
+        if (this._disposed || this._repo === repo || this._repo.rootUri.fsPath === repo.rootUri.fsPath) {
             return;
         }
+        this._snapshotGeneration++;
         this._repoStatusDisposable?.dispose();
         this._repo = repo;
         this._selectedCommitIds = [];
+        this._lastConfigState = this.bindConfigListener(repo);
         this._repoStatusDisposable = this._repo.onDidStatusChange(async (event) => {
             await this.updateSnapshot(event);
         });
         this._onDidChangeRepository.fire(repo);
         void this.refresh({ forceSnapshot: true, reason: 'repository-changed' });
+    }
+
+    private readScmConfig(config: HostConfig): ScmConfigState {
+        const configuredMax = config.get<number>('maxMutableAncestors', 10) ?? 10;
+        const maxMutableAncestors = Number.isFinite(configuredMax)
+            ? Math.min(ScmModel.MAX_MUTABLE_ANCESTORS_CAP, Math.max(0, Math.floor(configuredMax)))
+            : 10;
+        const rawRevset = config.get<string>('scm.ancestorsRevset', '') ?? '';
+        const ancestorsRevset = typeof rawRevset === 'string' ? rawRevset.trim() : '';
+        const rawMinChangeIdLength = config.get<number>('minChangeIdLength', 1) ?? 1;
+        const minChangeIdLength = Number.isFinite(rawMinChangeIdLength)
+            ? Math.max(1, Math.floor(rawMinChangeIdLength))
+            : 1;
+        return { maxMutableAncestors, ancestorsRevset, minChangeIdLength };
+    }
+
+    private bindConfigListener(repo: JjRepository): ScmConfigState {
+        this._configDisposable?.dispose();
+        this._configDisposable = undefined;
+        const initialState = this.readScmConfig(repo.host.config);
+        this._configDisposable = repo.host.config.onDidChangeConfiguration?.((e) => {
+            if (this._disposed) {
+                return;
+            }
+            if (
+                !e.affectsConfiguration('jj-view.maxMutableAncestors') &&
+                !e.affectsConfiguration('jj-view.scm.ancestorsRevset') &&
+                !e.affectsConfiguration('jj-view.minChangeIdLength')
+            ) {
+                return;
+            }
+            const next = this.readScmConfig(this._repo.host.config);
+            if (
+                next.maxMutableAncestors === this._lastConfigState.maxMutableAncestors &&
+                next.ancestorsRevset === this._lastConfigState.ancestorsRevset &&
+                next.minChangeIdLength === this._lastConfigState.minChangeIdLength
+            ) {
+                return;
+            }
+            this._lastConfigState = next;
+            void this.updateSnapshot({ reason: 'scm-config-change' });
+        });
+        return initialState;
     }
 
     get jj(): JjService {
@@ -169,21 +225,24 @@ export class ScmModel implements Disposable {
         this.outputChannel.info(`Updating SCM Model${reasonStr}...`);
         const start = performance.now();
 
+        const generation = ++this._snapshotGeneration;
         const targetRepo = this._repo;
         const targetRepoPath = targetRepo.rootUri.fsPath;
         const jj = targetRepo.jj;
+        const isStale = (): boolean =>
+            this._disposed || this._repo !== targetRepo || generation !== this._snapshotGeneration;
 
         try {
-            const configuredMax = targetRepo.host.config.get<number>('maxMutableAncestors', 10) ?? 10;
-            const maxMutableAncestors = Number.isFinite(configuredMax)
-                ? Math.min(ScmModel.MAX_MUTABLE_ANCESTORS_CAP, Math.max(0, Math.floor(configuredMax)))
-                : 10;
-            const minChangeIdLength = targetRepo.host.config.get<number>('minChangeIdLength', 1) ?? 1;
+            const configState = this.readScmConfig(targetRepo.host.config);
+            this._lastConfigState = configState;
+            const { maxMutableAncestors, ancestorsRevset, minChangeIdLength } = configState;
             const limit = maxMutableAncestors === 0 ? 1 : Math.max(maxMutableAncestors * 4 + 1, 50);
 
             let bulkLog: JjLogEntry[];
             let currentEntry: JjLogEntry | undefined;
             let hasChild: boolean;
+            let customRevsetFailed = false;
+            let resolvedCustomRevset: string | undefined;
 
             if (maxMutableAncestors === 0) {
                 const [workingCopyEntries, childExists] = await Promise.all([
@@ -193,6 +252,39 @@ export class ScmModel implements Disposable {
                 bulkLog = [];
                 currentEntry = workingCopyEntries[0];
                 hasChild = childExists;
+            } else if (ancestorsRevset) {
+                const hasChildPromise = jj.hasChildren('@');
+                hasChildPromise.catch(() => {});
+                const resolvedRevset =
+                    ancestorsRevset === 'revsets.log' ? await jj.getConfiguredLogRevset() : ancestorsRevset;
+                resolvedCustomRevset = resolvedRevset;
+                if (isStale()) {
+                    return;
+                }
+                const customRevision = `@ | ((\n${resolvedRevset}\n) & ::@ & ~root())`;
+                try {
+                    bulkLog = await jj.getLog({ revision: customRevision, limit });
+                    currentEntry = bulkLog.find((e) => e.is_current_working_copy);
+                } catch (err: unknown) {
+                    if (isStale()) {
+                        return;
+                    }
+                    const revsetDetail =
+                        resolvedRevset !== ancestorsRevset
+                            ? `'${ancestorsRevset}' (resolved to '${resolvedRevset}')`
+                            : `'${ancestorsRevset}'`;
+                    this.outputChannel.warn(
+                        `[${targetRepoPath}] Failed to evaluate jj-view.scm.ancestorsRevset ${revsetDetail}; falling back to working copy only: ${getErrorMessage(err)}`,
+                    );
+                    const workingCopyEntries = await jj.getLog({ revision: '@', limit: 1 });
+                    if (isStale()) {
+                        return;
+                    }
+                    bulkLog = [];
+                    currentEntry = workingCopyEntries[0];
+                    customRevsetFailed = true;
+                }
+                hasChild = await hasChildPromise;
             } else {
                 const [fetchedBulkLog, childExists] = await Promise.all([
                     jj.getLog({
@@ -206,13 +298,13 @@ export class ScmModel implements Disposable {
                 currentEntry = bulkLog.find((e) => e.is_current_working_copy);
             }
 
-            if (this._disposed || this._repo.rootUri.fsPath !== targetRepoPath) {
+            if (isStale()) {
                 return;
             }
 
-            if (maxMutableAncestors > 0 && !currentEntry) {
+            if (maxMutableAncestors > 0 && !customRevsetFailed && !currentEntry) {
                 const workingCopyEntries = await jj.getLog({ revision: '@', limit: 1 });
-                if (this._disposed || this._repo.rootUri.fsPath !== targetRepoPath) {
+                if (isStale()) {
                     return;
                 }
                 currentEntry = workingCopyEntries[0] ?? bulkLog[0];
@@ -233,18 +325,51 @@ export class ScmModel implements Disposable {
             // Prevent unhandled rejection if ancestor fetches throw before we await conflictedPathsPromise.
             conflictedPathsPromise.catch(() => {});
 
-            const rawAncestors = await this.computeMutableAncestors(jj, currentEntry, bulkLogMap, maxMutableAncestors);
+            let rawAncestors: Array<{ entry: JjLogEntry; prefix: string }>;
+            if (maxMutableAncestors === 0 || customRevsetFailed) {
+                rawAncestors = [];
+            } else if (ancestorsRevset && resolvedCustomRevset !== undefined) {
+                if (bulkLog.length >= limit && currentEntry && (currentEntry.parents?.length ?? 0) > 1) {
+                    const missingDirectParents = currentEntry.parents
+                        .map((p) => p.commit_id)
+                        .filter((id) => id && !bulkLogMap.has(id));
+                    if (missingDirectParents.length > 0) {
+                        const extraEntries = await jj.getLog({
+                            revision: `(\n${resolvedCustomRevset}\n) & (${missingDirectParents.join(' | ')})`,
+                            limit: missingDirectParents.length,
+                        });
+                        if (isStale()) {
+                            return;
+                        }
+                        for (const entry of extraEntries) {
+                            if (!bulkLogMap.has(entry.commit_id)) {
+                                bulkLog.push(entry);
+                                bulkLogMap.set(entry.commit_id, entry);
+                            }
+                        }
+                    }
+                }
+                rawAncestors = this.computeCustomAncestors(currentEntry, bulkLog, maxMutableAncestors);
+            } else {
+                rawAncestors = await this.computeMutableAncestors(jj, currentEntry, bulkLogMap, maxMutableAncestors);
+                if (isStale()) {
+                    return;
+                }
+            }
             if (maxMutableAncestors > 0) {
                 const boundaryMissingIds = this.collectMissingCapabilityParentIds(
                     [currentEntry, ...rawAncestors.map((a) => a.entry)],
                     bulkLogMap,
                 );
                 await this.fetchMissingEntries(jj, boundaryMissingIds, bulkLogMap, true);
+                if (isStale()) {
+                    return;
+                }
             }
 
             const conflictedPaths = await conflictedPathsPromise;
 
-            if (this._disposed || this._repo.rootUri.fsPath !== targetRepoPath) {
+            if (isStale()) {
                 return;
             }
 
@@ -275,9 +400,11 @@ export class ScmModel implements Disposable {
 
             await this._onDidChangeSnapshot.fire(this._snapshot);
         } catch (e: unknown) {
-            this.outputChannel.error(`[${this.repo.rootUri.fsPath}] Error calculating SCM snapshot`, toError(e));
+            if (!isStale()) {
+                this.outputChannel.error(`[${targetRepoPath}] Error calculating SCM snapshot`, toError(e));
+            }
         } finally {
-            if (!this._disposed) {
+            if (!this._disposed && generation === this._snapshotGeneration) {
                 const duration = performance.now() - start;
                 const changeCount = this._snapshot?.workingCopyCount ?? 0;
                 const ancestorCount = this._snapshot?.ancestors.length ?? 0;
@@ -434,6 +561,66 @@ export class ScmModel implements Disposable {
         return ancestorsToDisplay;
     }
 
+    private computeCustomAncestors(
+        currentEntry: JjLogEntry | undefined,
+        bulkLog: readonly JjLogEntry[],
+        maxAncestors: number,
+    ): Array<{ entry: JjLogEntry; prefix: string }> {
+        if (!currentEntry || maxAncestors <= 0) {
+            return [];
+        }
+
+        const eligibleEntries = bulkLog.filter(
+            (entry) => entry.commit_id !== currentEntry.commit_id && !entry.is_current_working_copy && !entry.is_root,
+        );
+        const matchedById = new Map<string, JjLogEntry>(eligibleEntries.map((entry) => [entry.commit_id, entry]));
+
+        const ancestorsToDisplay: Array<{ entry: JjLogEntry; prefix: string }> = [];
+        const visited = new Set<string>([currentEntry.commit_id]);
+        const queue: Array<{ entry: JjLogEntry; depth: number }> = [{ entry: currentEntry, depth: 0 }];
+        let head = 0;
+
+        // Phase 1: Assign @-N / @-N^k prefixes for ancestors contiguously reachable from @.
+        while (head < queue.length && ancestorsToDisplay.length < maxAncestors) {
+            const { entry: currentFocus, depth } = queue[head++];
+            const parents = currentFocus.parents;
+            if (!parents || parents.length === 0) {
+                continue;
+            }
+            const isMerge = parents.length > 1;
+            const nextDepth = depth + 1;
+
+            for (let i = 0; i < parents.length && ancestorsToDisplay.length < maxAncestors; i++) {
+                const parentRef = parents[i];
+                if (visited.has(parentRef.commit_id)) {
+                    continue;
+                }
+                const parentEntry = matchedById.get(parentRef.commit_id);
+                if (!parentEntry) {
+                    continue;
+                }
+                visited.add(parentEntry.commit_id);
+                const prefix = isMerge ? `@-${nextDepth}^${i + 1}` : `@-${nextDepth}`;
+                ancestorsToDisplay.push({ entry: parentEntry, prefix });
+                queue.push({ entry: parentEntry, depth: nextDepth });
+            }
+        }
+
+        // Phase 2: Include remaining matched ancestors separated by elided gaps in jj log order.
+        for (const entry of eligibleEntries) {
+            if (ancestorsToDisplay.length >= maxAncestors) {
+                break;
+            }
+            if (visited.has(entry.commit_id)) {
+                continue;
+            }
+            visited.add(entry.commit_id);
+            ancestorsToDisplay.push({ entry, prefix: '' });
+        }
+
+        return ancestorsToDisplay;
+    }
+
     private createAncestorEntry(
         parentEntry: JjLogEntry,
         prefix: string,
@@ -445,7 +632,7 @@ export class ScmModel implements Disposable {
 
         const shortId = formatDisplayChangeId(parentEntry.change_id, parentEntry.change_id_shortest, minChangeIdLength);
         const subject = this.extractDescriptionSubject(parentEntry.description) || t('(no description)');
-        const label = `${prefix}: ${shortId} - ${subject}`;
+        const label = prefix ? `${prefix}: ${shortId} - ${subject}` : `${shortId} - ${subject}`;
 
         const groupFlags: string[] = [
             ScmContextValue.GroupAllowShowMultiFileDiff,
@@ -531,8 +718,11 @@ export class ScmModel implements Disposable {
 
     public dispose(): void {
         this._disposed = true;
+        this._snapshotGeneration++;
         this._repoStatusDisposable?.dispose();
         this._repoStatusDisposable = undefined;
+        this._configDisposable?.dispose();
+        this._configDisposable = undefined;
         for (const d of this.disposables) {
             d.dispose();
         }
