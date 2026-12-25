@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
     completeSquashRevisionCommand,
     getSquashStorageDir,
+    isSquashInProgress,
     squashRevisionIntoAncestorCommand,
     squashRevisionIntoAncestorKeepMessageCommand,
     squashRevisionIntoParentCommand,
@@ -16,6 +17,7 @@ import {
 } from '../../core/commands/squash-revision';
 import type { JjRepository } from '../../core/jj-repository';
 import { JjService, NO_OP_LOGGER } from '../../core/jj-service';
+import { toFsComparisonKey } from '../../core/path-utils';
 import { Uri } from '../../core/uri-utils';
 import { FakeCommandContext } from '../fake-host-environment';
 import { buildGraph, TestRepo } from '../test-repo';
@@ -362,6 +364,136 @@ describe('squashRevisionIntoParentCommand', () => {
         expect(fs.existsSync(msgPath)).toBe(false);
 
         expect(ctx.host.ui.warningMessages).toContain('Squash message is empty. Aborting.');
+    });
+
+    test('writes SQUASH_META.json with workspaceRoot before opening SQUASH_MSG', async () => {
+        await buildGraph(repo, [
+            { label: 'parent', description: 'Parent Description', files: { 'file.txt': 'parent content' } },
+            {
+                label: 'child',
+                parents: ['parent'],
+                description: 'Child Description',
+                files: { 'file.txt': 'child content' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        const storageDir = getSquashStorageDir(repo.path);
+        const metaPath = path.join(storageDir, 'SQUASH_META.json');
+        let metaDuringOpen: { revision?: string; parentRev?: string; workspaceRoot?: string } | undefined;
+
+        try {
+            vi.spyOn(ctx.host.nav, 'openFile').mockImplementationOnce(async () => {
+                expect(fs.existsSync(metaPath)).toBe(true);
+                metaDuringOpen = JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
+            });
+
+            await squashRevisionIntoParentCommand(ctx, {});
+
+            expect(metaDuringOpen?.revision).toBe('@');
+            expect(metaDuringOpen?.parentRev).toBeDefined();
+            expect(metaDuringOpen?.workspaceRoot).toBeSameFsPath(repo.path);
+        } finally {
+            fs.rmSync(storageDir, { recursive: true, force: true });
+        }
+    });
+
+    test('cleans up SQUASH_META.json and SQUASH_MSG when opening SQUASH_MSG fails', async () => {
+        await buildGraph(repo, [
+            { label: 'parent', description: 'Parent Description', files: { 'file.txt': 'parent content' } },
+            {
+                label: 'child',
+                parents: ['parent'],
+                description: 'Child Description',
+                files: { 'file.txt': 'child content' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        const storageDir = getSquashStorageDir(repo.path);
+        const metaPath = path.join(storageDir, 'SQUASH_META.json');
+        const msgPath = path.join(storageDir, 'SQUASH_MSG');
+
+        vi.spyOn(ctx.host.nav, 'openFile').mockRejectedValueOnce(new Error('open failed'));
+
+        await squashRevisionIntoParentCommand(ctx, {});
+
+        expect(fs.existsSync(metaPath)).toBe(false);
+        expect(fs.existsSync(msgPath)).toBe(false);
+        expect(ctx.host.ui.errorMessages.some((m) => m.includes('open failed'))).toBe(true);
+    });
+
+    test('completeSquashRevisionCommand cleans up and clears inProgress without awaiting actionless notifications', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'parent', description: 'Parent' },
+            { label: 'child', parents: ['parent'], description: 'Child', isCurrentWorkingCopy: true },
+        ]);
+
+        const storageDir = getSquashStorageDir(repo.path);
+        fs.mkdirSync(storageDir, { recursive: true });
+        const metaPath = path.join(storageDir, 'SQUASH_META.json');
+        const msgPath = path.join(storageDir, 'SQUASH_MSG');
+
+        vi.spyOn(ctx.host.ui, 'showInformation').mockImplementationOnce(
+            () => new Promise<string | undefined>(() => {}),
+        );
+        fs.writeFileSync(
+            metaPath,
+            JSON.stringify({ revision: '@', parentRev: ids.parent.commitId, workspaceRoot: repo.path }),
+        );
+        fs.writeFileSync(msgPath, 'Combined message');
+
+        await completeSquashRevisionCommand(ctx, { message: 'Combined message' });
+
+        expect(fs.existsSync(metaPath)).toBe(false);
+        expect(fs.existsSync(msgPath)).toBe(false);
+        expect(ctx.host.nav.closedTabs.some((u) => toFsComparisonKey(u.fsPath) === toFsComparisonKey(msgPath))).toBe(
+            true,
+        );
+        expect(isSquashInProgress(repo.path)).toBe(false);
+
+        vi.spyOn(ctx.host.ui, 'showWarning').mockImplementationOnce(() => new Promise<string | undefined>(() => {}));
+        fs.writeFileSync(
+            metaPath,
+            JSON.stringify({ revision: '@', parentRev: ids.parent.commitId, workspaceRoot: repo.path }),
+        );
+        fs.writeFileSync(msgPath, 'JJ: only comment');
+
+        await completeSquashRevisionCommand(ctx, { message: 'JJ: only comment' });
+
+        expect(fs.existsSync(metaPath)).toBe(false);
+        expect(fs.existsSync(msgPath)).toBe(false);
+        expect(isSquashInProgress(repo.path)).toBe(false);
+    });
+
+    test('completeSquashRevisionCommand rejects and preserves files when SQUASH_META.json belongs to another repo', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'parent', description: 'Parent' },
+            { label: 'child', parents: ['parent'], description: 'Child', isCurrentWorkingCopy: true },
+        ]);
+
+        const storageDir = getSquashStorageDir(repo.path);
+        fs.mkdirSync(storageDir, { recursive: true });
+        const metaPath = path.join(storageDir, 'SQUASH_META.json');
+        const msgPath = path.join(storageDir, 'SQUASH_MSG');
+
+        try {
+            fs.writeFileSync(
+                metaPath,
+                JSON.stringify({ revision: '@', parentRev: ids.parent.commitId, workspaceRoot: '/other/repo/root' }),
+            );
+            fs.writeFileSync(msgPath, 'Other repo message');
+
+            await completeSquashRevisionCommand(ctx, { message: 'Other repo message' });
+
+            expect(ctx.host.ui.errorMessages.some((m) => m.includes('Invalid squash metadata.'))).toBe(true);
+            expect(fs.existsSync(metaPath)).toBe(true);
+            expect(fs.existsSync(msgPath)).toBe(true);
+            expect(ctx.host.nav.closedTabs).toHaveLength(0);
+            expect(isSquashInProgress(repo.path)).toBe(false);
+        } finally {
+            fs.rmSync(storageDir, { recursive: true, force: true });
+        }
     });
 });
 

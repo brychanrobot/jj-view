@@ -366,6 +366,9 @@ export function createVscodeMock(overrides: Record<string, unknown> = {}): Recor
             state: { focused: true, active: true },
         },
         workspace: {
+            get textDocuments() {
+                return [];
+            },
             get workspaceFolders() {
                 return mockWorkspaceFolders;
             },

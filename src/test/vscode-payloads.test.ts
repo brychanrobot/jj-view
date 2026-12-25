@@ -5,9 +5,14 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
+import type { HostFs, HostSystem } from '../core/host/host-system';
+import type { JjRepository } from '../core/jj-repository';
+import type { JjService } from '../core/jj-service';
 import type { JjLogEntry } from '../core/jj-types';
+import { pathJoin } from '../core/path-utils';
 import type { ScmModel, ScmSnapshot } from '../core/scm-model';
 import type { JjResourceState } from '../core/scm-resource-state';
+import { getSquashStorageDir } from '../core/squash-storage';
 import { Uri } from '../core/uri-utils';
 import { createAbandonPayload } from '../vscode/payloads/abandon.payload';
 import { createAbsorbPayload } from '../vscode/payloads/absorb.payload';
@@ -17,6 +22,7 @@ import { createAdvanceBookmarkAndUploadPayload } from '../vscode/payloads/bookma
 import { createCommitPayload, createCommitPromptPayload } from '../vscode/payloads/commit.payload';
 import { createCompareAllFilesWithRevisionPayload } from '../vscode/payloads/compare-all-files-with-revision.payload';
 import { createCompareWithUploadedPayload } from '../vscode/payloads/compare-with-uploaded.payload';
+import { createCompleteSquashRevisionPayload } from '../vscode/payloads/complete-squash-revision.payload';
 import { createDescribePromptPayload, createSetDescriptionPayload } from '../vscode/payloads/describe.payload';
 import { createShowDetailsPayload } from '../vscode/payloads/details.payload';
 import { createDuplicatePayload } from '../vscode/payloads/duplicate.payload';
@@ -815,6 +821,77 @@ describe('vscode payloads', () => {
                 lineRange: undefined,
                 skipActiveSelection: true,
             });
+        });
+    });
+
+    describe('completeSquashRevision payload', () => {
+        it('returns explicit string message argument', () => {
+            expect(createCompleteSquashRevisionPayload(['Explicit message'])).toEqual({ message: 'Explicit message' });
+        });
+
+        it('matches open SQUASH_MSG document using repo tempDir and Windows case/separator normalization', () => {
+            const tempDir = 'C:\\Temp\\jj';
+            const rootPath = 'C:\\Users\\Dev\\Repo';
+            const storageDir = getSquashStorageDir(rootPath, tempDir);
+            const expectedPath = pathJoin([storageDir, 'SQUASH_MSG'], 'win32');
+            const scmProvider = createMock<VsCodeScmProvider>({
+                repo: createMock<JjRepository>({
+                    rootUri: createMock<Uri>({ scheme: 'file', fsPath: rootPath }),
+                    jj: createMock<JjService>({
+                        system: createMock<HostSystem>({
+                            platform: 'win32',
+                            fs: createMock<HostFs>({ tempDir }),
+                        }),
+                    }),
+                }),
+            });
+
+            const mockDoc = createMock<vscode.TextDocument>({
+                uri: createMock<vscode.Uri>({
+                    scheme: 'file',
+                    fsPath: expectedPath.replace(/\//g, '\\').toUpperCase(),
+                }),
+                getText: () => 'Merged squash message',
+            });
+            const spy = vi.spyOn(vscode.workspace, 'textDocuments', 'get').mockReturnValue([mockDoc]);
+            try {
+                expect(createCompleteSquashRevisionPayload([], scmProvider)).toEqual({
+                    message: 'Merged squash message',
+                });
+            } finally {
+                spy.mockRestore();
+            }
+        });
+
+        it('returns empty payload when no matching file SQUASH_MSG document is open', () => {
+            const tempDir = '/custom-tmp';
+            const rootPath = '/repo';
+            const matchingPath = pathJoin([getSquashStorageDir(rootPath, tempDir), 'SQUASH_MSG'], 'linux');
+            const scmProvider = createMock<VsCodeScmProvider>({
+                repo: createMock<JjRepository>({
+                    rootUri: Uri.file(rootPath),
+                    jj: createMock<JjService>({
+                        system: createMock<HostSystem>({
+                            platform: 'linux',
+                            fs: createMock<HostFs>({ tempDir }),
+                        }),
+                    }),
+                }),
+            });
+            const otherDoc = createMock<vscode.TextDocument>({
+                uri: Uri.file('/other/SQUASH_MSG'),
+                getText: () => 'Wrong message',
+            });
+            const nonFileDoc = createMock<vscode.TextDocument>({
+                uri: createMock<vscode.Uri>({ scheme: 'jj-edit', fsPath: matchingPath }),
+                getText: () => 'Wrong scheme',
+            });
+            const spy = vi.spyOn(vscode.workspace, 'textDocuments', 'get').mockReturnValue([otherDoc, nonFileDoc]);
+            try {
+                expect(createCompleteSquashRevisionPayload([], scmProvider)).toEqual({});
+            } finally {
+                spy.mockRestore();
+            }
         });
     });
 });

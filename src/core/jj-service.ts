@@ -1119,6 +1119,7 @@ export class JjService {
      */
     async getDiffContent(revision: string, filePath: string): Promise<{ left: string; right: string }> {
         const start = performance.now();
+        const epoch = this._cacheEpoch;
         const relativePath = await this.toRepoRelative(filePath);
 
         // Fast path: in-memory cache hit (0 RPCs, 0 ms)
@@ -1186,12 +1187,14 @@ export class JjService {
 
         const result = { left, right };
 
-        let contentMap = this._diffContentCache.get(revision);
-        if (!contentMap) {
-            contentMap = new Map();
-            this._diffContentCache.set(revision, contentMap);
+        if (this._cacheEpoch === epoch) {
+            let contentMap = this._diffContentCache.get(revision);
+            if (!contentMap) {
+                contentMap = new Map();
+                this._diffContentCache.set(revision, contentMap);
+            }
+            contentMap.set(relativePath, result);
         }
-        contentMap.set(relativePath, result);
 
         const totalDuration = performance.now() - start;
         const msg = `[Perf:JjService] getDiffContent(${revision}, ${relativePath}) took ${totalDuration.toFixed(1)}ms (warm: ${warmDuration.toFixed(1)}ms, read: ${readDuration.toFixed(1)}ms)`;
@@ -2142,13 +2145,34 @@ export class JjService {
      * @param revision The revision to move changes from (default: @).
      */
     async squashSelectionIntoParent(filePath: string, ranges: SelectionRange[], revision: string = '@'): Promise<void> {
-        const parentRev = `${revision}-`;
-        const { left: baseContent } = await this.getDiffContent(revision, filePath);
-        const diffOutput = await this.getDiff(revision, filePath);
+        return this.runMutation(async () => {
+            const parentRev = `${revision}-`;
+            const repoRelPath = normalizeRepoSeparators(await this.toRepoRelative(filePath), this._pathPlatform);
+            const shouldSnapshotWorkingCopy = revision === '@';
+            let diffOutput: string;
+            try {
+                diffOutput = await this.runInternal(
+                    'diff',
+                    ['--git', '-r', revision, '--', formatRootFileFileset(repoRelPath)],
+                    {
+                        useCachedSnapshot: !shouldSnapshotWorkingCopy,
+                        label: 'squashSelectionIntoParent:diff',
+                    },
+                );
+            } finally {
+                if (shouldSnapshotWorkingCopy) {
+                    // Always invalidate after a snapshotting diff so caches populated at an
+                    // earlier op head (or before a snapshot-only refresh/failed diff) cannot
+                    // be mixed with the freshly snapshotted diff output.
+                    await this.clearCache().catch((err) => this.logger.warn(`Warning: failed to clear cache: ${err}`));
+                }
+            }
+            const { left: baseContent } = await this.getDiffContent(revision, filePath);
 
-        const wantedContent = PatchHelper.applySelectedLines(baseContent, diffOutput, ranges);
+            const wantedContent = PatchHelper.applySelectedLines(baseContent, diffOutput, ranges);
 
-        await this.runPartialSquash(revision, parentRev, filePath, wantedContent);
+            await this.runPartialSquash(revision, parentRev, filePath, wantedContent, repoRelPath);
+        });
     }
 
     private async runPartialSquash(
@@ -2156,9 +2180,11 @@ export class JjService {
         intoRev: string,
         filePath: string,
         wantedContent: string,
+        precomputedRepoRelPath?: string,
     ): Promise<void> {
         const hostPlatform = this.system.platform;
-        const repoRelPath = normalizeRepoSeparators(await this.toRepoRelative(filePath), this._pathPlatform);
+        const repoRelPath =
+            precomputedRepoRelPath ?? normalizeRepoSeparators(await this.toRepoRelative(filePath), this._pathPlatform);
         const tmpDir = await this.system.fs.mkdtemp(
             pathJoin([this.system.fs.tempDir, 'jj-partial-squash-'], hostPlatform),
         );
@@ -2188,7 +2214,7 @@ export class JjService {
                 formatRootFileFileset(repoRelPath),
             ];
 
-            await this.run('squash', args, { isMutation: true });
+            await this.runInternal('squash', args, { isMutation: true, label: 'squashSelectionIntoParent' });
         } finally {
             await this.system.fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
         }

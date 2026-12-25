@@ -160,4 +160,91 @@ describe('discardChangeCommand', () => {
 
         expect(ctx.host.documents.savedUris).toContain(fileUri);
     });
+
+    test('drops concurrent invocation on same URI while allowing different URI and subsequent calls', async () => {
+        const fileA = 'a.txt';
+        const fileB = 'b.txt';
+        repo.writeFile(fileA, 'origA\n');
+        repo.writeFile(fileB, 'origB\n');
+        repo.describe('parent');
+        repo.new();
+        repo.writeFile(fileA, 'modA\n');
+        repo.writeFile(fileB, 'modB\n');
+
+        const uriA = Uri.file(path.join(repo.path, fileA));
+        const uriB = Uri.file(path.join(repo.path, fileB));
+        const changes = [
+            {
+                originalStartLineNumber: 1,
+                originalEndLineNumber: 1,
+                modifiedStartLineNumber: 1,
+                modifiedEndLineNumber: 1,
+            },
+        ];
+
+        let releaseFirst!: () => void;
+        let firstStarted!: () => void;
+        const firstStartedPromise = new Promise<void>((resolve) => {
+            firstStarted = resolve;
+        });
+        const firstGate = new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+        });
+
+        const replaceSpy = vi
+            .spyOn(ctx.host.documents, 'replaceLineRangeAndSave')
+            .mockImplementationOnce(async () => {
+                firstStarted();
+                await firstGate;
+            })
+            .mockResolvedValue(undefined);
+
+        const callA1 = discardChangeCommand(ctx, { uri: uriA, changes, index: 0 });
+        try {
+            await firstStartedPromise;
+
+            // Concurrent duplicate on same URI should be dropped immediately
+            await discardChangeCommand(ctx, { uri: uriA, changes, index: 0 });
+            expect(replaceSpy).toHaveBeenCalledTimes(1);
+
+            // Concurrent call on different URI proceeds independently
+            await discardChangeCommand(ctx, { uri: uriB, changes, index: 0 });
+            expect(replaceSpy).toHaveBeenCalledTimes(2);
+        } finally {
+            releaseFirst();
+            await callA1;
+        }
+
+        // Subsequent call after completion runs normally
+        await discardChangeCommand(ctx, { uri: uriA, changes, index: 0 });
+        expect(replaceSpy).toHaveBeenCalledTimes(3);
+
+        // Guard is released immediately after an error, before error notification dismissal
+        let dismissError!: () => void;
+        let errorShown!: () => void;
+        const errorShownPromise = new Promise<void>((resolve) => {
+            errorShown = resolve;
+        });
+        const errorGate = new Promise<string | undefined>((resolve) => {
+            dismissError = () => resolve(undefined);
+        });
+        const showErrorSpy = vi.spyOn(ctx.host.ui, 'showErrorMessage').mockImplementationOnce(() => {
+            errorShown();
+            return errorGate;
+        });
+        replaceSpy.mockRejectedValueOnce(new Error('save failed'));
+        const failingCall = discardChangeCommand(ctx, { uri: uriA, changes, index: 0 });
+        try {
+            await errorShownPromise;
+            expect(replaceSpy).toHaveBeenCalledTimes(4);
+
+            // Retry succeeds immediately even while error toast is still open
+            await discardChangeCommand(ctx, { uri: uriA, changes, index: 0 });
+            expect(replaceSpy).toHaveBeenCalledTimes(5);
+        } finally {
+            dismissError();
+            await failingCall;
+            showErrorSpy.mockRestore();
+        }
+    });
 });
