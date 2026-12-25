@@ -23,6 +23,7 @@ import (
 const (
 	defaultMaxBuffer = 10 * 1024 * 1024 // 10 MB
 	ceilingMaxBuffer = 50 * 1024 * 1024 // 50 MB ceiling
+	defaultKillGrace = 2 * time.Second
 )
 
 // Allowed script names.
@@ -83,6 +84,7 @@ type ProcessExitError struct {
 	Stdout   string `json:"stdout"`
 	Stderr   string `json:"stderr"`
 	Message  string `json:"message"`
+	TimedOut bool   `json:"timedOut,omitempty"`
 }
 
 func (e *ProcessExitError) Error() string {
@@ -92,6 +94,7 @@ func (e *ProcessExitError) Error() string {
 // Manager handles process execution and helper script management.
 type Manager struct {
 	scriptsDir string
+	killGrace  time.Duration
 	initOnce   sync.Once
 	initErr    error
 }
@@ -111,6 +114,7 @@ func NewManager(customScriptsDir ...string) *Manager {
 
 	return &Manager{
 		scriptsDir: targetDir,
+		killGrace:  defaultKillGrace,
 	}
 }
 
@@ -294,7 +298,16 @@ func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult,
 		defer cancel()
 	}
 
+	killGrace := m.killGrace
+	if killGrace <= 0 {
+		killGrace = defaultKillGrace
+	}
+
 	cmd := exec.CommandContext(execCtx, binPath, params.Args...)
+	configureProcessGroup(cmd, killGrace)
+	cleanupCancel := configureCancel(cmd, killGrace)
+	defer cleanupCancel()
+
 	if params.Cwd != "" {
 		cmd.Dir = params.Cwd
 	}
@@ -321,30 +334,33 @@ func (m *Manager) ExecFile(ctx context.Context, params ExecParams) (*ExecResult,
 	stderrStr := stderrBuf.String()
 
 	exitCode := 0
+	timedOut := false
 	if runErr != nil {
 		var exitErr *exec.ExitError
-		if errors.As(runErr, &exitErr) {
-			exitCode = exitErr.ExitCode()
+		if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+			exitCode = 124
+			timedOut = true
+			stderrStr = "Process timed out\n" + stderrStr
 		} else if errors.Is(execCtx.Err(), context.Canceled) {
 			exitCode = 130
 			stderrStr = "Process cancelled\n" + stderrStr
-		} else if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
-			exitCode = 124
-			stderrStr = "Process timed out\n" + stderrStr
+		} else if errors.As(runErr, &exitErr) {
+			exitCode = exitErr.ExitCode()
 		} else {
 			exitCode = 1
 		}
 
 		return &ExecResult{
-			Stdout:   stdoutStr,
-			Stderr:   stderrStr,
-			ExitCode: exitCode,
-		}, &ProcessExitError{
-			ExitCode: exitCode,
-			Stdout:   stdoutStr,
-			Stderr:   stderrStr,
-			Message:  fmt.Sprintf("Process %s failed with exit code %d: %s", params.File, exitCode, strings.TrimSpace(stderrStr)),
-		}
+				Stdout:   stdoutStr,
+				Stderr:   stderrStr,
+				ExitCode: exitCode,
+			}, &ProcessExitError{
+				ExitCode: exitCode,
+				Stdout:   stdoutStr,
+				Stderr:   stderrStr,
+				Message:  fmt.Sprintf("Process %s failed with exit code %d: %s", params.File, exitCode, strings.TrimSpace(stderrStr)),
+				TimedOut: timedOut,
+			}
 	}
 
 	return &ExecResult{

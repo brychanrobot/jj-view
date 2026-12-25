@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { describe, expect, it } from 'vitest';
-import { ProcessExitError, type TrackableProcess } from '../core/host/host-system';
+import { describe, expect, it, vi } from 'vitest';
+import { ProcessExitError, ProcessTimeoutError, type TrackableProcess } from '../core/host/host-system';
 import {
     type EventSourceLike,
     HostSystemError,
@@ -1357,6 +1357,142 @@ describe('RemoteHostSystem Unit Tests', () => {
 
             const result = await host.process.execFile('jj', ['upload'], { timeout: 200 });
             expect(result.stdout).toBe('uploaded\n');
+
+            host.dispose();
+        });
+
+        it('pads client transport timeout beyond daemon timeout and maps timedOut flag to ProcessTimeoutError', async () => {
+            const { host, fakeWs } = setupRemoteHost();
+            await host.ready;
+
+            let capturedTimeoutParam: unknown;
+            const requestSpy = vi.spyOn(host, 'request');
+
+            fakeWs.onClientRequest((msg) => {
+                if (msg.method === 'process.execFile') {
+                    capturedTimeoutParam =
+                        msg.params && typeof msg.params === 'object' && 'timeout' in msg.params
+                            ? msg.params.timeout
+                            : undefined;
+                    fakeWs.simulateMessage({
+                        jsonrpc: '2.0',
+                        id: msg.id,
+                        error: {
+                            code: RPC_CODE_PROCESS_ERROR,
+                            message: 'Process jj failed with exit code 124: Process timed out',
+                            data: {
+                                exitCode: 124,
+                                stdout: 'partial',
+                                stderr: 'Process timed out\n',
+                                timedOut: true,
+                            },
+                        },
+                    });
+                }
+            });
+
+            let caught: unknown;
+            try {
+                await host.process.execFile('jj', ['log'], { timeout: 500 });
+            } catch (err) {
+                caught = err;
+            }
+            expect(caught).toBeInstanceOf(ProcessTimeoutError);
+            if (caught instanceof ProcessTimeoutError) {
+                expect(caught.timeoutMs).toBe(500);
+                expect(caught.stdout).toBe('partial');
+                expect(caught.stderr).toBe('Process timed out\n');
+            }
+            expect(capturedTimeoutParam).toBe(500);
+            expect(requestSpy).toHaveBeenCalledWith(
+                'process.execFile',
+                expect.objectContaining({ timeout: 500 }),
+                expect.any(AbortSignal),
+                10_500,
+            );
+
+            host.dispose();
+        });
+
+        it('does not treat exit code 124 without timedOut flag as ProcessTimeoutError', async () => {
+            const { host, fakeWs } = setupRemoteHost();
+            await host.ready;
+
+            fakeWs.onClientRequest((msg) => {
+                if (msg.method === 'process.execFile') {
+                    fakeWs.simulateMessage({
+                        jsonrpc: '2.0',
+                        id: msg.id,
+                        error: {
+                            code: RPC_CODE_PROCESS_ERROR,
+                            message: 'Process jj failed with exit code 124',
+                            data: {
+                                exitCode: 124,
+                                stdout: '',
+                                stderr: 'custom 124',
+                            },
+                        },
+                    });
+                }
+            });
+
+            await expect(host.process.execFile('jj', ['log'], { timeout: 500 })).rejects.toThrow(ProcessExitError);
+            host.dispose();
+        });
+
+        it('pads client transport timeout and maps daemon timeout in execFileInScratchDir to ProcessTimeoutError', async () => {
+            const { host, fakeWs } = setupRemoteHost();
+            await host.ready;
+
+            let capturedTimeoutParam: unknown;
+            const requestSpy = vi.spyOn(host, 'request');
+
+            fakeWs.onClientRequest((msg) => {
+                if (msg.method === 'process.execFileInScratchDir') {
+                    capturedTimeoutParam =
+                        msg.params && typeof msg.params === 'object' && 'timeout' in msg.params
+                            ? msg.params.timeout
+                            : undefined;
+                    fakeWs.simulateMessage({
+                        jsonrpc: '2.0',
+                        id: msg.id,
+                        result: {
+                            scratchDir: '/tmp/scratch',
+                            markerPresent: false,
+                            stdout: 'partial',
+                            stderr: 'Process timed out\n',
+                            exitCode: 124,
+                            timedOut: true,
+                        },
+                    });
+                }
+            });
+
+            let caught: unknown;
+            try {
+                await host.process.execFileInScratchDir({
+                    file: 'jj',
+                    args: ['diffedit'],
+                    scratchPrefix: 'jj-bulk-diff-',
+                    subdirs: ['left', 'right'],
+                    options: { timeout: 400 },
+                });
+            } catch (err) {
+                caught = err;
+            }
+            expect(caught).toBeInstanceOf(ProcessTimeoutError);
+            if (caught instanceof ProcessTimeoutError) {
+                expect(caught.timeoutMs).toBe(400);
+                expect(caught.stdout).toBe('partial');
+                expect(caught.stderr).toBe('Process timed out\n');
+            }
+            expect(capturedTimeoutParam).toBe(400);
+            expect(requestSpy).toHaveBeenCalledWith(
+                'process.execFileInScratchDir',
+                expect.objectContaining({ timeout: 400 }),
+                expect.any(AbortSignal),
+                10_400,
+            );
 
             host.dispose();
         });

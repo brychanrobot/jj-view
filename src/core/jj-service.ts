@@ -16,6 +16,8 @@ import {
     type ProcessExecOptions,
     ProcessExitError,
     type ProcessResult,
+    ProcessTimeoutError,
+    REMOTE_KILL_HEADROOM_MS,
     SCRATCH_DIR_TOKEN,
     type ScratchExecRequest,
     type ScratchExecResult,
@@ -147,6 +149,7 @@ const ONE_MINUTE = 60_000;
 const MUTATION_TIMEOUT_MS = ONE_MINUTE;
 const READ_TIMEOUT_MS = 2 * ONE_MINUTE;
 const UPLOAD_TIMEOUT_MS = 6 * ONE_MINUTE;
+const FALLBACK_TIMEOUT_GRACE_MS = REMOTE_KILL_HEADROOM_MS + 5_000;
 
 declare global {
     var __JJ_VIEW_COMMAND_HOOK__: ((command: string, args: string[], durationMs: number) => void) | undefined;
@@ -220,8 +223,6 @@ export class JjService {
     private readonly _getConfig?: JjServiceConfigProvider;
     private _writeOperationCount = 0;
     private _lastWriteTime = 0;
-    private _operationTimeouts = new Map<number, NodeJS.Timeout>();
-    private _nextOpId = 0;
     private static readonly MAX_LOG_ENTRY_CACHE_KEYS = 4000;
     private _cacheEpoch = 0;
     private readonly _logEntryCache = new Map<string, JjLogEntry>();
@@ -636,8 +637,6 @@ export class JjService {
         options: JjRunOptions,
         invoke: (allArgs: string[], execOptions: ProcessExecOptions) => Promise<T>,
     ): Promise<T> {
-        const opId = this._nextOpId++;
-
         const start = performance.now();
         const allArgs = [...this.buildGlobalArgs(options), command, ...args];
         const prefix = options.label ? `[${options.label}] ` : '';
@@ -646,6 +645,13 @@ export class JjService {
 
         const isMutation = !!options.isMutation;
         const maxDuration = options.timeout ?? (isMutation ? MUTATION_TIMEOUT_MS : this.getReadTimeoutMs());
+        const timeoutSeconds = maxDuration / 1000;
+        const buildTimeoutError = (): Error =>
+            new Error(
+                isMutation
+                    ? t('Mutation operation timed out after {0}s', timeoutSeconds)
+                    : t('Read operation timed out after {0}s', timeoutSeconds),
+            );
 
         let timeout: ReturnType<typeof setTimeout> | undefined;
         let timedOut = false;
@@ -653,27 +659,22 @@ export class JjService {
         let spawnedProc: TrackableProcess | undefined;
 
         const abortController = new AbortController();
+        // The host (NodeHostProcess or Go daemon via RemoteHostProcess) enforces maxDuration
+        // and awaits full process-group exit before rejecting with ProcessTimeoutError.
+        // This watchdog only fires if a custom/stubbed HostProcess ignores options.timeout.
         const timeoutPromise = new Promise<never>((_, reject) => {
             timeout = setTimeout(() => {
                 timedOut = true;
-                const timeoutSeconds = maxDuration / 1000;
-                const timeoutMsg = isMutation
-                    ? t('Mutation operation timed out after {0}s', timeoutSeconds)
-                    : t('Read operation timed out after {0}s', timeoutSeconds);
-                this.logger.warn(`[${timeoutMsg}] ${logSummaryStr}`);
-                const timeoutError = new Error(timeoutMsg);
+                const timeoutError = buildTimeoutError();
+                this.logger.warn(`[${timeoutError.message}] ${logSummaryStr}`);
                 trackedProcess?.finish('timed_out', timeoutError);
                 try {
                     spawnedProc?.kill?.();
                 } catch {}
                 abortController.abort();
                 reject(timeoutError);
-            }, maxDuration);
+            }, maxDuration + FALLBACK_TIMEOUT_GRACE_MS);
         });
-
-        if (isMutation && timeout !== undefined) {
-            this._operationTimeouts.set(opId, timeout);
-        }
 
         const isWin = this.system.platform === 'win32';
         const noOpEditor = isWin ? 'cmd.exe /c exit 0' : 'true';
@@ -716,13 +717,18 @@ export class JjService {
 
             return result;
         } catch (err: unknown) {
-            if (timedOut) {
-                const timeoutSeconds = maxDuration / 1000;
-                throw new Error(
-                    isMutation
-                        ? t('Mutation operation timed out after {0}s', timeoutSeconds)
-                        : t('Read operation timed out after {0}s', timeoutSeconds),
-                );
+            if (timedOut || err instanceof ProcessTimeoutError) {
+                const timeoutError = buildTimeoutError();
+                if (err instanceof ProcessTimeoutError) {
+                    this.logger.warn(`[${timeoutError.message}] ${logSummaryStr}`);
+                    trackedProcess?.finish('timed_out', timeoutError, err.stdout, err.stderr);
+                }
+                if (isMutation) {
+                    await this.clearCache().catch((cacheErr) =>
+                        this.logger.warn(`Warning: failed to clear cache: ${cacheErr}`),
+                    );
+                }
+                throw timeoutError;
             }
             const duration = performance.now() - start;
             if (globalThis.__JJ_VIEW_COMMAND_HOOK__) {
@@ -752,9 +758,6 @@ export class JjService {
         } finally {
             if (timeout) {
                 clearTimeout(timeout);
-            }
-            if (isMutation) {
-                this._operationTimeouts.delete(opId);
             }
         }
     }

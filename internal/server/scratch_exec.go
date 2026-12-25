@@ -42,6 +42,7 @@ type scratchExecResult struct {
 	Stderr        string `json:"stderr"`
 	ExitCode      int    `json:"exitCode"`
 	MarkerPresent bool   `json:"markerPresent"`
+	TimedOut      bool   `json:"timedOut,omitempty"`
 }
 
 // relativeInside rejects relative paths that are absolute or escape their base.
@@ -134,6 +135,17 @@ func (s *Server) execFileInScratchDir(ctx context.Context, params scratchExecPar
 		if !errors.As(execErr, &exitErr) {
 			cleanup()
 			return nil, &protocol.RPCError{Code: protocol.CodeInternalError, Message: execErr.Error()}
+		}
+		if exitErr.TimedOut {
+			cleanup()
+			return &scratchExecResult{
+				ScratchDir:    scratchDir,
+				Stdout:        exitErr.Stdout,
+				Stderr:        exitErr.Stderr,
+				ExitCode:      exitErr.ExitCode,
+				MarkerPresent: false,
+				TimedOut:      true,
+			}, nil
 		}
 		// Non-zero exit: fall through with the populated result; the client decides
 		// whether that is a failure using exitCode + markerPresent.

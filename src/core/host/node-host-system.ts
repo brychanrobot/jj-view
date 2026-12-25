@@ -27,37 +27,236 @@ import {
     type ProcessExecOptions,
     ProcessExitError,
     type ProcessResult,
+    ProcessTimeoutError,
     SCRATCH_DIR_TOKEN,
     type ScratchExecRequest,
     type ScratchExecResult,
+    type TrackableProcess,
     type WatchEvent,
     type WatcherSubscription,
     type WatchOptions,
 } from './host-system';
 
+export const DEFAULT_KILL_GRACE_MS = 2_000;
+const CLOSE_FALLBACK_AFTER_EXIT_MS = 500;
+const DEFAULT_MAX_BUFFER_BYTES = 100 * 1024 * 1024;
+
+function toNodeSignal(signal?: string | number): NodeJS.Signals | number {
+    if (typeof signal === 'number') {
+        return signal;
+    }
+    switch (signal) {
+        case 'SIGKILL':
+        case 'SIGINT':
+        case 'SIGHUP':
+        case 'SIGTERM':
+            return signal;
+        default:
+            return 'SIGTERM';
+    }
+}
+
+function isKillSignal(signal: NodeJS.Signals | number): boolean {
+    return signal === 'SIGKILL' || signal === 9;
+}
+
+function signalProcessGroupOrChild(child: cp.ChildProcess, signal: NodeJS.Signals | number): boolean {
+    const pid = child.pid;
+    if (typeof pid === 'number' && pid > 0) {
+        try {
+            process.kill(-pid, signal);
+            return true;
+        } catch (err) {
+            if (isNodeErrorWithCode(err, 'ESRCH')) {
+                return false;
+            }
+            // Fall through to direct child.kill() on EPERM or unsupported group signaling
+        }
+    }
+    try {
+        return child.kill(signal);
+    } catch {
+        return false;
+    }
+}
+
 export class NodeHostProcess implements HostProcess {
-    constructor(private readonly fs: HostFs = new NodeHostFs()) {}
+    constructor(
+        private readonly fs: HostFs = new NodeHostFs(),
+        private readonly killGraceMs: number = DEFAULT_KILL_GRACE_MS,
+    ) {}
 
     async execFile(file: string, args: readonly string[], options?: ProcessExecOptions): Promise<ProcessResult> {
+        if (options?.signal?.aborted) {
+            throw new Error('Request aborted');
+        }
+
+        const isWin = process.platform === 'win32';
+        const isWinJsScript = isWin && /\.(?:m|c)?js$/i.test(file);
+        const execTarget = isWinJsScript ? process.execPath : file;
+        const execArgs = isWinJsScript ? [file, ...args] : [...args];
+        const maxBuffer = options?.maxBuffer ?? DEFAULT_MAX_BUFFER_BYTES;
+
         return new Promise<ProcessResult>((resolve, reject) => {
-            const cpOptions: cp.ExecFileOptions = {
+            const child = cp.spawn(execTarget, execArgs, {
                 cwd: options?.cwd,
                 env: options?.env ? { ...process.env, ...options.env } : process.env,
-                timeout: options?.timeout,
-                signal: options?.signal,
-                maxBuffer: options?.maxBuffer ?? 100 * 1024 * 1024,
+                detached: !isWin,
+                windowsHide: isWin,
+                stdio: ['ignore', 'pipe', 'pipe'],
+            });
+
+            const stdoutChunks: Buffer[] = [];
+            const stderrChunks: Buffer[] = [];
+            let stdoutLen = 0;
+            let stderrLen = 0;
+
+            let maxBufferExceeded = false;
+            let timedOut = false;
+            let aborted = false;
+            let killRequested = false;
+            let settled = false;
+            let escalationTimer: ReturnType<typeof setTimeout> | undefined;
+            let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+            let closeFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+            const isChildDone = (): boolean => child.exitCode !== null || child.signalCode !== null;
+
+            const terminateTree = (signal: NodeJS.Signals | number): boolean => {
+                if (signal === 0) {
+                    return signalProcessGroupOrChild(child, 0);
+                }
+                if (isChildDone()) {
+                    return false;
+                }
+                killRequested = true;
+                if (isWin) {
+                    const pid = child.pid;
+                    if (typeof pid === 'number' && pid > 0) {
+                        cp.execFile(
+                            'taskkill',
+                            ['/T', '/F', '/PID', String(pid)],
+                            { windowsHide: true, timeout: this.killGraceMs },
+                            (err) => {
+                                if (err && !isChildDone()) {
+                                    try {
+                                        child.kill();
+                                    } catch {}
+                                }
+                            },
+                        );
+                        return true;
+                    }
+                    try {
+                        return child.kill();
+                    } catch {
+                        return false;
+                    }
+                }
+
+                const sent = signalProcessGroupOrChild(child, signal);
+                if (!isKillSignal(signal) && escalationTimer === undefined) {
+                    escalationTimer = setTimeout(() => {
+                        escalationTimer = undefined;
+                        if (child.stdout?.destroyed !== true || child.stderr?.destroyed !== true || !isChildDone()) {
+                            signalProcessGroupOrChild(child, 'SIGKILL');
+                        }
+                    }, this.killGraceMs);
+                    escalationTimer.unref?.();
+                }
+                return sent;
             };
 
-            const isWinJsScript = process.platform === 'win32' && /\.(?:m|c)?js$/i.test(file);
-            const execTarget = isWinJsScript ? process.execPath : file;
-            const execArgs = isWinJsScript ? [file, ...args] : [...args];
+            const onAbort = (): void => {
+                if (settled || maxBufferExceeded) {
+                    return;
+                }
+                aborted = true;
+                if (timeoutTimer !== undefined) {
+                    clearTimeout(timeoutTimer);
+                    timeoutTimer = undefined;
+                }
+                terminateTree('SIGTERM');
+            };
 
-            const child = cp.execFile(execTarget, execArgs, cpOptions, (err, stdout, stderr) => {
-                const stdoutStr = stdout?.toString() ?? '';
-                const stderrStr = stderr?.toString() ?? '';
-                if (err) {
-                    const exitCode = typeof err.code === 'number' ? err.code : 1;
-                    reject(new ProcessExitError(err.message, exitCode, stdoutStr, stderrStr));
+            const onStdoutData = (chunk: Buffer | string): void => appendChunk('stdout', chunk);
+            const onStderrData = (chunk: Buffer | string): void => appendChunk('stderr', chunk);
+
+            const cleanup = (): void => {
+                if (timeoutTimer !== undefined) {
+                    clearTimeout(timeoutTimer);
+                    timeoutTimer = undefined;
+                }
+                if (escalationTimer !== undefined) {
+                    clearTimeout(escalationTimer);
+                    escalationTimer = undefined;
+                }
+                if (closeFallbackTimer !== undefined) {
+                    clearTimeout(closeFallbackTimer);
+                    closeFallbackTimer = undefined;
+                }
+                if (options?.signal) {
+                    options.signal.removeEventListener('abort', onAbort);
+                }
+                child.stdout?.removeListener('data', onStdoutData);
+                child.stderr?.removeListener('data', onStderrData);
+                if (child.stdout && !child.stdout.destroyed) {
+                    child.stdout.destroy();
+                }
+                if (child.stderr && !child.stderr.destroyed) {
+                    child.stderr.destroy();
+                }
+            };
+
+            const readStdout = (): string => Buffer.concat(stdoutChunks).toString('utf8');
+            const readStderr = (): string => Buffer.concat(stderrChunks).toString('utf8');
+
+            const settle = (exitCode: number | null, signalCode: NodeJS.Signals | null): void => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                cleanup();
+
+                const stdoutStr = readStdout();
+                const stderrStr = readStderr();
+                if (timedOut) {
+                    const timeoutMs = options?.timeout ?? 0;
+                    reject(
+                        new ProcessTimeoutError(
+                            `Command timed out after ${timeoutMs}ms`,
+                            timeoutMs,
+                            stdoutStr,
+                            stderrStr,
+                        ),
+                    );
+                    return;
+                }
+                if (maxBufferExceeded) {
+                    reject(
+                        new ProcessExitError(
+                            'stdout/stderr maxBuffer length exceeded',
+                            typeof exitCode === 'number' ? exitCode : 1,
+                            stdoutStr,
+                            stderrStr,
+                        ),
+                    );
+                    return;
+                }
+                if (aborted) {
+                    reject(new Error('Request aborted'));
+                    return;
+                }
+                if (exitCode !== 0 || signalCode !== null) {
+                    const code = typeof exitCode === 'number' ? exitCode : 1;
+                    reject(
+                        new ProcessExitError(
+                            `Command failed: ${execTarget} ${execArgs.join(' ')}`,
+                            code,
+                            stdoutStr,
+                            stderrStr,
+                        ),
+                    );
                     return;
                 }
                 resolve({
@@ -65,10 +264,117 @@ export class NodeHostProcess implements HostProcess {
                     stderr: stderrStr,
                     exitCode: 0,
                 });
+            };
+
+            const appendChunk = (target: 'stdout' | 'stderr', raw: Buffer | string): void => {
+                if (settled || maxBufferExceeded) {
+                    return;
+                }
+                const chunks = target === 'stdout' ? stdoutChunks : stderrChunks;
+                const currentLen = target === 'stdout' ? stdoutLen : stderrLen;
+                const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+                const pushSlice = (slice: Buffer): void => {
+                    chunks.push(slice);
+                    if (target === 'stdout') {
+                        stdoutLen += slice.length;
+                    } else {
+                        stderrLen += slice.length;
+                    }
+                };
+                if (currentLen + chunk.length > maxBuffer) {
+                    const remaining = maxBuffer - currentLen;
+                    if (remaining > 0) {
+                        pushSlice(chunk.subarray(0, remaining));
+                    }
+                    maxBufferExceeded = true;
+                    if (timeoutTimer !== undefined) {
+                        clearTimeout(timeoutTimer);
+                        timeoutTimer = undefined;
+                    }
+                    terminateTree('SIGTERM');
+                    return;
+                }
+                pushSlice(chunk);
+            };
+
+            child.stdout?.on('data', onStdoutData);
+            child.stderr?.on('data', onStderrData);
+
+            child.once('error', (err: Error) => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                cleanup();
+                reject(new ProcessExitError(err.message, 1, readStdout(), readStderr()));
             });
 
+            child.once('exit', (exitCode: number | null, signalCode: NodeJS.Signals | null) => {
+                if (timeoutTimer !== undefined) {
+                    clearTimeout(timeoutTimer);
+                    timeoutTimer = undefined;
+                }
+                // Keep escalationTimer armed until 'close' if SIGTERM was sent so any
+                // SIGTERM-trapping grandchild holding inherited stdio FDs receives SIGKILL.
+                const fallbackDelay =
+                    escalationTimer !== undefined
+                        ? this.killGraceMs + CLOSE_FALLBACK_AFTER_EXIT_MS
+                        : CLOSE_FALLBACK_AFTER_EXIT_MS;
+                if (closeFallbackTimer === undefined && !settled) {
+                    closeFallbackTimer = setTimeout(() => {
+                        closeFallbackTimer = undefined;
+                        settle(exitCode, signalCode);
+                    }, fallbackDelay);
+                    closeFallbackTimer.unref?.();
+                }
+            });
+
+            child.once('close', (exitCode: number | null, signalCode: NodeJS.Signals | null) => {
+                settle(exitCode, signalCode);
+            });
+
+            if (options?.timeout !== undefined && options.timeout > 0) {
+                timeoutTimer = setTimeout(() => {
+                    timeoutTimer = undefined;
+                    if (settled || aborted || maxBufferExceeded) {
+                        return;
+                    }
+                    timedOut = true;
+                    terminateTree('SIGTERM');
+                }, options.timeout);
+                timeoutTimer.unref?.();
+            }
+
+            if (options?.signal) {
+                options.signal.addEventListener('abort', onAbort, { once: true });
+            }
+
             if (options?.onSpawn) {
-                options.onSpawn(child);
+                const trackable: TrackableProcess = {
+                    get pid() {
+                        return child.pid;
+                    },
+                    get killed() {
+                        return killRequested || child.killed;
+                    },
+                    get exitCode() {
+                        return child.exitCode;
+                    },
+                    get signalCode() {
+                        return child.signalCode;
+                    },
+                    kill: (signal?: string | number) => terminateTree(toNodeSignal(signal)),
+                };
+                try {
+                    options.onSpawn(trackable);
+                } catch (err) {
+                    if (!settled) {
+                        settled = true;
+                        terminateTree('SIGTERM');
+                        cleanup();
+                        reject(err instanceof Error ? err : new Error(String(err)));
+                    }
+                }
             }
         });
     }
@@ -93,6 +399,10 @@ export class NodeHostProcess implements HostProcess {
                     throw err;
                 }
                 result = { stdout: err.stdout, stderr: err.stderr, exitCode: err.exitCode };
+            }
+
+            if (request.options?.signal?.aborted) {
+                throw new Error('Request aborted');
             }
 
             const markerPresent = request.completionMarker
