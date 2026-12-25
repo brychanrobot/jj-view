@@ -142,15 +142,18 @@ describe('TabDocumentManager', () => {
         expect(manager.tabs.length).toBe(0);
     });
 
-    it('discards stale reload responses when documentReloadGeneration advances', async () => {
+    it('discards stale reload responses when tab refresh generation advances', async () => {
         let readCount = 0;
+        let releaseFirstRead: (() => void) | undefined;
+        const firstReadGate = new Promise<void>((resolve) => {
+            releaseFirstRead = resolve;
+        });
         const mockHost = createMock<RemoteHostSystem>({
             fs: createMock<HostFs>({
                 readTextFile: async () => {
                     readCount++;
                     if (readCount === 1) {
-                        // Artificial delay for first reload
-                        await new Promise((resolve) => setTimeout(resolve, 50));
+                        await firstReadGate;
                         return 'stale content';
                     }
                     return 'fresh content';
@@ -181,6 +184,7 @@ describe('TabDocumentManager', () => {
 
         const firstReloadPromise = manager.reloadOpenDocumentTabs();
         const secondReloadPromise = manager.reloadOpenDocumentTabs();
+        releaseFirstRead?.();
         await Promise.all([firstReloadPromise, secondReloadPromise]);
 
         const activeTab = manager.activeTab;
@@ -863,5 +867,239 @@ describe('TabDocumentManager', () => {
 
         expect(manager.tabs).toHaveLength(1);
         expect(mergeTab.isDirty).toBe(true);
+    });
+
+    it('updates empty-string diff contents in openOrActivateTab without blanking on loaded=false placeholders (#575)', () => {
+        const manager = new TabDocumentManager({
+            webHostEnv: undefined,
+            notificationService: new NotificationService(),
+            fsEditService: undefined,
+            fsViewService: undefined,
+            remoteHostSystem: undefined,
+            resolveScmModelForUri: () => undefined,
+            getCurrentSnapshot: () => undefined,
+            getWorkspaceRoot: () => '/repo',
+            openFileDiffForChange: async () => {},
+            handleAction: async () => {},
+        });
+
+        const leftUri = Uri.parse('jj-view:/repo/empty.ts');
+        const rightUri = Uri.file('/repo/empty.ts');
+        manager.openOrActivateTab({
+            type: 'diff',
+            leftUri,
+            rightUri,
+            title: 'empty.ts',
+            originalContent: 'before',
+            modifiedContent: 'after',
+            loaded: true,
+        });
+
+        // Placeholder loaded=false must not blank an already-loaded diff tab
+        manager.openOrActivateTab({
+            type: 'diff',
+            leftUri,
+            rightUri,
+            title: 'empty.ts',
+            originalContent: '',
+            modifiedContent: '',
+            loaded: false,
+        });
+        const tab = manager.tabs[0];
+        expect(tab.view.type).toBe('diff');
+        if (tab.view.type === 'diff') {
+            expect(tab.view.originalContent).toBe('before');
+            expect(tab.view.modifiedContent).toBe('after');
+        }
+
+        // Loaded empty-string content must overwrite previous non-empty content
+        manager.openOrActivateTab({
+            type: 'diff',
+            leftUri,
+            rightUri,
+            title: 'empty.ts',
+            originalContent: '',
+            modifiedContent: '',
+            loaded: true,
+        });
+        expect(tab.view.type).toBe('diff');
+        if (tab.view.type === 'diff') {
+            expect(tab.view.originalContent).toBe('');
+            expect(tab.view.modifiedContent).toBe('');
+        }
+    });
+
+    it('re-reads clean file:// diff tabs on reactivation without clobbering edits or cancelling sibling reloads (#575)', async () => {
+        let diskA = 'v1';
+        let diskB = 'b1';
+        let releaseA: (() => void) | undefined;
+        let gateA: Promise<void> | undefined;
+        let releaseB: (() => void) | undefined;
+        let gateB: Promise<void> | undefined;
+
+        const mockHost = createMock<RemoteHostSystem>({
+            fs: createMock<HostFs>({
+                readTextFile: async (filePath: string) => {
+                    if (filePath.endsWith('a.ts')) {
+                        if (gateA) {
+                            await gateA;
+                        }
+                        return diskA;
+                    }
+                    if (gateB) {
+                        await gateB;
+                    }
+                    return diskB;
+                },
+            }),
+        });
+
+        const manager = new TabDocumentManager({
+            webHostEnv: undefined,
+            notificationService: new NotificationService(),
+            fsEditService: undefined,
+            fsViewService: undefined,
+            remoteHostSystem: mockHost,
+            resolveScmModelForUri: () => undefined,
+            getCurrentSnapshot: () => undefined,
+            getWorkspaceRoot: () => '/repo',
+            openFileDiffForChange: async () => {},
+            handleAction: async () => {},
+        });
+
+        const rightA = Uri.file('/repo/a.ts');
+        const rightB = Uri.file('/repo/b.ts');
+        await manager.loadDiffFromUris(undefined, rightA, 'a.ts');
+        await manager.loadDiffFromUris(undefined, rightB, 'b.ts');
+        const tabA = manager.tabs[0];
+        const tabB = manager.tabs[1];
+        expect(tabA.view.type === 'diff' && tabA.view.modifiedContent).toBe('v1');
+
+        // Clean reactivation refreshes stale right side
+        diskA = 'v2';
+        await manager.loadDiffFromUris(undefined, rightA, 'a.ts');
+        expect(tabA.view.type === 'diff' && tabA.view.modifiedContent).toBe('v2');
+
+        // Mid-refresh edit preserves user content; concurrent reactivation of tabA does not cancel tabB reload
+        diskA = 'v3-stale-disk';
+        diskB = 'b2-reloaded';
+        gateA = new Promise<void>((resolve) => {
+            releaseA = resolve;
+        });
+        gateB = new Promise<void>((resolve) => {
+            releaseB = resolve;
+        });
+        const reloadPromise = manager.reloadOpenDocumentTabs();
+        const reactivatePromise = manager.loadDiffFromUris(undefined, rightA, 'a.ts');
+        manager.updateTabContent(tabA.id, 'user-edit');
+        releaseB?.();
+        releaseA?.();
+        await Promise.all([reloadPromise, reactivatePromise]);
+
+        expect(tabA.view.type === 'diff' && tabA.view.modifiedContent).toBe('user-edit');
+        expect(tabB.view.type === 'diff' && tabB.view.modifiedContent).toBe('b2-reloaded');
+    });
+
+    it('passes forceSnapshot: true when saving file:// tabs and false for jj-edit:// tabs (#575)', async () => {
+        const refreshCalls: Array<{ forceSnapshot?: boolean; reason?: string }> = [];
+        const mockScm = createMock<ScmModel>({
+            refresh: async (options?: { forceSnapshot?: boolean; reason?: string }) => {
+                refreshCalls.push(options ?? {});
+            },
+        });
+        const mockHost = createMock<RemoteHostSystem>({
+            fs: createMock<HostFs>({
+                writeTextFile: async () => {},
+            }),
+        });
+        const mockEditFs = createMock<JjEditFsService>({
+            writeFile: async () => {},
+        });
+
+        const manager = new TabDocumentManager({
+            webHostEnv: undefined,
+            notificationService: new NotificationService(),
+            fsEditService: mockEditFs,
+            fsViewService: undefined,
+            remoteHostSystem: mockHost,
+            resolveScmModelForUri: () => mockScm,
+            getCurrentSnapshot: () => undefined,
+            getWorkspaceRoot: () => '/repo',
+            openFileDiffForChange: async () => {},
+            handleAction: async () => {},
+        });
+
+        manager.openOrActivateTab({
+            type: 'file',
+            uri: Uri.file('/repo/wc.ts'),
+            title: 'wc.ts',
+            content: 'old',
+        });
+        await manager.handleSaveFile('new', manager.tabs[0].id);
+
+        manager.openOrActivateTab({
+            type: 'file',
+            uri: Uri.parse(`jj-edit:///repo/anc.ts?root=${encodeURIComponent('/repo')}&revision=anc123`),
+            title: 'anc.ts',
+            content: 'old',
+        });
+        await manager.handleSaveFile('new', manager.tabs[1].id);
+
+        expect(refreshCalls).toEqual([
+            { reason: 'save-file', forceSnapshot: true },
+            { reason: 'save-file', forceSnapshot: false },
+        ]);
+    });
+
+    it('closes tab on right-side ENOENT during reactivation but keeps tab open on left-side ENOENT (#575)', async () => {
+        let leftShouldFail = false;
+        let rightShouldFail = false;
+        const mockHost = createMock<RemoteHostSystem>({
+            fs: createMock<HostFs>({
+                readTextFile: async () => {
+                    if (rightShouldFail) {
+                        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+                    }
+                    return 'right-ok';
+                },
+            }),
+        });
+        const mockViewFs = createMock<NonNullable<TabDocumentManager['deps']['fsViewService']>>({
+            readFile: async () => {
+                if (leftShouldFail) {
+                    throw Object.assign(new Error('ENOENT: left missing'), { code: 'ENOENT' });
+                }
+                return new TextEncoder().encode('left-ok');
+            },
+        });
+
+        const manager = new TabDocumentManager({
+            webHostEnv: undefined,
+            notificationService: new NotificationService(),
+            fsEditService: undefined,
+            fsViewService: mockViewFs,
+            remoteHostSystem: mockHost,
+            resolveScmModelForUri: () => undefined,
+            getCurrentSnapshot: () => undefined,
+            getWorkspaceRoot: () => '/repo',
+            openFileDiffForChange: async () => {},
+            handleAction: async () => {},
+        });
+
+        const leftUri = Uri.parse('jj-view:/repo/f.ts');
+        const rightUri = Uri.file('/repo/f.ts');
+        await manager.loadDiffFromUris(leftUri, rightUri, 'f.ts');
+        expect(manager.tabs).toHaveLength(1);
+
+        // Left-side ENOENT keeps tab open
+        leftShouldFail = true;
+        await manager.loadDiffFromUris(leftUri, rightUri, 'f.ts');
+        expect(manager.tabs).toHaveLength(1);
+
+        // Right-side ENOENT closes clean file:// tab
+        leftShouldFail = false;
+        rightShouldFail = true;
+        await manager.loadDiffFromUris(leftUri, rightUri, 'f.ts');
+        expect(manager.tabs).toHaveLength(0);
     });
 });

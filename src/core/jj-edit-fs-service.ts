@@ -358,7 +358,24 @@ export class JjEditFsService implements Disposable {
             return inMemoryContent.slice();
         }
 
-        if (revision === '@') {
+        let isWorkingCopy = revision === '@';
+        if (!isWorkingCopy) {
+            const wcEntry = await repo.jj.getLogEntry('@').catch(() => undefined);
+            if (this._isDisposed) {
+                throw new Error('JjEditFsService is disposed');
+            }
+            const refreshedPending = this.getPendingOrActiveContent(repoKey, revision, filePath, platform);
+            if (refreshedPending !== undefined) {
+                this._recordReadStat(uriKey, refreshedPending.byteLength, startSeq, repoKey, platform);
+                return refreshedPending.slice();
+            }
+            if (wcEntry) {
+                // Exact match only: avoids prefix/suffix collisions with bookmarks, revsets,
+                // hidden commits, or divergent siblings sharing a base change_id.
+                isWorkingCopy = revision === wcEntry.commit_id || revision === wcEntry.change_id;
+            }
+        }
+        if (isWorkingCopy) {
             try {
                 if (repo.host.system?.fs) {
                     const diskBytes = await repo.host.system.fs.readBinaryFile(filePath);

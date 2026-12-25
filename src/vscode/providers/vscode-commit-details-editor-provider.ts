@@ -63,10 +63,18 @@ export class VsCodeCommitDetailsEditorProvider
         return this._controllers.get(key) ?? this._controllers.get(changeId);
     }
 
-    public async refresh(options?: { clearCache?: boolean }): Promise<void> {
+    public async refresh(options?: { clearCache?: boolean; repo?: JjRepository }): Promise<void> {
         const shouldClearCache = options?.clearCache ?? true;
+        const hasTargetRepo = options !== undefined && 'repo' in options;
+        const targetRepo = options?.repo;
+        if (hasTargetRepo && !targetRepo) {
+            return;
+        }
         const clearedRepos = new Set<JjRepository>();
         for (const controller of this._controllers.values()) {
+            if (targetRepo && controller.repo !== targetRepo) {
+                continue;
+            }
             if (shouldClearCache && controller.repo && !clearedRepos.has(controller.repo)) {
                 clearedRepos.add(controller.repo);
                 await controller.repo.jj.clearCache();

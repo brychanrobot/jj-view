@@ -89,7 +89,8 @@ async function closeReplacedTab(ctx: CommandContext, target: ResolvedToggleTarge
 }
 
 /**
- * Switches a read-only revision file or diff view (`jj-view://`) to editable mode (`jj-edit://`).
+ * Switches a read-only revision file or diff view (`jj-view://`) to editable mode:
+ * live workspace `file://` for the current working copy, or `jj-edit://` for mutable non-working-copy revisions.
  */
 export async function enableDiffEditingCommand(
     ctx: CommandContext,
@@ -154,19 +155,40 @@ export async function enableDiffEditingCommand(
             return;
         }
 
-        const resourceParams = new URLSearchParams();
-        resourceParams.set('root', root);
-        resourceParams.set('jj-revision', targetRevision);
-        resourceParams.set('revision', entry.is_current_working_copy ? '@' : targetRevision);
+        let editUri: Uri;
+        let resolvedLeftUri = leftUri;
+        if (entry.is_current_working_copy) {
+            editUri = createRepoFileUri(root, cleanPath, 'file', { platform });
+            if (leftUri?.scheme === 'jj-view') {
+                const leftQuery = decodeJjViewQuery(leftUri);
+                if (leftQuery.mode === 'diff' && leftQuery.side === 'left' && leftQuery.base !== targetRevision) {
+                    const leftRelPath = getRepoRelativePath(leftUri, root, platform);
+                    const cleanLeftPath = leftRelPath.startsWith('/') ? leftRelPath.slice(1) : leftRelPath;
+                    resolvedLeftUri = createRepoFileUri(root, cleanLeftPath, 'jj-view', {
+                        fragment: encodeJjViewQuery({
+                            mode: 'diff',
+                            root,
+                            base: targetRevision,
+                            side: 'left',
+                        }),
+                        platform,
+                    });
+                }
+            }
+        } else {
+            const resourceParams = new URLSearchParams();
+            resourceParams.set('root', root);
+            resourceParams.set('jj-revision', targetRevision);
+            resourceParams.set('revision', targetRevision);
+            editUri = createRepoFileUri(root, cleanPath, 'jj-edit', {
+                fragment: resourceParams.toString(),
+                platform,
+            });
+        }
 
-        const editUri = createRepoFileUri(root, cleanPath, 'jj-edit', {
-            fragment: resourceParams.toString(),
-            platform,
-        });
-
-        if (leftUri) {
+        if (resolvedLeftUri) {
             const diffTitle = title || `${cleanPath} (${targetRevision})`;
-            await ctx.host.nav.openDiff(leftUri, editUri, diffTitle, { preview: false });
+            await ctx.host.nav.openDiff(resolvedLeftUri, editUri, diffTitle, { preview: false });
         } else {
             await ctx.host.nav.openFile(editUri, { preview: false });
         }

@@ -672,4 +672,78 @@ describe('VsCodeCommitDetailsEditorProvider Unit & Concurrency Tests', () => {
         parentClient.dispose();
         wcClient.dispose();
     });
+
+    test('refresh({ repo }) reloads only controllers belonging to the target repository (#575)', async () => {
+        testRepo.writeFile('a.txt', 'a\n');
+        testRepo.describe('repo1 commit');
+        const changeId1 = testRepo.getChangeId('@');
+
+        testRepo2 = new TestRepo();
+        testRepo2.init();
+        testRepo2.writeFile('b.txt', 'b\n');
+        testRepo2.describe('repo2 commit');
+        const changeId2 = testRepo2.getChangeId('@');
+
+        fakeHost.workspace.addFolder(Uri.file(testRepo2.path));
+        const repo1 = repositoryManager.getRepositoryForUri(Uri.file(testRepo.path));
+        const repo2 = await repositoryManager.maybeRegisterRepositoryContainingUri(Uri.file(testRepo2.path));
+        expect(repo1).toBeDefined();
+        expect(repo2).toBeDefined();
+        if (!repo1 || !repo2) {
+            return;
+        }
+        await repo2.watcher.dispose();
+        await repo2.activeRefresh;
+
+        const cancellationToken = createMock<vscode.CancellationToken>({ isCancellationRequested: false });
+        const doc1 = new JjCommitDocument(
+            createCommitDetailsUri({ repoRoot: testRepo.path, changeId: changeId1, title: `Commit: ${changeId1}` }),
+            changeId1,
+            Uri.file(testRepo.path),
+        );
+        const doc2 = new JjCommitDocument(
+            createCommitDetailsUri({ repoRoot: testRepo2.path, changeId: changeId2, title: `Commit: ${changeId2}` }),
+            changeId2,
+            Uri.file(testRepo2.path),
+        );
+        const client1 = createCommitDetailsClient();
+        const client2 = createCommitDetailsClient();
+        try {
+            await provider.resolveCustomEditor(doc1, client1.panel, cancellationToken);
+            await provider.resolveCustomEditor(doc2, client2.panel, cancellationToken);
+            await client1.sender.webviewLoaded();
+            await client2.sender.webviewLoaded();
+
+            const controller2 = provider.getController(changeId2, Uri.file(testRepo2.path));
+            expect(controller2).toBeDefined();
+            if (!controller2) {
+                return;
+            }
+            const load2Spy = vi.spyOn(controller2, 'load');
+
+            testRepo.describe('repo1 updated', changeId1);
+            testRepo2.describe('repo2 updated', changeId2);
+
+            // Explicit { repo: undefined } refreshes zero controllers
+            await provider.refresh({ clearCache: false, repo: undefined });
+            expect(load2Spy).not.toHaveBeenCalled();
+
+            // Scoped refresh updates only repo1
+            await provider.refresh({ clearCache: false, repo: repo1 });
+            expect(client1.receivedUpdates[client1.receivedUpdates.length - 1]).toEqual(
+                expect.objectContaining({ changeId: changeId1, description: 'repo1 updated' }),
+            );
+            expect(load2Spy).not.toHaveBeenCalled();
+
+            // Unscoped refresh updates all open controllers including repo2
+            await provider.refresh({ clearCache: false });
+            expect(load2Spy).toHaveBeenCalledTimes(1);
+            expect(client2.receivedUpdates[client2.receivedUpdates.length - 1]).toEqual(
+                expect.objectContaining({ changeId: changeId2, description: 'repo2 updated' }),
+            );
+        } finally {
+            client1.dispose();
+            client2.dispose();
+        }
+    });
 });

@@ -335,4 +335,68 @@ describe('toggleDiffEditable commands', () => {
         expect(ctx.host.nav.diffsOpened).toHaveLength(2);
         expect(ctx.host.nav.diffsOpened[1].rightUri.scheme).toBe('jj-view');
     });
+
+    it('restores live file:// URI when enabling editing on a read-only working-copy jj-view diff or file (#575)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'parent', description: 'parent', files: { 'wc.txt': 'base\n' } },
+            {
+                label: 'wc',
+                parents: ['parent'],
+                description: 'wc',
+                files: { 'wc.txt': 'wc edit\n' },
+                isCurrentWorkingCopy: true,
+            },
+        ]);
+
+        const { leftUri, rightUri } = createDiffUris(
+            { path: 'wc.txt', status: 'modified' },
+            ids.wc.changeId,
+            repo.path,
+            { editable: false },
+        );
+        expect(rightUri.scheme).toBe('jj-view');
+
+        let diffTabClosed = false;
+        ctx.host.documents.openDiffTabs.push({
+            originalUri: leftUri,
+            modifiedUri: rightUri,
+            label: 'wc.txt (Working Copy)',
+            close: async () => {
+                diffTabClosed = true;
+            },
+        });
+
+        await enableDiffEditingCommand(ctx, { resourceUri: rightUri });
+        expect(ctx.host.nav.diffsOpened).toHaveLength(1);
+        expect(ctx.host.nav.diffsOpened[0].rightUri.scheme).toBe('file');
+        expect(ctx.host.nav.diffsOpened[0].rightUri.fsPath).toBeSameFsPath(path.join(repo.path, 'wc.txt'));
+        expect(diffTabClosed).toBe(true);
+
+        const viewFileUri = createRevisionUri(repo.path, 'wc.txt', ids.wc.changeId);
+        await enableDiffEditingCommand(ctx, { resourceUri: viewFileUri });
+        expect(ctx.host.nav.filesOpened).toHaveLength(1);
+        expect(ctx.host.nav.filesOpened[0].scheme).toBe('file');
+        expect(ctx.host.nav.filesOpened[0].fsPath).toBeSameFsPath(path.join(repo.path, 'wc.txt'));
+        expect(ctx.host.nav.closedTabs.map((u) => u.toString())).toEqual([viewFileUri.toString()]);
+
+        // Commit-id addressed working-copy diff re-anchors leftUri to change_id
+        const commitDiff = createDiffUris({ path: 'wc.txt', status: 'modified' }, ids.wc.commitId, repo.path, {
+            editable: false,
+        });
+        ctx.host.documents.openDiffTabs.push({
+            originalUri: commitDiff.leftUri,
+            modifiedUri: commitDiff.rightUri,
+            label: 'wc.txt (commit)',
+            close: async () => {},
+        });
+        await enableDiffEditingCommand(ctx, { resourceUri: commitDiff.rightUri });
+        expect(ctx.host.nav.diffsOpened).toHaveLength(2);
+        expect(ctx.host.nav.diffsOpened[1].rightUri.scheme).toBe('file');
+        expect(decodeJjViewQuery(ctx.host.nav.diffsOpened[1].leftUri)).toEqual({
+            mode: 'diff',
+            root: repo.path,
+            base: ids.wc.changeId,
+            side: 'left',
+        });
+    });
 });

@@ -485,15 +485,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
 
             const decorationProvider = vscode.window.registerFileDecorationProvider(scmProvider.decorationProvider);
             const repoStatusSub = repo.onDidStatusChange((event) => {
-                if (repositoryManager.focusedRepository?.rootUri.fsPath === repo.rootUri.fsPath) {
-                    // Refresh webview and commit details panel in parallel
-                    Promise.all([
-                        logWebviewProvider.controller.refresh(event.reason),
-                        commitDetailsProvider.refresh({ clearCache: false }),
-                    ]).catch((err) => {
-                        outputChannel.error('[Extension] Failed to refresh views on status change', toError(err));
-                    });
+                const tasks: Promise<unknown>[] = [commitDetailsProvider.refresh({ clearCache: false, repo })];
+                if (repositoryManager.focusedRepository === repo) {
+                    tasks.push(logWebviewProvider.controller.refresh(event.reason));
                 }
+                Promise.all(tasks).catch((err) => {
+                    outputChannel.error('[Extension] Failed to refresh views on status change', toError(err));
+                });
             });
 
             const composite = vscode.Disposable.from(scmProvider, decorationProvider, repoStatusSub);
@@ -540,7 +538,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
                 logWebviewProvider.updateRepository(repo).catch((err) => {
                     outputChannel.error('[Extension] Failed to update webview repository', toError(err));
                 });
-                commitDetailsProvider.refresh({ clearCache: false }).catch((err) => {
+                commitDetailsProvider.refresh({ clearCache: false, repo }).catch((err) => {
                     outputChannel.error('[Extension] Failed to refresh commit details for focused repo', toError(err));
                 });
                 const scm = scmProviders.get(repo.rootUri.fsPath);
