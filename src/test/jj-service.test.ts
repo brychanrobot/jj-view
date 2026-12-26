@@ -1076,6 +1076,145 @@ log = "none()"
 
         // A's nearest visible ancestors should be empty (no ancestors in (A|D))
         expect(logA?.nearest_visible_ancestors?.length).toBe(0);
+        expect(logA?.has_unresolved_parents).toBe(true);
+    });
+
+    test('getLog resolves discontinuous branches, merges, diamonds, limit truncation, divergence, and cache isolation (#666)', async () => {
+        // Build:
+        //   base
+        //   ├─ p1 -> b1
+        //   ├─ p2 -> b2
+        //   └─ (merge m = p1 + p2)
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base' },
+            { label: 'p1', parents: ['base'], description: 'p1' },
+            { label: 'b1', parents: ['p1'], description: 'b1' },
+            { label: 'p2', parents: ['base'], description: 'p2' },
+            { label: 'b2', parents: ['p2'], description: 'b2' },
+            { label: 'm', parents: ['p1', 'p2'], description: 'merge' },
+        ]);
+
+        // 1. Discontinuous branches (b2|p2|b1|p1, base omitted)
+        const discontinuous = await jjService.getLog({
+            revision: `commit_id("${ids.b2.commitId}") | commit_id("${ids.p2.commitId}") | commit_id("${ids.b1.commitId}") | commit_id("${ids.p1.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const p2Log = discontinuous.find((l) => l.commit_id === ids.p2.commitId);
+        const p1Log = discontinuous.find((l) => l.commit_id === ids.p1.commitId);
+        const b2Log = discontinuous.find((l) => l.commit_id === ids.b2.commitId);
+        expect(p2Log?.nearest_visible_ancestors).toEqual([]);
+        expect(p2Log?.has_unresolved_parents).toBe(true);
+        expect(p1Log?.nearest_visible_ancestors).toEqual([]);
+        expect(p1Log?.has_unresolved_parents).toBe(true);
+        expect(b2Log?.nearest_visible_ancestors).toEqual([ids.p2.changeId]);
+        expect(b2Log?.has_unresolved_parents).toBe(false);
+
+        // 2. Merge commit with 1 visible parent (p1) + 1 unresolved parent (p2 & base omitted)
+        const partialMerge = await jjService.getLog({
+            revision: `commit_id("${ids.m.commitId}") | commit_id("${ids.p1.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const mPartial = partialMerge.find((l) => l.commit_id === ids.m.commitId);
+        expect(mPartial?.nearest_visible_ancestors).toEqual([ids.p1.changeId]);
+        expect(mPartial?.has_unresolved_parents).toBe(true);
+
+        // 3. Merge with 1 bridge ancestor (bridgeParent hidden, base visible) + 1 unresolved parent (extMissing on separate root branch)
+        const extra = await buildGraph(repo, [
+            { label: 'extRoot', parents: ['root()'], description: 'ext root' },
+            { label: 'extMissing', parents: ['extRoot'], description: 'ext missing' },
+            { label: 'bridgeParent', parents: [ids.base.commitId], description: 'bridge parent' },
+            { label: 'mixMerge', parents: ['bridgeParent', 'extMissing'], description: 'mix merge' },
+        ]);
+        const mixLogs = await jjService.getLog({
+            revision: `commit_id("${extra.mixMerge.commitId}") | commit_id("${ids.base.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const mixEntry = mixLogs.find((l) => l.commit_id === extra.mixMerge.commitId);
+        expect(mixEntry?.nearest_visible_ancestors).toEqual([ids.base.changeId]);
+        expect(mixEntry?.has_unresolved_parents).toBe(true);
+
+        // 4. Merge with 2 unresolved parents (both missing and no visible ancestors)
+        const unresolvedMerge = await jjService.getLog({
+            revision: `commit_id("${ids.m.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        expect(unresolvedMerge[0].nearest_visible_ancestors).toEqual([]);
+        expect(unresolvedMerge[0].has_unresolved_parents).toBe(true);
+
+        // 5. root() has zero parents -> nearest_visible_ancestors: [], has_unresolved_parents: false
+        const rootLogs = await jjService.getLog({ revision: 'root()', includeNearestVisibleAncestors: true });
+        expect(rootLogs[0].parents).toEqual([]);
+        expect(rootLogs[0].nearest_visible_ancestors).toEqual([]);
+        expect(rootLogs[0].has_unresolved_parents).toBe(false);
+
+        // 6. Diamond merge: p1 visible, p2 hidden, base visible (already reachable via p1)
+        const diamond = await jjService.getLog({
+            revision: `commit_id("${ids.m.commitId}") | commit_id("${ids.p1.commitId}") | commit_id("${ids.base.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const mDiamond = diamond.find((l) => l.commit_id === ids.m.commitId);
+        expect(mDiamond?.nearest_visible_ancestors).toEqual([ids.p1.changeId]);
+        expect(mDiamond?.has_unresolved_parents).toBe(false);
+
+        // 7. -n limit truncation filters out ancestors excluded by the limit
+        const limited = await jjService.getLog({
+            revision: `commit_id("${ids.b1.commitId}") | commit_id("${ids.p1.commitId}") | commit_id("${ids.base.commitId}")`,
+            limit: 1,
+            includeNearestVisibleAncestors: true,
+        });
+        expect(limited).toHaveLength(1);
+        expect(limited[0].nearest_visible_ancestors).toEqual([]);
+        expect(limited[0].has_unresolved_parents).toBe(true);
+
+        // 8. Cache hygiene: query by raw commit_id (verified cache hit) must not leak graph-only fields
+        await jjService.getLog({
+            revision: `commit_id("${ids.p2.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        expect(jjService.hasCachedLogEntry(ids.p2.commitId)).toBe(true);
+        const cached = await jjService.getLog({
+            revision: ids.p2.commitId,
+            limit: 1,
+            omitChanges: true,
+        });
+        expect(cached[0].nearest_visible_ancestors).toBeUndefined();
+        expect(cached[0].has_unresolved_parents).toBeUndefined();
+
+        // 9. Divergent commits: parent resolution uses exact commit_id without ambiguity errors
+        const div = await buildGraph(repo, [
+            { label: 'dBase', description: 'div base' },
+            { label: 'd1', parents: ['dBase'], description: 'div 1' },
+        ]);
+        repo.describe('div-1', div.d1.changeId);
+        const prevOpId = cp
+            .execFileSync('jj', ['--no-pager', 'op', 'log', '--no-graph', '-n', '2', '-T', 'id ++ "\\n"'], {
+                cwd: repo.path,
+                encoding: 'utf8',
+            })
+            .trim()
+            .split('\n')[1];
+        cp.execFileSync('jj', ['--no-pager', '--at-op', prevOpId, 'describe', '-r', div.d1.changeId, '-m', 'div-a'], {
+            cwd: repo.path,
+        });
+        const divergentCopies = await jjService.getLog({
+            revision: `change_id("${div.d1.changeId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        expect(divergentCopies).toHaveLength(2);
+        expect(divergentCopies.every((e) => e.is_divergent)).toBe(true);
+        // With dBase omitted from the log slice, each divergent copy resolves cleanly with has_unresolved_parents = true
+        expect(divergentCopies.every((e) => e.nearest_visible_ancestors?.length === 0)).toBe(true);
+        expect(divergentCopies.every((e) => e.has_unresolved_parents === true)).toBe(true);
+
+        repo.new([divergentCopies[0].commit_id], 'child of divergent');
+        const childOfDupCommitId = repo.getCommitId('@');
+        const divLogs = await jjService.getLog({
+            revision: `commit_id("${childOfDupCommitId}") | commit_id("${div.dBase.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const childEntry = divLogs.find((l) => l.commit_id === childOfDupCommitId);
+        expect(childEntry?.nearest_visible_ancestors).toEqual([div.dBase.changeId]);
+        expect(childEntry?.has_unresolved_parents).toBe(false);
     });
 
     test('getLog does not populate nearest_visible_ancestors by default', async () => {

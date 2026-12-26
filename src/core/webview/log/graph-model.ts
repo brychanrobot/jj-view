@@ -43,10 +43,23 @@ export interface GraphEdge {
     isJoining?: boolean; // True if this edge is joining another lane
 }
 
-export interface ElisionRow {
+export interface BridgeElisionRow {
     type: 'elision';
+    kind: 'bridge';
+    id: string;
+    sourceCommitId: string;
     targetId: string;
 }
+
+export interface TerminalElisionRow {
+    type: 'elision';
+    kind: 'terminal';
+    id: string;
+    sourceCommitId: string;
+    hasParallelLanes?: boolean;
+}
+
+export type ElisionRow = BridgeElisionRow | TerminalElisionRow;
 
 export type GraphRow = JjLogEntry | ElisionRow;
 

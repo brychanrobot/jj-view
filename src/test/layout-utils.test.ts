@@ -145,5 +145,30 @@ describe('Layout Utils', () => {
             const result = computeCompactRowMaxX(layout);
             expect(result).toEqual([0, 0, 1, 5, 5, 5]);
         });
+
+        it('should account for termination markers, handle undefined terminations, and ignore out-of-bounds rows (#666)', () => {
+            const withTerminations: GraphLayout = {
+                nodes: [{ commitId: 'c1', changeId: 'c1', x: 0, y: 0, color: 'red', isCurrentWorkingCopy: false }],
+                edges: [],
+                terminations: [
+                    { x: 3, y: 1 },
+                    { x: 5, y: 3 }, // out-of-bounds y >= height
+                    { x: 4, y: -1 }, // out-of-bounds y < 0
+                ],
+                width: 4,
+                height: 3,
+                rows: Array.from({ length: 3 }, () => createMock<JjLogEntry>({})),
+            };
+            expect(computeCompactRowMaxX(withTerminations)).toEqual([0, 3, 0]);
+
+            const withoutTerminations: GraphLayout = {
+                nodes: [{ commitId: 'c1', changeId: 'c1', x: 1, y: 0, color: 'red', isCurrentWorkingCopy: false }],
+                edges: [],
+                width: 2,
+                height: 2,
+                rows: Array.from({ length: 2 }, () => createMock<JjLogEntry>({})),
+            };
+            expect(computeCompactRowMaxX(withoutTerminations)).toEqual([1, 0]);
+        });
     });
 });

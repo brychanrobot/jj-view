@@ -181,6 +181,8 @@ export function createJjOutputSchemas(platform?: HostPlatform | string) {
         parents: z.array(CommitParentSchema),
         /** Nearest ancestors that are visible in the graph. */
         nearest_visible_ancestors: z.array(z.string()).optional(),
+        /** Whether any parent of this revision has no visible ancestor in the current log slice. */
+        has_unresolved_parents: z.boolean().optional(),
         /** Bookmarks pointing to this revision. */
         bookmarks: z.array(JjBookmarkSchema).default([]),
         /** Tags pointing to this revision. */

@@ -36,6 +36,72 @@ interface ActiveEdge {
     maxLane: number;
 }
 
+export const BRIDGE_ELISION_PREFIX = 'elided-bridge:';
+export const TERMINAL_ELISION_PREFIX = 'elided-terminal:';
+
+function commitHasUnresolvedParents(commit: JjLogEntry): boolean {
+    return (
+        commit.has_unresolved_parents ??
+        (commit.nearest_visible_ancestors !== undefined &&
+            commit.nearest_visible_ancestors.length === 0 &&
+            commit.parents.length > 0)
+    );
+}
+
+function getBridgeElisionId(sourceCommitId: string, targetId: string): string {
+    return `${BRIDGE_ELISION_PREFIX}${sourceCommitId}:${targetId}`;
+}
+
+function getTerminalElisionId(sourceCommitId: string): string {
+    return `${TERMINAL_ELISION_PREFIX}${sourceCommitId}`;
+}
+
+function isElidedNodeId(nodeId: string): boolean {
+    return nodeId.startsWith(BRIDGE_ELISION_PREFIX) || nodeId.startsWith(TERMINAL_ELISION_PREFIX);
+}
+
+interface ResolvedCommitParents {
+    bridgeTargets: string[];
+    resolvedParents: string[];
+    hasUnresolved: boolean;
+}
+
+function resolveCommitGraphParents(commit: JjLogEntry): ResolvedCommitParents {
+    const parentChangeIds = commit.parents.map((p) => p.change_id);
+    const parents = commit.nearest_visible_ancestors ?? parentChangeIds;
+    const directParents = new Set(parentChangeIds);
+    const bridgeTargets: string[] = [];
+    const seenBridges = new Set<string>();
+    const seenParents = new Set<string>();
+    const resolvedParents: string[] = [];
+
+    for (const p of parents) {
+        if (!directParents.has(p)) {
+            if (!seenBridges.has(p)) {
+                seenBridges.add(p);
+                bridgeTargets.push(p);
+            }
+            const bridgeId = getBridgeElisionId(commit.commit_id, p);
+            if (!seenParents.has(bridgeId)) {
+                seenParents.add(bridgeId);
+                resolvedParents.push(bridgeId);
+            }
+            continue;
+        }
+        if (!seenParents.has(p)) {
+            seenParents.add(p);
+            resolvedParents.push(p);
+        }
+    }
+
+    const hasUnresolved = commitHasUnresolvedParents(commit);
+    if (hasUnresolved) {
+        resolvedParents.push(getTerminalElisionId(commit.commit_id));
+    }
+
+    return { bridgeTargets, resolvedParents, hasUnresolved };
+}
+
 /**
  * Computes the graph layout using renderdag-ts.
  * We use a single coordinate system where each commit i spans one row with fractional links:
@@ -47,18 +113,30 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
     const headId = headLog ? headLog.change_id : '';
 
     const displayRows: GraphRow[] = [];
+    const commitParentsByCommitId = new Map<string, ResolvedCommitParents>();
 
     commits.forEach((commit) => {
         displayRows.push(commit);
 
-        const parentChangeIds = commit.parents.map((p) => p.change_id);
-        const parents = commit.nearest_visible_ancestors || parentChangeIds;
-        const directParents = new Set(parentChangeIds);
-        parents.forEach((p) => {
-            if (!directParents.has(p)) {
-                displayRows.push({ type: 'elision', targetId: p });
-            }
+        const meta = resolveCommitGraphParents(commit);
+        commitParentsByCommitId.set(commit.commit_id, meta);
+        meta.bridgeTargets.forEach((targetId) => {
+            displayRows.push({
+                type: 'elision',
+                kind: 'bridge',
+                id: getBridgeElisionId(commit.commit_id, targetId),
+                sourceCommitId: commit.commit_id,
+                targetId,
+            });
         });
+        if (meta.hasUnresolved) {
+            displayRows.push({
+                type: 'elision',
+                kind: 'terminal',
+                id: getTerminalElisionId(commit.commit_id),
+                sourceCommitId: commit.commit_id,
+            });
+        }
     });
 
     const renderer = new GraphRowRenderer<string>();
@@ -73,33 +151,34 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
         const nodeY = rowIndex;
         const linkY = rowIndex + 0.5;
 
-        const { changeId, renderParents, glyph, message, parents, directParents } = match(row)
-            .with({ type: 'elision' }, (elision) => ({
-                changeId: `elided-${elision.targetId}`,
+        const { changeId, renderParents, glyph, message, actualParents } = match(row)
+            .with({ type: 'elision', kind: 'bridge' }, (elision) => ({
+                changeId: elision.id,
                 renderParents: [{ type: 'Parent', id: elision.targetId }] as Ancestor<string>[],
                 glyph: '',
                 message: '',
-                parents: [elision.targetId],
-                directParents: new Set<string>(),
+                actualParents: [elision.targetId],
+            }))
+            .with({ type: 'elision', kind: 'terminal' }, (elision) => ({
+                changeId: elision.id,
+                renderParents: [] as Ancestor<string>[],
+                glyph: '',
+                message: '',
+                actualParents: [] as string[],
             }))
             .otherwise((commit) => {
-                const parentChangeIds = commit.parents.map((p) => p.change_id);
-                const parents = commit.nearest_visible_ancestors || parentChangeIds;
-                const directParents = new Set(parentChangeIds);
-                const renderParents = parents.map((p) => {
-                    if (!directParents.has(p)) {
-                        return { type: 'Parent', id: `elided-${p}` };
-                    }
-                    return { type: 'Parent', id: p };
-                }) as Ancestor<string>[];
+                const meta = commitParentsByCommitId.get(commit.commit_id) ?? resolveCommitGraphParents(commit);
+                const renderParents = meta.resolvedParents.map((id) => ({
+                    type: 'Parent',
+                    id,
+                })) as Ancestor<string>[];
 
                 return {
                     changeId: commit.change_id,
                     renderParents,
                     glyph: commit.change_id === headId ? '@' : '○',
                     message: commit.description || '',
-                    parents,
-                    directParents,
+                    actualParents: meta.resolvedParents,
                 };
             });
 
@@ -113,7 +192,9 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
         }
 
         if (isElisionRow(row)) {
-            // It's a synthetic elision row! Record its termination marker
+            if (row.kind === 'terminal') {
+                row.hasParallelLanes = activeEdges.some((ae) => ae.targetChangeId !== changeId);
+            }
             terminations.push({ x: nodeLane, y: nodeY });
         }
 
@@ -138,8 +219,10 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
         // 2. Process vertical segments through the node row (nodeY)
         activeEdges.forEach((ae) => {
             ae.edge.points.push({ type: 'node', x: ae.currentLane, y: nodeY });
-        }); // 3. Terminate edges that reached this node or continue if it's an elision
-        if (isElisionRow(row)) {
+        });
+
+        // 3. Terminate edges that reached this node or retarget bridge elisions
+        if (isElisionRow(row) && row.kind === 'bridge') {
             activeEdges.forEach((ae) => {
                 if (ae.targetChangeId === changeId) {
                     ae.targetChangeId = row.targetId;
@@ -151,8 +234,12 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
                 }
             });
         } else {
+            const markElided = isElisionRow(row);
             activeEdges = activeEdges.filter((ae) => {
                 if (ae.targetChangeId === changeId) {
+                    if (markElided) {
+                        ae.edge.isElided = true;
+                    }
                     if (ae.currentLane !== nodeLane) {
                         ae.edge.points.push({ type: 'node', x: nodeLane, y: nodeY });
                         ae.maxLane = Math.max(ae.maxLane, nodeLane);
@@ -190,13 +277,6 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
 
         // 5. Spawn new edges for parents (only for real commits!)
         if (!isElisionRow(row)) {
-            const actualParents = parents.map((p) => {
-                if (!directParents.has(p)) {
-                    return `elided-${p}`;
-                }
-                return p;
-            });
-
             actualParents.forEach((pId) => {
                 const pLane = nextActiveColumns.findIndex(
                     (col) =>
@@ -211,7 +291,7 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
                         id: `${changeId}->${pId}`,
                         type: 'parent',
                         color,
-                        isElided: pId.startsWith('elided-'),
+                        isElided: isElidedNodeId(pId),
                         points: [
                             { type: 'node', x: nodeLane, y: nodeY },
                             { type: 'link', x: nodeLane, y: linkY },
@@ -227,21 +307,6 @@ export function computeGraphLayout(commits: JjLogEntry[], themeName: string = 'd
                     });
                 }
             });
-        }
-
-        // 6. Handle elision trailing markers (anonymous roots)
-        if (parents.length === 0 && directParents.size > 0) {
-            edges.push({
-                id: `${changeId}->unresolved-elision`,
-                type: 'parent',
-                color: nodeColor,
-                isElided: true,
-                points: [
-                    { type: 'node', x: nodeLane, y: nodeY },
-                    { type: 'node', x: nodeLane, y: nodeY + 1 },
-                ],
-            });
-            terminations.push({ x: nodeLane, y: nodeY + 1 });
         }
     });
 

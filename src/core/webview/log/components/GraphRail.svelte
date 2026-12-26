@@ -209,7 +209,7 @@ const svgHeight = $derived(height + BOTTOM_PADDING);
             term.y >= rows.length
                 ? (rowOffsets[rows.length - 1] || 0) + lastRowOffset
                 : getLayoutRowPixelY({ type: 'node', x: term.x, y: term.y })}
-        <g transform={`translate(${mx}, ${my})`}>
+        <g data-termination="true" transform={`translate(${mx}, ${my})`}>
             <rect x="-5" y="-6" width="10" height="12" fill="var(--vscode-sideBar-background)" />
             <path
                 d="M -4,1 C -4,-2 -1,-2 0,0 C 1,2 4,2 4,-1"
