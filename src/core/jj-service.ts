@@ -40,7 +40,6 @@ import {
     BOOKMARK_SCHEMA,
     buildDiffFileSchema,
     buildLogTemplate,
-    CHANGE_ID_EXPR,
     LOG_ENTRY_SCHEMA,
     WORKSPACE_SCHEMA,
 } from './jj-template-builder';
@@ -937,6 +936,7 @@ export class JjService {
         const cloned = this._cloneLogEntry(entry);
         delete cloned.changes;
         delete cloned.nearest_visible_ancestors;
+        delete cloned.has_unresolved_parents;
         return cloned;
     }
 
@@ -1065,8 +1065,7 @@ export class JjService {
         const entries = this._parseJsonLines(output, this._schemas.logEntry, 'getLog');
 
         if (includeNearestVisibleAncestors) {
-            const visibleIds = new Set<string>(entries.map((e) => e.change_id));
-            await this._resolveNearestVisibleAncestors(entries, visibleIds, await searchSet);
+            await this._resolveNearestVisibleAncestors(entries, await searchSet);
         }
 
         if (
@@ -1129,44 +1128,120 @@ export class JjService {
 
     private async _resolveNearestVisibleAncestors(
         entries: JjLogEntry[],
-        visibleIds: Set<string>,
         requestedSearchSet: string | undefined,
     ): Promise<void> {
-        const searchSet = requestedSearchSet || JjService.FALLBACK_LOG_REVSET;
+        const searchSet = requestedSearchSet?.trim() || JjService.FALLBACK_LOG_REVSET;
+        const visibleByCommitId = new Map<string, string>(entries.map((e) => [e.commit_id, e.change_id]));
+        const parentQueryCache = new Map<string, Promise<string[] | undefined>>();
+
+        const queryVisibleAncestors = async (revset: string, label: string): Promise<string[]> => {
+            const output = await this.run('log', ['-r', revset, '--no-graph', '-T', 'commit_id ++ "\\n"'], {
+                useCachedSnapshot: true,
+                label,
+            });
+            const seen = new Set<string>();
+            const result: string[] = [];
+            for (const line of output.split('\n')) {
+                const commitId = line.trim();
+                if (!commitId) {
+                    continue;
+                }
+                const changeId = visibleByCommitId.get(commitId);
+                if (changeId && !seen.has(changeId)) {
+                    seen.add(changeId);
+                    result.push(changeId);
+                }
+            }
+            return result;
+        };
+
+        const fetchParentAncestors = (parentCommitId: string): Promise<string[] | undefined> => {
+            const cached = parentQueryCache.get(parentCommitId);
+            if (cached) {
+                return cached;
+            }
+            const promise = queryVisibleAncestors(
+                `heads(::commit_id("${parentCommitId}") & (\n${searchSet}\n))`,
+                `nearestAncestors:parent:${parentCommitId}`,
+            ).catch((e: unknown) => {
+                if (e instanceof JjOperationTimeoutError || this._disposed) {
+                    throw e;
+                }
+                this.logger.warn(`Warning: failed to fetch nearest ancestors for parent ${parentCommitId}: ${e}`);
+                return undefined;
+            });
+            parentQueryCache.set(parentCommitId, promise);
+            return promise;
+        };
+
+        const dedupe = (ids: readonly string[]): string[] => {
+            const seen = new Set<string>();
+            const result: string[] = [];
+            for (const id of ids) {
+                if (!seen.has(id)) {
+                    seen.add(id);
+                    result.push(id);
+                }
+            }
+            return result;
+        };
+
+        const resolveVisibleParentChangeId = (commitId: string, fallbackChangeId: string): string =>
+            visibleByCommitId.get(commitId) ?? fallbackChangeId;
 
         const followUps: Promise<void>[] = [];
         for (const entry of entries) {
-            const parentChangeIds = entry.parents.map((p) => p.change_id);
-            const hasMissingParents = parentChangeIds.some((p) => !visibleIds.has(p));
-            if (!hasMissingParents) {
-                entry.nearest_visible_ancestors = parentChangeIds;
+            const missingParents = entry.parents.filter((p) => !visibleByCommitId.has(p.commit_id));
+            if (missingParents.length === 0) {
+                entry.nearest_visible_ancestors = dedupe(
+                    entry.parents.map((p) => resolveVisibleParentChangeId(p.commit_id, p.change_id)),
+                );
+                entry.has_unresolved_parents = false;
                 continue;
             }
 
-            // Some parents are not in the current log slice. Find the nearest ones in the search set.
-            // We use the same change ID expression for the output to ensure consistency.
             followUps.push(
                 (async () => {
-                    try {
-                        const results = await this.run(
-                            'log',
-                            [
-                                '-r',
-                                `heads(::(${entry.change_id}-) & (${searchSet}))`,
-                                '--no-graph',
-                                '-T',
-                                `${CHANGE_ID_EXPR} ++ "\\n"`,
-                            ],
-                            { useCachedSnapshot: true, label: `nearestAncestors:${entry.change_id}` },
-                        );
-                        entry.nearest_visible_ancestors = results
-                            .split('\n')
-                            .map((l) => l.trim())
-                            .filter(Boolean);
-                    } catch (e) {
-                        this.logger.warn(`Warning: failed to fetch nearest ancestors for ${entry.change_id}: ${e}`);
-                        entry.nearest_visible_ancestors = [];
+                    const missingResults = await Promise.all(
+                        missingParents.map((p) => fetchParentAncestors(p.commit_id)),
+                    );
+                    const hasUnresolved = missingResults.some((res) => res === undefined || res.length === 0);
+                    const resolvedMissingIds = missingResults.flatMap((res) => res ?? []);
+
+                    if (entry.parents.length === 1) {
+                        entry.nearest_visible_ancestors = resolvedMissingIds;
+                        entry.has_unresolved_parents = hasUnresolved;
+                        return;
                     }
+
+                    const directVisibleIds = dedupe(
+                        entry.parents
+                            .filter((p) => visibleByCommitId.has(p.commit_id))
+                            .map((p) => resolveVisibleParentChangeId(p.commit_id, p.change_id)),
+                    );
+
+                    const candidates = dedupe([...directVisibleIds, ...resolvedMissingIds]);
+                    if (resolvedMissingIds.length === 0 || candidates.length <= 1) {
+                        entry.nearest_visible_ancestors = candidates;
+                        entry.has_unresolved_parents = hasUnresolved;
+                        return;
+                    }
+
+                    try {
+                        entry.nearest_visible_ancestors = await queryVisibleAncestors(
+                            `heads(::(commit_id("${entry.commit_id}")-) & (\n${searchSet}\n))`,
+                            `nearestAncestors:merge:${entry.commit_id}`,
+                        );
+                    } catch (e: unknown) {
+                        if (e instanceof JjOperationTimeoutError || this._disposed) {
+                            throw e;
+                        }
+                        this.logger.warn(
+                            `Warning: failed to fetch merged nearest ancestors for ${entry.commit_id}: ${e}`,
+                        );
+                        entry.nearest_visible_ancestors = candidates;
+                    }
+                    entry.has_unresolved_parents = hasUnresolved;
                 })(),
             );
         }

@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { ROOT_ID } from '../test-repo';
-import { ARTIFACT_DIR, expect, test, waitForScmReady } from './standalone-fixture';
+import { buildGraph, ROOT_ID } from '../test-repo';
+import { ARTIFACT_DIR, expect, StandaloneServer, test, waitForScmReady } from './standalone-fixture';
 
 test.describe('Standalone Web Log and Commit Details', () => {
     test('should display log graph, select commit, open commit details, and click file diff', async ({
@@ -346,5 +347,103 @@ test.describe('Standalone Web Log and Commit Details', () => {
         await page.screenshot({ path: path.join(ARTIFACT_DIR, 'root-commit-log-light.png') });
 
         expect(pageErrors).toEqual([]);
+    });
+
+    test('renders discontinuous branches with terminal elision markers instead of connecting them (#666)', async ({
+        page,
+        testRepo,
+    }) => {
+        const pageErrors: Error[] = [];
+        page.on('pageerror', (err) => {
+            if (err.message.includes('agentapi failed') || err.message.includes('agentapi binary not found')) {
+                return;
+            }
+            pageErrors.push(err);
+        });
+
+        const ids = await buildGraph(testRepo, [
+            { label: 'base', description: 'shared ancestor' },
+            { label: 'p1', parents: ['base'], description: 'chore: branch A base' },
+            { label: 'b1', parents: ['p1'], description: 'feat: branch A work' },
+            { label: 'p2', parents: ['base'], description: 'chore: branch B base' },
+            { label: 'b2', parents: ['p2'], description: 'feat: branch B work', isCurrentWorkingCopy: true },
+        ]);
+        const revset = `commit_id("${ids.b2.commitId}") | commit_id("${ids.p2.commitId}") | commit_id("${ids.b1.commitId}") | commit_id("${ids.p1.commitId}")`;
+        const server = new StandaloneServer(testRepo, {
+            prepareUserData: (userDataDir) => {
+                const jjConfigDir = path.join(userDataDir, 'jj');
+                fs.mkdirSync(jjConfigDir, { recursive: true });
+                fs.writeFileSync(path.join(jjConfigDir, 'config.toml'), `[revsets]\nlog = ${JSON.stringify(revset)}\n`);
+            },
+        });
+        try {
+            await server.start();
+            await page.goto(server.serverUrl);
+            await waitForScmReady(page);
+
+            const logPane = page.locator('[data-testid="log-pane"]');
+            const logContent = page.locator('[data-testid="log-content"]');
+            const commitRows = logContent.locator('.commit-row');
+            await expect(logPane).toBeVisible({ timeout: 10000 });
+            await expect(commitRows).toHaveCount(4, { timeout: 10000 });
+
+            const terminalRows = logContent.locator('[data-elision-kind="terminal"]');
+            await expect(terminalRows).toHaveCount(2);
+            await expect(logContent.locator('.elision-divider')).toHaveCount(1);
+
+            const terminationMarkers = logContent.locator('.graph-svg [data-termination="true"]');
+            await expect(terminationMarkers).toHaveCount(2);
+
+            // Verify non-vacuously that 4 edges exist, p2 sits above b1, the first termination marker
+            // sits strictly between p2 and b1, and no SVG edge connects p2 down to b1.
+            const geometry = await logContent.evaluate(
+                (root, params) => {
+                    const p2Node = root.querySelector(`.graph-svg g[data-commit-id="${params.p2CommitId}"]`);
+                    const b1Node = root.querySelector(`.graph-svg g[data-commit-id="${params.b1CommitId}"]`);
+                    const svg = root.querySelector('.graph-svg');
+                    if (!p2Node || !b1Node || !svg) {
+                        return null;
+                    }
+                    const svgRect = svg.getBoundingClientRect();
+                    const p2CenterY =
+                        p2Node.getBoundingClientRect().top + p2Node.getBoundingClientRect().height / 2 - svgRect.top;
+                    const b1CenterY =
+                        b1Node.getBoundingClientRect().top + b1Node.getBoundingClientRect().height / 2 - svgRect.top;
+
+                    const edgePaths = Array.from(root.querySelectorAll<SVGPathElement>('.graph-svg > path'));
+                    const hasConnectingEdge = edgePaths.some((el) => {
+                        const box = el.getBBox();
+                        return box.y <= p2CenterY + 2 && box.y + box.height >= b1CenterY - 2;
+                    });
+                    const termYs = Array.from(root.querySelectorAll('.graph-svg [data-termination="true"]')).map(
+                        (el) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - svgRect.top,
+                    );
+                    return { edgeCount: edgePaths.length, p2CenterY, b1CenterY, termYs, hasConnectingEdge };
+                },
+                { p2CommitId: ids.p2.commitId, b1CommitId: ids.b1.commitId },
+            );
+            expect(geometry).not.toBeNull();
+            if (!geometry) {
+                throw new Error('Expected graph geometry');
+            }
+            expect(geometry.edgeCount).toBe(4);
+            expect(geometry.p2CenterY).toBeLessThan(geometry.b1CenterY);
+            expect(geometry.termYs).toHaveLength(2);
+            expect(geometry.termYs[0]).toBeGreaterThan(geometry.p2CenterY);
+            expect(geometry.termYs[0]).toBeLessThan(geometry.b1CenterY);
+            expect(geometry.hasConnectingEdge).toBe(false);
+
+            await logPane.screenshot({ path: path.join(ARTIFACT_DIR, 'issue-666-after.png') });
+
+            await page.evaluate(async () => {
+                await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', 'pierre-light');
+            });
+            await expect(page.locator('html')).toHaveAttribute('data-theme', 'pierre-light');
+            await logPane.screenshot({ path: path.join(ARTIFACT_DIR, 'issue-666-after-light.png') });
+
+            expect(pageErrors).toEqual([]);
+        } finally {
+            await server.stop();
+        }
     });
 });

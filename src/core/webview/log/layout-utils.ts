@@ -16,12 +16,18 @@ import type { GraphLayout } from './graph-model';
 export function computeCompactRowMaxX(layout: GraphLayout): number[] {
     const rowMaxX = new Array(layout.height).fill(0);
 
-    // 1. Account for node positions
-    for (const { x, y } of layout.nodes) {
+    // 1. Account for node and termination positions
+    const recordPoint = ({ x, y }: { x: number; y: number }): void => {
         const rowIndex = Math.floor(y);
         if (rowIndex >= 0 && rowIndex < rowMaxX.length) {
             rowMaxX[rowIndex] = Math.max(rowMaxX[rowIndex], x);
         }
+    };
+    for (const node of layout.nodes) {
+        recordPoint(node);
+    }
+    for (const termination of layout.terminations ?? []) {
+        recordPoint(termination);
     }
 
     // 2. Account for edges passing through rows.

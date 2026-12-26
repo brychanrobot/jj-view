@@ -6,8 +6,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { JjService, NO_OP_LOGGER } from '../core/jj-service';
 import type { JjLogEntry } from '../core/jj-types';
-import { computeGraphLayout } from '../core/webview/log/graph-compute';
+import { BRIDGE_ELISION_PREFIX, computeGraphLayout, TERMINAL_ELISION_PREFIX } from '../core/webview/log/graph-compute';
 import { type GraphLayout, type GraphNode, isElisionRow } from '../core/webview/log/graph-model';
+import { computeCompactRowMaxX } from '../core/webview/log/layout-utils';
 import { buildGraph, TestRepo } from './test-repo';
 
 // Helper: ASCII renderer to verify layout against jj log output
@@ -46,8 +47,19 @@ function renderToAscii(
         const parts = e.id.split('->');
         const childId = parts[0];
         const parentId = parts[1];
-        const cleanChildId = childId.startsWith('elided-') ? childId.substring(7) : childId;
-        const cleanParentId = parentId.startsWith('elided-') ? parentId.substring(7) : parentId;
+        const stripElision = (id: string): string => {
+            if (id.startsWith(BRIDGE_ELISION_PREFIX)) {
+                const rest = id.slice(BRIDGE_ELISION_PREFIX.length);
+                const sep = rest.indexOf(':');
+                return sep >= 0 ? rest.slice(sep + 1) : rest;
+            }
+            if (id.startsWith(TERMINAL_ELISION_PREFIX)) {
+                return id.slice(TERMINAL_ELISION_PREFIX.length);
+            }
+            return id;
+        };
+        const cleanChildId = stripElision(childId);
+        const cleanParentId = stripElision(parentId);
 
         const childNode = nodesById.get(cleanChildId);
         const parentNode = nodesById.get(cleanParentId);
@@ -69,20 +81,19 @@ function renderToAscii(
     for (let i = 0; i < layout.rows.length; i++) {
         const row = layout.rows[i];
 
-        if ('type' in row && row.type === 'elision') {
+        if (isElisionRow(row)) {
             // 0. Elision Row (~)
             let lineStr = '';
             for (let x = 0; x < width; x++) {
                 let symbol = ' ';
-                const hasEdge = edgeRoutes.some((e) => {
-                    const isOurElision = e.isElided && e.y1 === i - 1 && (e.x1 === x || e.x2 === x);
-                    if (isOurElision) {
-                        symbol = '~';
-                        return true;
-                    }
-                    if (e.x1 === e.x2) {
-                        return e.x1 === x && e.y1 < i && e.y2 > i;
-                    } else {
+                const isTermination = (layout.terminations ?? []).some((t) => t.x === x && t.y === i);
+                if (isTermination) {
+                    symbol = '~';
+                } else {
+                    const hasEdge = edgeRoutes.some((e) => {
+                        if (e.x1 === e.x2) {
+                            return e.x1 === x && e.y1 < i && e.y2 > i;
+                        }
                         if (x === e.x1 && i < e.yBend && i > e.y1) {
                             return true;
                         }
@@ -90,10 +101,10 @@ function renderToAscii(
                             return true;
                         }
                         return false;
+                    });
+                    if (hasEdge) {
+                        symbol = '│';
                     }
-                });
-                if (hasEdge && symbol === ' ') {
-                    symbol = '│';
                 }
                 lineStr += symbol;
                 if (x < width - 1) {
@@ -116,7 +127,7 @@ function renderToAscii(
             let symbol = ' ';
             if (node.x === x) {
                 symbol = '○';
-                if ((log.nearest_visible_ancestors || log.parents).length === 0) {
+                if (log.is_root || log.is_immutable) {
                     symbol = '◆';
                 }
                 if (log.is_current_working_copy || log.change_id === headId) {
@@ -847,5 +858,223 @@ describe('Graph Layout Integration Tests (Real jj output)', () => {
         );
         expect(edge).toBeDefined();
         expect(edge?.isElided).toBe(true);
+    });
+
+    test('renders discontinuous branches with separate terminal elision rows (#666)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base' },
+            { label: 'p1', parents: ['base'], description: 'p1' },
+            { label: 'b1', parents: ['p1'], description: 'b1' },
+            { label: 'p2', parents: ['base'], description: 'p2' },
+            { label: 'b2', parents: ['p2'], description: 'b2', isCurrentWorkingCopy: true },
+        ]);
+
+        const logs = await jjService.getLog({
+            revision: `commit_id("${ids.b2.commitId}") | commit_id("${ids.p2.commitId}") | commit_id("${ids.b1.commitId}") | commit_id("${ids.p1.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const layout = computeGraphLayout(logs);
+
+        const p2Node = layout.nodes.find((n) => n.commitId === ids.p2.commitId);
+        const b1Node = layout.nodes.find((n) => n.commitId === ids.b1.commitId);
+        const p1Node = layout.nodes.find((n) => n.commitId === ids.p1.commitId);
+        expect(p2Node).toBeDefined();
+        expect(b1Node).toBeDefined();
+        expect(p1Node).toBeDefined();
+        if (!p2Node || !b1Node || !p1Node) {
+            throw new Error('Expected branch nodes');
+        }
+
+        // Terminal elision row sits between p2 and b1, and another at the bottom after p1
+        expect(b1Node.y).toBe(p2Node.y + 2);
+        const midRow = layout.rows[p2Node.y + 1];
+        const endRow = layout.rows[p1Node.y + 1];
+        expect(isElisionRow(midRow) && midRow.kind === 'terminal').toBe(true);
+        expect(isElisionRow(midRow) && midRow.kind === 'terminal' && midRow.hasParallelLanes).toBe(false);
+        expect(isElisionRow(endRow) && endRow.kind === 'terminal').toBe(true);
+        expect(isElisionRow(endRow) && endRow.kind === 'terminal' && endRow.hasParallelLanes).toBe(false);
+
+        // No edge connects p2 (or its terminal elision) to b1
+        const connectingEdge = layout.edges.find((e) => {
+            const startY = Math.floor(e.points[0].y);
+            const endY = Math.floor(e.points[e.points.length - 1].y);
+            return startY <= p2Node.y + 1 && endY >= b1Node.y;
+        });
+        expect(connectingEdge).toBeUndefined();
+
+        expect(layout.terminations).toEqual([
+            { x: p2Node.x, y: p2Node.y + 1 },
+            { x: p1Node.x, y: p1Node.y + 1 },
+        ]);
+    });
+
+    test('renders merge with 1 visible parent and 1 unresolved parent using parallel terminal elision (#666)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base' },
+            { label: 'p1', parents: ['base'], description: 'p1' },
+            { label: 'p2', parents: ['base'], description: 'p2' },
+            { label: 'm', parents: ['p1', 'p2'], description: 'merge', isCurrentWorkingCopy: true },
+        ]);
+
+        const logs = await jjService.getLog({
+            revision: `commit_id("${ids.m.commitId}") | commit_id("${ids.p1.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const layout = computeGraphLayout(logs);
+
+        const mNode = layout.nodes.find((n) => n.commitId === ids.m.commitId);
+        const p1Node = layout.nodes.find((n) => n.commitId === ids.p1.commitId);
+        expect(mNode).toBeDefined();
+        expect(p1Node).toBeDefined();
+        if (!mNode || !p1Node) {
+            throw new Error('Expected merge and parent nodes');
+        }
+
+        const termRow = layout.rows.find(
+            (r) => isElisionRow(r) && r.kind === 'terminal' && r.sourceCommitId === ids.m.commitId,
+        );
+        expect(termRow).toBeDefined();
+        if (!termRow || !isElisionRow(termRow) || termRow.kind !== 'terminal') {
+            throw new Error('Expected terminal elision row');
+        }
+        expect(termRow.hasParallelLanes).toBe(true);
+
+        const directEdge = layout.edges.find((e) => e.id === `${ids.m.changeId}->${ids.p1.changeId}`);
+        expect(directEdge).toBeDefined();
+        expect(directEdge?.isElided).toBe(false);
+        expect(directEdge?.points[0].x).toBe(0);
+        expect(directEdge?.points[directEdge.points.length - 1].x).toBe(0);
+
+        const termEdge = layout.edges.find((e) => e.id === `${ids.m.changeId}->elided-terminal:${ids.m.commitId}`);
+        expect(termEdge).toBeDefined();
+        expect(termEdge?.isElided).toBe(true);
+        const termY = layout.rows.findIndex((r) => isElisionRow(r) && r.sourceCommitId === ids.m.commitId);
+        expect(termEdge?.points[termEdge.points.length - 1]).toEqual({ type: 'node', x: 1, y: termY });
+        expect(layout.terminations).toContainEqual({ x: 1, y: termY });
+    });
+
+    test('gives distinct collision-free bridge IDs when two branches bridge to the same ancestor (#666)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base' },
+            { label: 'h1', parents: ['base'], description: 'h1' },
+            { label: 'b1', parents: ['h1'], description: 'b1' },
+            { label: 'h2', parents: ['base'], description: 'h2' },
+            { label: 'b2', parents: ['h2'], description: 'b2' },
+        ]);
+
+        const logs = await jjService.getLog({
+            revision: `commit_id("${ids.b2.commitId}") | commit_id("${ids.b1.commitId}") | commit_id("${ids.base.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const layout = computeGraphLayout(logs);
+
+        const bridgeRows = layout.rows.filter((r) => isElisionRow(r) && r.kind === 'bridge');
+        expect(bridgeRows).toHaveLength(2);
+        const bridgeIds = new Set(bridgeRows.map((r) => (isElisionRow(r) ? r.id : '')));
+        expect(bridgeIds.size).toBe(2);
+
+        const baseNode = layout.nodes.find((n) => n.commitId === ids.base.commitId);
+        expect(baseNode).toBeDefined();
+        const edgesToBase = layout.edges.filter((e) => e.isElided && e.points[e.points.length - 1].y === baseNode?.y);
+        expect(edgesToBase).toHaveLength(2);
+    });
+
+    test('preserves parallel lane across a mid-graph terminal elision row (#666)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', description: 'base' },
+            { label: 'p1', parents: ['base'], description: 'p1' },
+            { label: 'hiddenMid', parents: ['p1'], description: 'hidden mid' },
+            { label: 'p2', parents: ['base'], description: 'p2' },
+            { label: 'b2', parents: ['p2'], description: 'b2' },
+            { label: 'bridgeTop', parents: ['hiddenMid'], description: 'bridge top', isCurrentWorkingCopy: true },
+        ]);
+
+        const rawLogs = await jjService.getLog({
+            revision: `commit_id("${ids.bridgeTop.commitId}") | commit_id("${ids.b2.commitId}") | commit_id("${ids.p2.commitId}") | commit_id("${ids.p1.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const byId = new Map(rawLogs.map((l) => [l.commit_id, l]));
+        const logs = [ids.bridgeTop.commitId, ids.b2.commitId, ids.p2.commitId, ids.p1.commitId].map((id) => {
+            const entry = byId.get(id);
+            if (!entry) {
+                throw new Error(`Missing commit ${id}`);
+            }
+            return entry;
+        });
+        const layout = computeGraphLayout(logs);
+
+        const p2TermIndex = layout.rows.findIndex(
+            (r) => isElisionRow(r) && r.kind === 'terminal' && r.sourceCommitId === ids.p2.commitId,
+        );
+        const p1Node = layout.nodes.find((n) => n.commitId === ids.p1.commitId);
+        expect(p2TermIndex).toBeGreaterThan(-1);
+        expect(p1Node).toBeDefined();
+
+        const bridgeEdge = layout.edges.find(
+            (e) =>
+                e.id ===
+                `${ids.bridgeTop.changeId}->${BRIDGE_ELISION_PREFIX}${ids.bridgeTop.commitId}:${ids.p1.changeId}`,
+        );
+        expect(bridgeEdge).toBeDefined();
+        expect(bridgeEdge?.isElided).toBe(true);
+        const termRow = layout.rows[p2TermIndex];
+        if (!termRow || !isElisionRow(termRow) || termRow.kind !== 'terminal' || !bridgeEdge) {
+            throw new Error('Expected terminal elision row and bridge edge');
+        }
+        const ys = bridgeEdge.points.map((p) => p.y);
+        const spansAcross = Math.min(...ys) < p2TermIndex && Math.max(...ys) > p2TermIndex;
+        expect(spansAcross).toBe(true);
+        expect(termRow.hasParallelLanes).toBe(true);
+        expect(computeCompactRowMaxX(layout)[p2TermIndex]).toBeGreaterThanOrEqual(1);
+    });
+
+    test('handles root(), bridge+unresolved merge, and 2-unresolved merge cleanly (#666)', async () => {
+        const ids = await buildGraph(repo, [
+            { label: 'base', parents: ['root()'], description: 'base' },
+            { label: 'bridgeParent', parents: ['base'], description: 'bridge parent' },
+            { label: 'extRoot', parents: ['root()'], description: 'ext root' },
+            { label: 'extMissing', parents: ['extRoot'], description: 'ext missing' },
+            { label: 'mixMerge', parents: ['bridgeParent', 'extMissing'], description: 'mix merge' },
+            { label: 'u1', parents: ['root()'], description: 'u1' },
+            { label: 'u2', parents: ['root()'], description: 'u2' },
+            { label: 'bothUnresolved', parents: ['u1', 'u2'], description: 'both unresolved' },
+        ]);
+
+        // root() emits zero elision rows
+        const rootLogs = await jjService.getLog({ revision: 'root()', includeNearestVisibleAncestors: true });
+        const rootLayout = computeGraphLayout(rootLogs);
+        expect(rootLayout.rows.filter(isElisionRow)).toHaveLength(0);
+        expect(rootLayout.terminations).toHaveLength(0);
+
+        // Merge with 1 bridge ancestor + 1 unresolved parent emits 1 bridge + 1 terminal row
+        const mixLogs = await jjService.getLog({
+            revision: `commit_id("${ids.mixMerge.commitId}") | commit_id("${ids.base.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const mixLayout = computeGraphLayout(mixLogs);
+        const mixBridges = mixLayout.rows.filter(
+            (r) => isElisionRow(r) && r.kind === 'bridge' && r.sourceCommitId === ids.mixMerge.commitId,
+        );
+        const mixTerminals = mixLayout.rows.filter(
+            (r) => isElisionRow(r) && r.kind === 'terminal' && r.sourceCommitId === ids.mixMerge.commitId,
+        );
+        expect(mixBridges).toHaveLength(1);
+        expect(mixTerminals).toHaveLength(1);
+        expect(
+            mixTerminals[0] &&
+                isElisionRow(mixTerminals[0]) &&
+                mixTerminals[0].kind === 'terminal' &&
+                mixTerminals[0].hasParallelLanes,
+        ).toBe(true);
+
+        // Merge with 2 unresolved parents collapses to a single terminal elision row
+        const bothLogs = await jjService.getLog({
+            revision: `commit_id("${ids.bothUnresolved.commitId}")`,
+            includeNearestVisibleAncestors: true,
+        });
+        const bothLayout = computeGraphLayout(bothLogs);
+        const bothTerminals = bothLayout.rows.filter((r) => isElisionRow(r) && r.kind === 'terminal');
+        expect(bothTerminals).toHaveLength(1);
+        expect(bothLayout.terminations).toHaveLength(1);
     });
 });

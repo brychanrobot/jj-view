@@ -122,17 +122,19 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, 
 
     <!-- Commit List (Text) -->
     <div class="commit-list" role="listbox" aria-label={t('Commit List')}>
-        {#each displayRows as row, i (isElisionRow(row) ? `elision-${i}` : row.commit_id)}
+        {#each displayRows as row, i (isElisionRow(row) ? row.id : row.commit_id)}
             {@const isLastRow = i === displayRows.length - 1}
             {#if isElisionRow(row)}
                 {@const graphOffset = compactPaddingMap?.get(i) ?? graphAreaWidth}
                 {@const paddingLeft = graphOffset + COMMIT_ROW_PADDING_LEFT}
+                {@const showDivider = !isLastRow && !(row.kind === 'terminal' && row.hasParallelLanes)}
                 <div
                     role="presentation"
                     class="elision-row"
+                    data-elision-kind={row.kind}
                     style:padding-left={`${paddingLeft}px`}
                 >
-                    {#if !isLastRow}
+                    {#if showDivider}
                         <div class="elision-divider"></div>
                     {/if}
                 </div>
