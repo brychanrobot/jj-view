@@ -130,5 +130,6 @@
     "command.copyRemoteFileUrl.title": "Copier le lien du fichier distant",
     "viewsContainer.processMonitor.title": "Moniteur de processus JJ",
     "view.logView.name": "Journal JJ",
-    "view.processMonitorView.name": "Moniteur de processus JJ"
+    "view.processMonitorView.name": "Moniteur de processus JJ",
+    "config.operationUsername.description": "Nom d'utilisateur facultatif défini via JJ_OP_USERNAME pour les opérations jj exécutées par JJ View afin de les distinguer dans le journal des opérations. Laissez vide pour utiliser la valeur par défaut de Jujutsu."
 }

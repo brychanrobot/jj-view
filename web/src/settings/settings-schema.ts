@@ -262,6 +262,8 @@ export function getLocalizedSettingTitle(setting: SettingDefinition): string {
             return t('Suppress Git Colocation Warning');
         case 'binaryPath':
             return t('Binary Path');
+        case 'operationUsername':
+            return t('Operation Username');
         case 'workspacesLocation':
             return t('Workspaces Location');
         case 'openDiffOnClick':

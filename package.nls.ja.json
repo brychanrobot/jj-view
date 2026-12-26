@@ -130,5 +130,6 @@
     "command.copyRemoteFileUrl.title": "リモートファイルリンクをコピー",
     "viewsContainer.processMonitor.title": "JJ プロセスモニター",
     "view.logView.name": "JJ ログ",
-    "view.processMonitorView.name": "JJ プロセスモニター"
+    "view.processMonitorView.name": "JJ プロセスモニター",
+    "config.operationUsername.description": "JJ View が実行する jj 操作の操作ログで区別できるように、JJ_OP_USERNAME で設定する任意のユーザー名。空のままにすると Jujutsu のデフォルトを使用します。"
 }

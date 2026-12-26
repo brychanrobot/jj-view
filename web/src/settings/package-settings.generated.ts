@@ -319,6 +319,16 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         default: '',
     },
     {
+        key: 'operationUsername',
+        title: 'Operation Username',
+        description:
+            "Optional username set via JJ_OP_USERNAME for jj operations run by JJ View so they can be distinguished in the operation log. Leave empty to use Jujutsu's default.",
+        descriptionKey: 'config.operationUsername.description',
+        category: 'General',
+        type: 'string',
+        default: '',
+    },
+    {
         key: 'workspacesLocation',
         title: 'Workspaces Location',
         description:
