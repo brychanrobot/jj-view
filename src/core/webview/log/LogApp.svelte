@@ -226,6 +226,14 @@ function handleCommitHoverLeave(commitId: string): void {
     }
 }
 
+const pressedKeysAttr = $derived(
+    Object.entries(dragManager.pressedKeys)
+        .filter(([, pressed]) => pressed)
+        .map(([k]) => k)
+        .sort()
+        .join(','),
+);
+
 function handleScrollContainerMouseMove(e: MouseEvent): void {
     lastPointerPos = { x: e.clientX, y: e.clientY };
     if (dragManager.isDragging) {
@@ -539,6 +547,8 @@ function handleGraphAction(action: string, payload: ActionPayload) {
             <div
                 bind:this={overlayEl}
                 class="drag-preview-overlay"
+                data-active-modifier={dragManager.activeModifier.id}
+                data-pressed-keys={pressedKeysAttr}
                 style:left={`${overlayPos.left}px`}
                 style:top={`${overlayPos.top}px`}
             >

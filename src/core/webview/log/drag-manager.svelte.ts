@@ -151,10 +151,13 @@ export class DragManager {
         };
 
         const handlePointerUp = () => {
-            if (hasMovedPastThreshold && this.activeDragItem && this.activeDropTarget) {
-                this.onDropCallback?.(this.activeDragItem, this.activeDropTarget, this.activeModifier);
+            try {
+                if (hasMovedPastThreshold && this.activeDragItem && this.activeDropTarget) {
+                    this.onDropCallback?.(this.activeDragItem, this.activeDropTarget, this.activeModifier);
+                }
+            } finally {
+                cleanup();
             }
-            cleanup();
         };
 
         const handlePointerCancel = () => {
@@ -174,7 +177,7 @@ export class DragManager {
         };
 
         const handlePointerDown = (e: PointerEvent) => {
-            if (e.button !== 0) {
+            if (e.button !== 0 || e.isPrimary === false) {
                 return;
             }
             const target = e.target instanceof HTMLElement ? e.target : null;
@@ -191,6 +194,7 @@ export class DragManager {
                 return;
             }
 
+            this.activeCleanup?.();
             this.pressedKeys.shift = e.shiftKey;
 
             startX = e.clientX;

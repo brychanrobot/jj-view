@@ -368,10 +368,23 @@ export class DirectoryWatcher implements HostDisposable {
         this._subscription = undefined;
 
         if (sub) {
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
             try {
-                await Promise.race([sub.unsubscribe(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+                const unsubPromise = Promise.resolve(sub.unsubscribe());
+                unsubPromise.catch(() => {});
+                await Promise.race([
+                    unsubPromise,
+                    new Promise<void>((resolve) => {
+                        timeoutId = setTimeout(resolve, 2000);
+                        timeoutId.unref?.();
+                    }),
+                ]);
             } catch (err) {
                 this.logError(`[${this.name}] Failed to unsubscribe`, err);
+            } finally {
+                if (timeoutId !== undefined) {
+                    clearTimeout(timeoutId);
+                }
             }
         }
     }

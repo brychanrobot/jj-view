@@ -403,8 +403,10 @@ export async function rightClickAndSelect(page: Page, target: Locator, label: st
             throw new Error(`Ghost menu detected for ${label}`);
         }
 
-        // 3. Click it directly
+        // 3. Click it directly and verify the menu dismissed (use a generous timeout
+        // to avoid re-invoking non-idempotent commands during slow main-thread dismissals).
         await item.click();
+        await expect(menuContainer).toBeHidden({ timeout: 5000 });
     }, `Failed to execute "${label}" via context menu`).toPass({
         timeout: 30000,
         intervals: [100, 250, 500],
@@ -413,36 +415,96 @@ export async function rightClickAndSelect(page: Page, target: Locator, label: st
 }
 
 /**
- * Simulates a drag and drop action between two locators.
+ * Simulates a drag and drop action between two locators within the JJ Log webview.
  */
 export async function dragAndDrop(page: Page, options: { source: Locator; target: Locator; key?: string }) {
     const { source, target, key } = options;
-    await source.scrollIntoViewIfNeeded();
-    await target.scrollIntoViewIfNeeded();
+    const webview = await getLogWebview(page);
+    const overlay = webview.locator('.drag-preview-overlay');
 
-    const sourceBox = await source.boundingBox();
-    const targetBox = await target.boundingBox();
+    await expect(async () => {
+        let mouseDown = false;
+        let completed = false;
+        const pressedKeys: string[] = [];
 
-    if (!sourceBox) {
-        throw new Error('Could not get bounding box for source locator');
-    }
-    if (!targetBox) {
-        throw new Error('Could not get bounding box for target locator');
-    }
+        try {
+            await source.scrollIntoViewIfNeeded();
+            await target.scrollIntoViewIfNeeded();
 
-    const keys = key ? key.split('+') : [];
-    for (const k of keys) {
-        await page.keyboard.down(k);
-    }
-    await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, {
-        steps: 10,
+            const sourceBox = await source.boundingBox();
+            const targetBox = await target.boundingBox();
+            if (!sourceBox) {
+                throw new Error('Could not get bounding box for source locator');
+            }
+            if (!targetBox) {
+                throw new Error('Could not get bounding box for target locator');
+            }
+
+            // Start on the right side of .commit-desc when dragging a commit row to avoid
+            // .hover-actions buttons on the left and .pills-group controls on the right.
+            let startX = sourceBox.x + sourceBox.width / 2;
+            let startY = sourceBox.y + sourceBox.height / 2;
+            const desc = source.locator('.commit-desc').first();
+            if ((await desc.count()) > 0) {
+                const descBox = await desc.boundingBox();
+                if (descBox && descBox.width > 4 && descBox.height > 4) {
+                    startX = descBox.x + descBox.width * 0.75;
+                    startY = descBox.y + descBox.height / 2;
+                }
+            }
+
+            const targetX = targetBox.x + targetBox.width / 2;
+            const targetY = targetBox.y + targetBox.height / 2;
+            const thresholdY = targetY < startY ? startY - 12 : startY + 12;
+
+            await page.mouse.move(startX, startY);
+            await page.mouse.down();
+            mouseDown = true;
+
+            // Cross the 5px drag threshold first so the webview iframe has focus before pressing modifier keys.
+            await page.mouse.move(startX, thresholdY, { steps: 3 });
+            await expect(overlay).toBeVisible({ timeout: 2000 });
+
+            if (key) {
+                const keys = key.split('+');
+                for (const k of keys) {
+                    await page.keyboard.down(k);
+                    pressedKeys.push(k);
+                }
+                const expectedKeys = keys
+                    .map((k) => k.toLowerCase())
+                    .sort()
+                    .join(',');
+                await expect(overlay).toHaveAttribute('data-pressed-keys', expectedKeys, { timeout: 2000 });
+            }
+
+            await page.mouse.move(targetX, targetY, { steps: 10 });
+            await expect(target).toHaveAttribute('data-drop-target', 'true', { timeout: 2000 });
+
+            await page.mouse.up();
+            mouseDown = false;
+            completed = true;
+        } finally {
+            if (!completed && mouseDown) {
+                await page.keyboard.press('Escape').catch(() => {});
+                // Move off any [data-drop-change-id] row before releasing in case Escape missed the iframe.
+                await page.mouse.move(0, 0).catch(() => {});
+                await overlay.waitFor({ state: 'hidden', timeout: 1000 }).catch(() => {});
+            }
+            if (mouseDown) {
+                await page.mouse.up().catch(() => {});
+            }
+            for (const k of [...pressedKeys].reverse()) {
+                await page.keyboard.up(k).catch(() => {});
+            }
+        }
+    }, 'Failed to complete drag and drop').toPass({
+        timeout: 20000,
+        intervals: [200, 500],
     });
-    await page.mouse.up();
-    for (const k of keys.reverse()) {
-        await page.keyboard.up(k);
-    }
+
+    // Verify the drag overlay dismissed outside .toPass() so a slow unmount never re-fires the drop.
+    await expect(overlay).toBeHidden({ timeout: 5000 });
 }
 
 /**
@@ -816,9 +878,11 @@ export async function clickNotificationButton(page: Page, actionLabel: string) {
     const start = Date.now();
     await expect(async () => {
         const toast = page.locator('.notifications-toasts .notification-toast');
-        const button = toast.getByRole('button', { name: actionLabel });
+        const button = toast.getByRole('button', { name: actionLabel }).first();
         await expect(button).toBeVisible({ timeout: 2000 });
         await button.click();
+        // Generous timeout avoids double-clicking slow-dismissing actions while catching swallowed fade-in clicks.
+        await expect(button).toBeHidden({ timeout: 5000 });
     }, `Failed to click notification button "${actionLabel}"`).toPass({ timeout: 15000 });
     logPerf(`clickNotificationButton ${actionLabel}`, start);
 }

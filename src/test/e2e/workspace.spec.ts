@@ -112,15 +112,54 @@ test.describe('Workspace Management E2E', () => {
 
         await focusJJLog(page);
 
+        // Wait for the log webview to finish its initial render so iframe focus setup cannot
+        // blur-cancel the QuickInput opened by "Add Workspace".
+        const webview = await getLogWebview(page);
+        await expect(webview.locator('.commit-row').first()).toBeVisible({ timeout: 15000 });
+
+        let lastListWorkspacesError: unknown;
+        const hasWorkspace = (): boolean => {
+            try {
+                // Append a newline per working copy because jj log concatenates template output across commits.
+                const output = repo.getLog('all()', 'working_copies.map(|w| w.name() ++ "\\n").join("")');
+                lastListWorkspacesError = undefined;
+                return output
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .includes(workspaceName);
+            } catch (err: unknown) {
+                lastListWorkspacesError = err;
+                return false;
+            }
+        };
+
         // 1. Click Add Workspace and input name
         await expect(async () => {
+            if (hasWorkspace()) {
+                return;
+            }
             await clickLogTitleButton(page, 'Add Workspace');
             const input = await waitForQuickInput(page, 5000);
             await input.focus();
             await input.fill(workspaceName, { timeout: 2000 });
+            await expect(input).toHaveValue(workspaceName, { timeout: 2000 });
+            await expect(page.locator('.quick-input-widget .monaco-progress-container.active')).toBeHidden({
+                timeout: 3000,
+            });
             await input.press('Enter');
             await expect(input).toBeHidden({ timeout: 5000 });
-        }, 'Failed to add workspace via title bar').toPass({ timeout: 20000 });
+            await expect
+                .poll(
+                    hasWorkspace,
+                    lastListWorkspacesError instanceof Error
+                        ? {
+                              timeout: 10000,
+                              message: `Workspace "${workspaceName}" not found (last jj error: ${lastListWorkspacesError.message})`,
+                          }
+                        : { timeout: 10000 },
+                )
+                .toBe(true);
+        }, 'Failed to add workspace via title bar').toPass({ timeout: 30000 });
 
         // 3. Verify workspace pill appears in webview
         await waitForLogPill(page, workspaceName, 'workspace');

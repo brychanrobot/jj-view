@@ -635,15 +635,17 @@ export class VSCodeWorker {
             throw new Error('Active UI could not be dismissed during context reuse; forcing new launch');
         }
 
-        // 1. Update the settings first (under the new context/notifications config)
-        const startSettings = Date.now();
-        await this.updateSettings(context, extraSettings, showNotifications);
-        logPerf('reuseContext updateSettings', startSettings);
-
-        // 2. Update the environment variables dynamically
+        // 1. Update environment variables first so resetting binaryPath (and other settings)
+        // does not fire onDidChangeConfiguration while process.env.PATH/HOME still reflects
+        // the previous test's stripped environment (which would leak missing-binary toasts).
         const startEnv = Date.now();
         await this.updateEnvironment(context, extraEnv);
         logPerf('reuseContext updateEnvironment', startEnv);
+
+        // 2. Update the settings (under the restored environment and new notifications config)
+        const startSettings = Date.now();
+        await this.updateSettings(context, extraSettings, showNotifications);
+        logPerf('reuseContext updateSettings', startSettings);
 
         // 3. Update workspace folders to the new repo path
         const startWorkspace = Date.now();
@@ -1293,6 +1295,10 @@ export class VSCodeFixtureImpl implements VSCodeFixture {
                             await new Promise((resolve) => setTimeout(resolve, 50));
                         } catch {}
                     }
+
+                    try {
+                        await vscode.commands.executeCommand('notifications.clearAll');
+                    } catch {}
                 }).catch(() => {});
                 evaluatePromise.finally(() => {
                     evaluateDone = true;

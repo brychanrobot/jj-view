@@ -44,6 +44,9 @@ const isDragging = $derived(
         align-items: center;
         min-width: 22px;
         flex-shrink: 1;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
     }
 
     .draggable-bookmark.is-dragging {

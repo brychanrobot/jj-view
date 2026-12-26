@@ -634,13 +634,23 @@ export class NodeHostWatcher implements HostWatcher {
                     return;
                 }
                 unsubscribed = true;
+                let timeoutId: ReturnType<typeof setTimeout> | undefined;
                 try {
+                    const unsubPromise = Promise.resolve(subscription.unsubscribe());
+                    unsubPromise.catch(() => {});
                     await Promise.race([
-                        subscription.unsubscribe(),
-                        new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+                        unsubPromise,
+                        new Promise<void>((resolve) => {
+                            timeoutId = setTimeout(resolve, 2000);
+                            timeoutId.unref?.();
+                        }),
                     ]);
                 } catch {
                     // Ignore errors during unsubscribe
+                } finally {
+                    if (timeoutId !== undefined) {
+                        clearTimeout(timeoutId);
+                    }
                 }
             },
         };

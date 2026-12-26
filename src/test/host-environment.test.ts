@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { describe, expect, it, vi } from 'vitest';
+import { NodeHostSystem, NodeHostWatcher } from '../core/host/node-host-system';
 import type { JjRepository } from '../core/jj-repository';
 import { Uri } from '../core/uri-utils';
 import {
@@ -17,6 +18,7 @@ import {
     FakeHostStorage,
     FakeHostUi,
     FakeHostViews,
+    NOOP_HOST_WATCHER,
 } from './fake-host-environment';
 
 describe('FakeHostEnvironment', () => {
@@ -223,6 +225,18 @@ describe('FakeHostEnvironment', () => {
             expect(views.registeredViews.has('webview:view1')).toBe(true);
             d1.dispose();
             expect(views.registeredViews.has('webview:view1')).toBe(false);
+        });
+    });
+
+    describe('FakeHostEnvironment watcher defaults', () => {
+        it('defaults to NOOP_HOST_WATCHER unless NodeHostSystem is explicitly injected', async () => {
+            const defaultHost = new FakeHostEnvironment();
+            expect(defaultHost.system.watcher).toBe(NOOP_HOST_WATCHER);
+            const sub = await defaultHost.system.watcher.watch('/nonexistent/test/dir', () => {});
+            await expect(sub.unsubscribe()).resolves.toBeUndefined();
+
+            const realWatcherHost = new FakeHostEnvironment(new NodeHostSystem());
+            expect(realWatcherHost.system.watcher).toBeInstanceOf(NodeHostWatcher);
         });
     });
 

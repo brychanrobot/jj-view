@@ -32,12 +32,18 @@ import type {
     HostWorkspaceFoldersChangeEvent,
     MultiDiffResource,
 } from '../core/host/host-environment';
-import type { HostSystem } from '../core/host/host-system';
+import type { HostSystem, HostWatcher, WatcherSubscription } from '../core/host/host-system';
 import { NodeHostSystem } from '../core/host/node-host-system';
 import type { JjRepository } from '../core/jj-repository';
 import type { Uri } from '../core/uri-utils';
 import { NodeHostHttp } from '../utils/node-host-http';
 import type { LoggerChannel } from '../utils/output-channel';
+
+export const NOOP_HOST_WATCHER: HostWatcher = {
+    watch: async (): Promise<WatcherSubscription> => ({
+        unsubscribe: async () => {},
+    }),
+};
 
 export class FakeHostUi implements HostUi {
     public inputBoxResponses: (string | undefined)[] = [];
@@ -653,7 +659,7 @@ export class FakeHostEnvironment implements HostEnvironment {
         this.views = new FakeHostViews();
         this.workspace = new FakeHostWorkspace();
         this.extensions = new FakeHostExtensions();
-        this.system = system ?? new NodeHostSystem();
+        this.system = system ?? new NodeHostSystem({ watcher: NOOP_HOST_WATCHER });
     }
 }
 

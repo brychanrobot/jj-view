@@ -108,7 +108,12 @@ test.describe('Remote File Links in VS Code Editor Menus (#713)', () => {
             });
             const copyItem = menu.locator('.action-item', { hasText: 'Copy Remote File Link' }).first();
             await expect(copyItem).toBeVisible({ timeout: 1000 });
+            const rect = await copyItem.boundingBox();
+            if (!rect || rect.width === 0 || rect.height === 0) {
+                throw new Error('Ghost menu detected for Copy Remote File Link');
+            }
             await copyItem.click();
+            await expect(menu).toBeHidden({ timeout: 5000 });
         }).toPass({ timeout: 15000, intervals: [250, 500] });
 
         await expect

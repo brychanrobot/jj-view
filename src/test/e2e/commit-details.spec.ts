@@ -276,14 +276,29 @@ test.describe('Commit Details E2E', () => {
                 timeout: 15000,
             });
 
-            const details = await getDetailsWebview(page);
-
-            // Click on a file in the list to open a diff
-            const fileRow = details.locator('text=f.txt').first();
-            await fileRow.click();
-
-            // A diff tab should open with the filename
-            await waitForTab(page, /f\.txt/);
+            // Click on a file in the list to open a diff. Guard against OOPIF suspension hanging
+            // Playwright's click round-trip when the diff tab covers the details webview immediately.
+            const diffTab = page.getByRole('tab', { name: /f\.txt/ }).first();
+            let lastDiffClickError: unknown;
+            await expect(async () => {
+                if (!(await diffTab.isVisible())) {
+                    const currentDetails = await getDetailsWebview(page);
+                    const fileRow = currentDetails.locator('.file-row', { hasText: 'f.txt' }).first();
+                    await expect(fileRow).toBeVisible({ timeout: 2000 });
+                    try {
+                        await fileRow.click({ timeout: 3000 });
+                        lastDiffClickError = undefined;
+                    } catch (err: unknown) {
+                        lastDiffClickError = err;
+                    }
+                }
+                await expect(
+                    diffTab,
+                    lastDiffClickError instanceof Error
+                        ? `Diff tab did not open (last click error: ${lastDiffClickError.message})`
+                        : 'Diff tab did not open',
+                ).toBeVisible({ timeout: 3000 });
+            }, 'Failed to open file diff tab from commit details file list').toPass({ timeout: 15000 });
         });
 
         test('Open Multi-File Diff from button', async () => {
@@ -297,14 +312,29 @@ test.describe('Commit Details E2E', () => {
                 timeout: 15000,
             });
 
-            const details = await getDetailsWebview(page);
-
-            // Click the Multi-file Diff button
-            const multiDiffButton = details.locator('button', { hasText: 'Multi-file Diff' });
-            await multiDiffButton.click();
-
-            // A multi-file diff tab should open with the change ID prefix
-            await waitForTab(page, new RegExp(`^${shortId}`));
+            // Click the Multi-file Diff button. Guard against OOPIF suspension hanging the click
+            // once the multi-file diff tab opens in the same editor group.
+            const multiDiffTab = page.getByRole('tab', { name: new RegExp(`^${shortId}`) }).first();
+            let lastMultiDiffClickError: unknown;
+            await expect(async () => {
+                if (!(await multiDiffTab.isVisible())) {
+                    const currentDetails = await getDetailsWebview(page);
+                    const multiDiffButton = currentDetails.locator('button', { hasText: 'Multi-file Diff' });
+                    await expect(multiDiffButton).toBeVisible({ timeout: 2000 });
+                    try {
+                        await multiDiffButton.click({ timeout: 3000 });
+                        lastMultiDiffClickError = undefined;
+                    } catch (err: unknown) {
+                        lastMultiDiffClickError = err;
+                    }
+                }
+                await expect(
+                    multiDiffTab,
+                    lastMultiDiffClickError instanceof Error
+                        ? `Multi-file diff tab did not open (last click error: ${lastMultiDiffClickError.message})`
+                        : 'Multi-file diff tab did not open',
+                ).toBeVisible({ timeout: 3000 });
+            }, 'Failed to open multi-file diff tab from commit details').toPass({ timeout: 15000 });
         });
 
         test('Panel updates when clicking different commit', async () => {
