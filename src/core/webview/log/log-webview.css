@@ -4,6 +4,11 @@
  */
 
 html,
+body {
+    background-color: var(--vscode-sideBar-background);
+}
+
+html,
 body,
 #root {
     height: 100%;

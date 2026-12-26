@@ -18,22 +18,9 @@ body {
     /* Ensure content sits above but doesn't block graph unless necessary */
 }
 
-.commit-row:hover {
-    background-color: var(--vscode-list-hoverBackground);
-}
-
 .commit-row.working-copy {
     /* Optional: highlight working copy row slightly? */
     font-weight: bold;
-}
-
-/* Ensure actions are visible on hover */
-.hover-actions {
-    display: none;
-}
-
-.commit-row:hover .hover-actions {
-    display: flex !important;
 }
 
 .hover-actions vscode-button {

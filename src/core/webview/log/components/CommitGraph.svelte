@@ -28,6 +28,9 @@ interface Props {
     onAction: (action: string, payload: ActionPayload) => void;
     selectedCommitIds?: Set<string>;
     highlightedCommitId?: string;
+    hoveredCommitId?: string;
+    onCommitHoverEnter?: (commitId: string, clientX: number, clientY: number) => void;
+    onCommitHoverLeave?: (commitId: string) => void;
     minChangeIdLength: number;
     graphLabelAlignment?: string;
     theme?: string;
@@ -40,6 +43,9 @@ let {
     onAction,
     selectedCommitIds = new Set(),
     highlightedCommitId,
+    hoveredCommitId,
+    onCommitHoverEnter,
+    onCommitHoverLeave,
     minChangeIdLength,
     graphLabelAlignment = 'aligned',
     theme = 'default',
@@ -141,6 +147,7 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, 
             {:else}
                 {@const isSelected = selectedCommitIds.has(row.change_id)}
                 {@const isHighlighted = row.change_id === highlightedCommitId}
+                {@const isHovered = row.commit_id === hoveredCommitId}
                 {@const height = row.codeForgeChange ? ROW_HEIGHT_EXPANDED : ROW_HEIGHT_NORMAL}
                 {@const paddingLeft = compactPaddingMap?.get(i) ?? graphAreaWidth}
                 <div
@@ -163,6 +170,9 @@ const graphAreaWidth = $derived(computeGraphAreaWidth(layout.width, LANE_WIDTH, 
                         {onAction}
                         {isSelected}
                         {isHighlighted}
+                        {isHovered}
+                        onHoverEnter={onCommitHoverEnter}
+                        onHoverLeave={onCommitHoverLeave}
                         selectionCount={selectedCommitIds.size}
                         hasImmutableSelection={hasImmutable}
                         idDisplayLength={maxShortestIdLength}

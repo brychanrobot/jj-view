@@ -354,4 +354,125 @@ test.describe('Standalone Web Log Scrollbars (#397)', () => {
 
         expect(pageErrors).toEqual([]);
     });
+
+    test('syncs commit row hover on scroll, clears on exit/resize, and avoids stuck highlights (#597)', async ({
+        page,
+        server,
+        testRepo,
+    }) => {
+        const pageErrors = trackUnexpectedPageErrors(page);
+
+        testRepo.writeFile('base.txt', 'base\n');
+        testRepo.describe('feat: hover base commit');
+        testRepo.new();
+
+        for (let i = 1; i <= 30; i++) {
+            testRepo.writeFile('hover.txt', `rev ${i}\n`);
+            testRepo.describe(`feat: hover row ${i}`);
+            if (i < 30) {
+                testRepo.new();
+            }
+        }
+
+        await page.setViewportSize({ width: 1280, height: 500 });
+        await page.goto(server.serverUrl);
+        await waitForScmReady(page);
+
+        const logContent = page.locator('[data-testid="log-content"]');
+        const scrollContainer = logContent.locator('.scroll-container');
+        await expect(logContent.locator('.commit-row').first()).toBeVisible({ timeout: 15000 });
+        await expect.poll(async () => (await getLogScrollSnapshot(page)).containerScrollHeight).toBeGreaterThan(600);
+
+        const getHoverTokenBg = async (): Promise<string> =>
+            await page.evaluate(() => {
+                const probe = document.createElement('div');
+                probe.style.backgroundColor = 'var(--vscode-list-hoverBackground)';
+                document.body.appendChild(probe);
+                try {
+                    return getComputedStyle(probe).backgroundColor;
+                } finally {
+                    probe.remove();
+                }
+            });
+
+        const checkHoverBehavior = async (): Promise<void> => {
+            const expectedHoverBg = await getHoverTokenBg();
+            expect(expectedHoverBg).not.toBe('rgba(0, 0, 0, 0)');
+
+            const firstRow = logContent.locator('.commit-row').first();
+            const firstCommitId = await firstRow.getAttribute('data-commit-id');
+            expect(firstCommitId).toBeTruthy();
+
+            // Hover upper row (keep mouse over it)
+            const firstBox = await firstRow.boundingBox();
+            expect(firstBox).not.toBeNull();
+            const hoverX = (firstBox?.x ?? 0) + 120;
+            const hoverY = (firstBox?.y ?? 0) + (firstBox?.height ?? 0) / 2;
+            await page.mouse.move(hoverX, hoverY);
+
+            await expect(logContent.locator('.commit-row[data-hovered="true"]')).toHaveCount(1);
+            await expect(firstRow).toHaveAttribute('data-hovered', 'true');
+            await expect(firstRow.locator('.hover-actions')).toBeVisible();
+            await expect
+                .poll(async () => await firstRow.evaluate((el) => getComputedStyle(el).backgroundColor))
+                .toBe(expectedHoverBg);
+
+            // Issue a single wheel scroll while keeping the mouse stationary; hover must transfer to the new row
+            await page.mouse.wheel(0, 220);
+            await expect.poll(async () => (await getLogScrollSnapshot(page)).containerScrollTop).toBeGreaterThan(100);
+
+            await expect(firstRow).toHaveAttribute('data-hovered', 'false');
+            const activeHovered = logContent.locator('.commit-row[data-hovered="true"]');
+            await expect(activeHovered).toHaveCount(1);
+            const prevHoveredId = await activeHovered.first().getAttribute('data-commit-id');
+            expect(prevHoveredId).toBeTruthy();
+            expect(prevHoveredId).not.toBe(firstCommitId);
+            await expect
+                .poll(async () => await activeHovered.first().evaluate((el) => getComputedStyle(el).backgroundColor))
+                .toBe(expectedHoverBg);
+
+            // Move mouse to header and verify hover state and painted background both clear
+            const headerBox = await page.locator('[data-testid="log-header"]').boundingBox();
+            expect(headerBox).not.toBeNull();
+            await page.mouse.move((headerBox?.x ?? 0) + 40, (headerBox?.y ?? 0) + (headerBox?.height ?? 0) / 2);
+
+            await expect(logContent.locator('.commit-row[data-hovered="true"]')).toHaveCount(0);
+            const clearedBg = await logContent
+                .locator(`.commit-row[data-commit-id="${prevHoveredId}"]`)
+                .evaluate((el) => getComputedStyle(el).backgroundColor);
+            expect(clearedBg).toBe('rgba(0, 0, 0, 0)');
+
+            // Reset scroll to top before resize check
+            await scrollContainer.evaluate((el) => {
+                el.scrollTop = 0;
+            });
+            await expect.poll(async () => (await getLogScrollSnapshot(page)).containerScrollTop).toBe(0);
+        };
+
+        await checkHoverBehavior();
+
+        // Hover a row near the bottom of .scroll-container, then shrink viewport height so pointer exits container
+        const scBox = await scrollContainer.boundingBox();
+        expect(scBox).not.toBeNull();
+        const bottomTargetY = (scBox?.y ?? 0) + (scBox?.height ?? 0) - 20;
+        const bottomTargetX = (scBox?.x ?? 0) + 120;
+        await page.mouse.move(bottomTargetX, bottomTargetY);
+        await expect(logContent.locator('.commit-row[data-hovered="true"]')).toHaveCount(1);
+
+        await page.setViewportSize({ width: 1280, height: 260 });
+        await expect
+            .poll(async () => (await scrollContainer.boundingBox())?.height ?? 999)
+            .toBeLessThan(bottomTargetY - (scBox?.y ?? 0));
+        await expect(logContent.locator('.commit-row[data-hovered="true"]')).toHaveCount(0);
+
+        // Restore viewport, switch to light theme, and re-verify
+        await page.setViewportSize({ width: 1280, height: 500 });
+        await page.evaluate(async () => {
+            await window.__JJ_VIEW_ENV__?.config.update?.('appearance.theme', 'pierre-light');
+        });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'pierre-light');
+        await checkHoverBehavior();
+
+        expect(pageErrors).toEqual([]);
+    });
 });

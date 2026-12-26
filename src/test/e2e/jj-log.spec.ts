@@ -796,6 +796,23 @@ test.describe('JJ Log Pane E2E', () => {
 
             const initialTelemetry = await getLogScrollTelemetry(webview);
             expectSingleVerticalLogScrollbar(initialTelemetry);
+            const darkBgMatch = await webview.evaluate(() => {
+                const probe = document.createElement('div');
+                probe.style.backgroundColor = 'var(--vscode-sideBar-background)';
+                document.body.appendChild(probe);
+                try {
+                    return {
+                        htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+                        bodyBg: getComputedStyle(document.body).backgroundColor,
+                        sidebarBg: getComputedStyle(probe).backgroundColor,
+                    };
+                } finally {
+                    probe.remove();
+                }
+            });
+            expect(darkBgMatch.sidebarBg).not.toBe('rgba(0, 0, 0, 0)');
+            expect(darkBgMatch.htmlBg).toBe(darkBgMatch.sidebarBg);
+            expect(darkBgMatch.bodyBg).toBe(darkBgMatch.sidebarBg);
 
             // Scroll via mouse wheel and verify strictly .scroll-container scrolls to bottom without outer scroll
             const scrollContainer = webview.locator('.scroll-container');
@@ -842,6 +859,23 @@ test.describe('JJ Log Pane E2E', () => {
 
             const lightTelemetry = await getLogScrollTelemetry(webview);
             expectSingleVerticalLogScrollbar(lightTelemetry);
+            const lightBgMatch = await webview.evaluate(() => {
+                const probe = document.createElement('div');
+                probe.style.backgroundColor = 'var(--vscode-sideBar-background)';
+                document.body.appendChild(probe);
+                try {
+                    return {
+                        htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+                        bodyBg: getComputedStyle(document.body).backgroundColor,
+                        sidebarBg: getComputedStyle(probe).backgroundColor,
+                    };
+                } finally {
+                    probe.remove();
+                }
+            });
+            expect(lightBgMatch.sidebarBg).not.toBe('rgba(0, 0, 0, 0)');
+            expect(lightBgMatch.htmlBg).toBe(lightBgMatch.sidebarBg);
+            expect(lightBgMatch.bodyBg).toBe(lightBgMatch.sidebarBg);
         } finally {
             await restoreScrollTestState(vscode, repo, {
                 activePage,
