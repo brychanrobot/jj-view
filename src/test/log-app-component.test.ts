@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
 import Module from 'node:module';
 import * as os from 'node:os';
@@ -21,7 +22,7 @@ import { Uri } from '../core/uri-utils';
 import { MockWebviewTransport } from '../core/webview/transport/mock-transport';
 import type { WebviewTransport } from '../core/webview/transport/types';
 import { FakeHostEnvironment } from './fake-host-environment';
-import { ROOT_ID, TestRepo } from './test-repo';
+import { buildGraph, ROOT_ID, TestRepo } from './test-repo';
 import { createMockLogOutputChannel } from './test-utils';
 
 function createTestBridge(handler: (message: unknown) => Promise<unknown> | unknown): {
@@ -396,6 +397,344 @@ describe('LogApp Client Component Lifecycle with LogViewController', () => {
             controller?.dispose();
             await validJjRepo?.dispose();
             await validRepo?.dispose();
+            target.remove();
+        }
+    });
+
+    it('lifts hover state by commit_id, distinguishes divergent copies, syncs on scroll, and clears on exit (#597)', async () => {
+        const target = document.createElement('div');
+        document.body.appendChild(target);
+
+        let testRepo: TestRepo | undefined;
+        let jjRepo: JjRepository | undefined;
+        let controller: LogViewController | undefined;
+        let unmountApp: (() => void) | undefined;
+
+        const originalElementFromPointDescriptor = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+        const originalHiddenDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden');
+        const originalRafDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+        const originalCancelRafDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+        const originalResizeObserverDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver');
+
+        const bridge = createTestBridge(async (msg) => {
+            if (controller) {
+                await controller.handleMessage(msg);
+            }
+        });
+
+        try {
+            testRepo = new TestRepo();
+            testRepo.init();
+            const nodes = await buildGraph(testRepo, [
+                { label: 'base', description: 'feat: base commit' },
+                { label: 'divTarget', parents: ['base'], description: 'feat: divergent one' },
+            ]);
+            testRepo.describe('feat: divergent copy A', nodes.divTarget.changeId);
+            const prevOpId = cp
+                .execFileSync('jj', ['--no-pager', 'op', 'log', '--no-graph', '-n', '2', '-T', 'id ++ "\\n"'], {
+                    cwd: testRepo.path,
+                    encoding: 'utf8',
+                })
+                .trim()
+                .split('\n')[1];
+            cp.execFileSync(
+                'jj',
+                [
+                    '--no-pager',
+                    '--at-op',
+                    prevOpId,
+                    'describe',
+                    '-r',
+                    nodes.divTarget.changeId,
+                    '-m',
+                    'feat: divergent copy B',
+                ],
+                { cwd: testRepo.path },
+            );
+            testRepo.config('revsets.log', 'all()');
+
+            const pendingRafs = new Map<number, FrameRequestCallback>();
+            let nextRafId = 1;
+            Object.defineProperty(globalThis, 'requestAnimationFrame', {
+                configurable: true,
+                writable: true,
+                value: (cb: FrameRequestCallback): number => {
+                    const id = nextRafId++;
+                    pendingRafs.set(id, cb);
+                    return id;
+                },
+            });
+            Object.defineProperty(globalThis, 'cancelAnimationFrame', {
+                configurable: true,
+                writable: true,
+                value: (id: number): void => {
+                    pendingRafs.delete(id);
+                },
+            });
+            const flushRafs = (): void => {
+                const callbacks = Array.from(pendingRafs.values());
+                pendingRafs.clear();
+                for (const cb of callbacks) {
+                    cb(performance.now());
+                }
+            };
+
+            const resizeCallbacks: ResizeObserverCallback[] = [];
+            let disconnectCount = 0;
+            class MockResizeObserver {
+                constructor(callback: ResizeObserverCallback) {
+                    resizeCallbacks.push(callback);
+                }
+                observe(): void {}
+                unobserve(): void {}
+                disconnect(): void {
+                    disconnectCount++;
+                }
+            }
+            Object.defineProperty(globalThis, 'ResizeObserver', {
+                configurable: true,
+                writable: true,
+                value: MockResizeObserver,
+            });
+
+            const noopWatcher: HostWatcher = {
+                watch: async () => ({ unsubscribe: async () => {} }),
+            };
+            const fakeHost = new FakeHostEnvironment(new NodeHostSystem({ watcher: noopWatcher }));
+            const registry = new CodeForgeRegistry();
+            const outputChannel = createMockLogOutputChannel({
+                appendLine: () => {},
+            });
+
+            jjRepo = new JjRepository(
+                Uri.file(testRepo.path),
+                path.join(testRepo.path, '.jj', 'repo'),
+                registry,
+                outputChannel,
+                fakeHost,
+            );
+            await jjRepo.watcher.dispose();
+            await jjRepo.activeRefresh;
+
+            controller = new LogViewController(jjRepo, fakeHost, {
+                messenger: bridge.messenger,
+                logger: outputChannel,
+            });
+
+            unmountApp = clientMod.mountLogApp(target, bridge.transport);
+
+            await expect.poll(() => target.textContent ?? '').toContain('feat: divergent copy A');
+            await expect.poll(() => target.textContent ?? '').toContain('feat: divergent copy B');
+            await expect.poll(() => resizeCallbacks.length).toBeGreaterThanOrEqual(1);
+
+            const rows = Array.from(target.querySelectorAll<HTMLElement>('.commit-row'));
+            const divRowA = rows.find((el) => el.textContent?.includes('feat: divergent copy A'));
+            const divRowB = rows.find((el) => el.textContent?.includes('feat: divergent copy B'));
+            const baseRow = rows.find((el) => el.textContent?.includes('feat: base commit'));
+            const scrollContainer = target.querySelector<HTMLElement>('.scroll-container');
+            expect(divRowA).toBeDefined();
+            expect(divRowB).toBeDefined();
+            expect(baseRow).toBeDefined();
+            expect(scrollContainer).not.toBeNull();
+            if (!divRowA || !divRowB || !baseRow || !scrollContainer) {
+                throw new Error('Expected divergent rows, base row, and scroll container to be rendered');
+            }
+
+            const commitIdA = divRowA.getAttribute('data-commit-id');
+            const commitIdB = divRowB.getAttribute('data-commit-id');
+            expect(commitIdA).toBeTruthy();
+            expect(commitIdB).toBeTruthy();
+            expect(commitIdA).not.toBe(commitIdB);
+            expect(divRowA.getAttribute('data-change-id')?.split('/')[0]).toBe(
+                divRowB.getAttribute('data-change-id')?.split('/')[0],
+            );
+
+            // 1. Hovering divergent copy A highlights ONLY copy A (not copy B) and shows .hover-actions
+            divRowA.dispatchEvent(new MouseEvent('mouseenter', { clientX: 50, clientY: 20, bubbles: false }));
+            await expect.poll(() => target.querySelectorAll('.commit-row[data-hovered="true"]').length).toBe(1);
+            expect(divRowA.getAttribute('data-hovered')).toBe('true');
+            expect(divRowB.getAttribute('data-hovered')).toBe('false');
+            expect(divRowA.querySelector('.hover-actions')).not.toBeNull();
+            expect(divRowB.querySelector('.hover-actions')).toBeNull();
+
+            // 2. Hovering divergent copy B moves single hover strictly to copy B
+            divRowB.dispatchEvent(new MouseEvent('mouseenter', { clientX: 50, clientY: 48, bubbles: false }));
+            await expect.poll(() => divRowB.getAttribute('data-hovered')).toBe('true');
+            expect(target.querySelectorAll('.commit-row[data-hovered="true"]')).toHaveLength(1);
+            expect(divRowA.getAttribute('data-hovered')).toBe('false');
+
+            // 3. rAF-throttled scroll sync + ResizeObserver shrink clears hover AND lastPointerPos
+            let currentHeight = 200;
+            Object.defineProperties(scrollContainer, {
+                clientLeft: { configurable: true, get: () => 0 },
+                clientTop: { configurable: true, get: () => 0 },
+                clientWidth: { configurable: true, get: () => 400 },
+                clientHeight: { configurable: true, get: () => currentHeight },
+            });
+            scrollContainer.getBoundingClientRect = () => ({
+                left: 0,
+                top: 0,
+                right: 400,
+                bottom: currentHeight,
+                width: 400,
+                height: currentHeight,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+            });
+
+            let hitElement: Element | null = baseRow;
+            Object.defineProperty(document, 'elementFromPoint', {
+                configurable: true,
+                writable: true,
+                value: () => hitElement,
+            });
+
+            divRowA.dispatchEvent(new MouseEvent('mousemove', { clientX: 60, clientY: 120, bubbles: true }));
+            await expect.poll(() => divRowA.getAttribute('data-hovered')).toBe('true');
+
+            // Coalesce multiple scroll events into a single rAF callback
+            scrollContainer.dispatchEvent(new Event('scroll'));
+            scrollContainer.dispatchEvent(new Event('scroll'));
+            expect(pendingRafs.size).toBe(1);
+            flushRafs();
+            await expect.poll(() => baseRow.getAttribute('data-hovered')).toBe('true');
+            expect(divRowA.getAttribute('data-hovered')).toBe('false');
+            expect(target.querySelectorAll('.commit-row[data-hovered="true"]')).toHaveLength(1);
+
+            // Scroll when elementFromPoint returns null clears hover
+            hitElement = null;
+            scrollContainer.dispatchEvent(new Event('scroll'));
+            flushRafs();
+            await expect.poll(() => target.querySelectorAll('.commit-row[data-hovered="true"]').length).toBe(0);
+
+            // ResizeObserver callback shrinks container so lastPointerPos.y (120) falls outside clientHeight (80);
+            // expanding back to 200 and scrolling must NOT resurrect stale hover.
+            hitElement = baseRow;
+            divRowA.dispatchEvent(new MouseEvent('mousemove', { clientX: 60, clientY: 120, bubbles: true }));
+            await expect.poll(() => divRowA.getAttribute('data-hovered')).toBe('true');
+            currentHeight = 80;
+            const latestResizeCb = resizeCallbacks[resizeCallbacks.length - 1];
+            expect(latestResizeCb).toBeDefined();
+            latestResizeCb?.([], new MockResizeObserver(() => {}));
+            expect(pendingRafs.size).toBe(1);
+            flushRafs();
+            await expect.poll(() => target.querySelectorAll('.commit-row[data-hovered="true"]').length).toBe(0);
+            currentHeight = 200;
+            scrollContainer.dispatchEvent(new Event('scroll'));
+            flushRafs();
+            expect(target.querySelectorAll('.commit-row[data-hovered="true"]')).toHaveLength(0);
+
+            // 4. Exit events cancel pending rAF AND clear lastPointerPos so subsequent scroll cannot resurrect hover
+            const exitCases: Array<{ name: string; trigger: () => void }> = [
+                { name: 'window blur', trigger: () => window.dispatchEvent(new Event('blur')) },
+                { name: 'document mouseleave', trigger: () => document.dispatchEvent(new MouseEvent('mouseleave')) },
+                {
+                    name: 'scrollContainer mouseleave',
+                    trigger: () => scrollContainer.dispatchEvent(new MouseEvent('mouseleave')),
+                },
+                {
+                    name: 'visibilitychange hidden',
+                    trigger: () => {
+                        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+                        document.dispatchEvent(new Event('visibilitychange'));
+                    },
+                },
+            ];
+            for (const exitCase of exitCases) {
+                Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+                divRowA.dispatchEvent(new MouseEvent('mouseenter', { clientX: 50, clientY: 20, bubbles: false }));
+                await expect.poll(() => divRowA.getAttribute('data-hovered')).toBe('true');
+                scrollContainer.dispatchEvent(new Event('scroll'));
+                expect(pendingRafs.size).toBe(1);
+                exitCase.trigger();
+                expect(pendingRafs.size, exitCase.name).toBe(0);
+                await expect.poll(() => target.querySelectorAll('.commit-row[data-hovered="true"]').length).toBe(0);
+                scrollContainer.dispatchEvent(new Event('scroll'));
+                flushRafs();
+                expect(target.querySelectorAll('.commit-row[data-hovered="true"]'), exitCase.name).toHaveLength(0);
+            }
+
+            // visibilitychange with hidden === false must NOT clear hover
+            Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+            divRowA.dispatchEvent(new MouseEvent('mouseenter', { clientX: 50, clientY: 20, bubbles: false }));
+            await expect.poll(() => divRowA.getAttribute('data-hovered')).toBe('true');
+            document.dispatchEvent(new Event('visibilitychange'));
+            expect(divRowA.getAttribute('data-hovered')).toBe('true');
+
+            // 5. Drag start clears hover and cancels pending rAF; Escape re-syncs from lastPointerPos
+            scrollContainer.dispatchEvent(new Event('scroll'));
+            expect(pendingRafs.size).toBe(1);
+            divRowA.dispatchEvent(
+                new MouseEvent('pointerdown', { button: 0, clientX: 50, clientY: 20, bubbles: true }),
+            );
+            window.dispatchEvent(new MouseEvent('pointermove', { clientX: 60, clientY: 20, bubbles: true }));
+            await expect.poll(() => target.querySelectorAll('.commit-row[data-hovered="true"]').length).toBe(0);
+            expect(pendingRafs.size).toBe(0);
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await expect.poll(() => pendingRafs.size).toBeGreaterThanOrEqual(1);
+            flushRafs();
+            await expect.poll(() => baseRow.getAttribute('data-hovered')).toBe('true');
+
+            // 6. update RPC removing the hovered commit prunes hoveredCommitId and schedules re-sync
+            const updatedBaseCommit = controller.commits.find((c) => c.description.includes('feat: base commit'));
+            expect(updatedBaseCommit).toBeDefined();
+            if (!updatedBaseCommit) {
+                throw new Error('Expected base commit in controller.commits');
+            }
+            bridge.messenger.postMessage({
+                type: 'update',
+                payload: {
+                    commits: [
+                        {
+                            ...updatedBaseCommit,
+                            commit_id: 'f'.repeat(40),
+                            description: 'feat: replaced base commit',
+                        },
+                    ],
+                    hasRepository: true,
+                },
+            });
+            await expect.poll(() => target.textContent ?? '').toContain('feat: replaced base commit');
+            expect(pendingRafs.size).toBeGreaterThanOrEqual(1);
+            hitElement = null;
+            flushRafs();
+            await expect.poll(() => target.querySelectorAll('.commit-row[data-hovered="true"]').length).toBe(0);
+
+            unmountApp();
+            unmountApp = undefined;
+            expect(disconnectCount).toBeGreaterThanOrEqual(1);
+        } finally {
+            if (originalRafDescriptor) {
+                Object.defineProperty(globalThis, 'requestAnimationFrame', originalRafDescriptor);
+            } else {
+                Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+            }
+            if (originalCancelRafDescriptor) {
+                Object.defineProperty(globalThis, 'cancelAnimationFrame', originalCancelRafDescriptor);
+            } else {
+                Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+            }
+            if (originalResizeObserverDescriptor) {
+                Object.defineProperty(globalThis, 'ResizeObserver', originalResizeObserverDescriptor);
+            } else {
+                Reflect.deleteProperty(globalThis, 'ResizeObserver');
+            }
+            if (originalElementFromPointDescriptor) {
+                Object.defineProperty(document, 'elementFromPoint', originalElementFromPointDescriptor);
+            } else {
+                Reflect.deleteProperty(document, 'elementFromPoint');
+            }
+            if (originalHiddenDescriptor) {
+                Object.defineProperty(document, 'hidden', originalHiddenDescriptor);
+            } else {
+                Reflect.deleteProperty(document, 'hidden');
+            }
+            unmountApp?.();
+            bridge.dispose();
+            controller?.dispose();
+            await jjRepo?.dispose();
+            await testRepo?.dispose();
             target.remove();
         }
     });

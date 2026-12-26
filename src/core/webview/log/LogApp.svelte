@@ -44,6 +44,10 @@ let hasRepository = $state(initialState?.hasRepository ?? true);
 // svelte-ignore state_referenced_locally
 let errorMessage = $state<string | undefined>(initialState?.errorMessage);
 let selectedCommitIds = $state<Set<string>>(new Set());
+let hoveredCommitId = $state<string | undefined>(undefined);
+let scrollContainerEl = $state<HTMLElement | null>(null);
+let lastPointerPos: { x: number; y: number } | undefined;
+let hoverSyncRafId: number | undefined;
 let rawHighlightQuery = $state<string | undefined>(undefined);
 const highlightedCommit = $derived(findMatchingCommit(commits, rawHighlightQuery));
 const highlightedCommitId = $derived(highlightedCommit?.change_id);
@@ -147,13 +151,136 @@ const dragManager = new DragManager((item, target, modifier) => {
     }
 });
 
+function cancelPendingHoverSync(): void {
+    if (hoverSyncRafId !== undefined && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(hoverSyncRafId);
+    }
+    hoverSyncRafId = undefined;
+}
+
+function clearHover(): void {
+    cancelPendingHoverSync();
+    hoveredCommitId = undefined;
+    lastPointerPos = undefined;
+}
+
+function syncHoverFromPointer(): void {
+    if (dragManager.isDragging || typeof document === 'undefined' || !scrollContainerEl || !lastPointerPos) {
+        hoveredCommitId = undefined;
+        return;
+    }
+
+    const rect = scrollContainerEl.getBoundingClientRect();
+    const contentLeft = rect.left + scrollContainerEl.clientLeft;
+    const contentTop = rect.top + scrollContainerEl.clientTop;
+    const { x, y } = lastPointerPos;
+    const withinVisibleContent =
+        x >= contentLeft &&
+        x < contentLeft + scrollContainerEl.clientWidth &&
+        y >= contentTop &&
+        y < contentTop + scrollContainerEl.clientHeight;
+
+    if (!withinVisibleContent) {
+        hoveredCommitId = undefined;
+        lastPointerPos = undefined;
+        return;
+    }
+
+    if (typeof document.elementFromPoint !== 'function') {
+        hoveredCommitId = undefined;
+        return;
+    }
+
+    const hit = document.elementFromPoint(x, y);
+    const rowEl = hit?.closest<HTMLElement>('.commit-row[data-commit-id]');
+    hoveredCommitId = rowEl && scrollContainerEl.contains(rowEl) ? rowEl.dataset.commitId : undefined;
+}
+
+function scheduleHoverSync(): void {
+    if (typeof requestAnimationFrame !== 'function') {
+        queueMicrotask(() => {
+            syncHoverFromPointer();
+        });
+        return;
+    }
+    if (hoverSyncRafId !== undefined) {
+        return;
+    }
+    hoverSyncRafId = requestAnimationFrame(() => {
+        hoverSyncRafId = undefined;
+        syncHoverFromPointer();
+    });
+}
+
+function handleCommitHoverEnter(commitId: string, clientX: number, clientY: number): void {
+    if (dragManager.isDragging) {
+        return;
+    }
+    hoveredCommitId = commitId;
+    lastPointerPos = { x: clientX, y: clientY };
+}
+
+function handleCommitHoverLeave(commitId: string): void {
+    if (hoveredCommitId === commitId) {
+        hoveredCommitId = undefined;
+    }
+}
+
+function handleScrollContainerMouseMove(e: MouseEvent): void {
+    lastPointerPos = { x: e.clientX, y: e.clientY };
+    if (dragManager.isDragging) {
+        return;
+    }
+    const target = e.target instanceof Element ? e.target : null;
+    const rowEl = target?.closest<HTMLElement>('.commit-row[data-commit-id]');
+    const nextId = rowEl && scrollContainerEl?.contains(rowEl) ? rowEl.dataset.commitId : undefined;
+    if (hoveredCommitId !== nextId) {
+        hoveredCommitId = nextId;
+    }
+}
+
+function handleScrollContainerScroll(): void {
+    if (hoveredCommitId === undefined && lastPointerPos === undefined) {
+        return;
+    }
+    scheduleHoverSync();
+}
+
 $effect(() => {
     if (!dragManager.isDragging) {
         return;
     }
+    cancelPendingHoverSync();
+    hoveredCommitId = undefined;
     document.body.style.userSelect = 'none';
     return () => {
         document.body.style.userSelect = '';
+        if (lastPointerPos !== undefined) {
+            scheduleHoverSync();
+        }
+    };
+});
+
+$effect(() => {
+    const container = scrollContainerEl;
+    if (!container) {
+        clearHover();
+        return;
+    }
+    if (typeof ResizeObserver === 'undefined') {
+        return () => {
+            cancelPendingHoverSync();
+        };
+    }
+    const observer = new ResizeObserver(() => {
+        if (hoveredCommitId !== undefined || lastPointerPos !== undefined) {
+            scheduleHoverSync();
+        }
+    });
+    observer.observe(container);
+    return () => {
+        observer.disconnect();
+        cancelPendingHoverSync();
     };
 });
 
@@ -170,6 +297,12 @@ useRpcReceiver<LogViewHostToWebviewMessage>(LogViewHostToWebviewMessageSchema, {
         commits = newCommits;
         hasRepository = hasRepo ?? true;
         errorMessage = errMsg;
+        if (hoveredCommitId !== undefined && !newCommits.some((c: JjLogEntry) => c.commit_id === hoveredCommitId)) {
+            hoveredCommitId = undefined;
+        }
+        if (lastPointerPos !== undefined) {
+            scheduleHoverSync();
+        }
         if (minLen !== undefined) {
             minChangeIdLength = minLen;
         }
@@ -328,7 +461,19 @@ function handleGraphAction(action: string, payload: ActionPayload) {
         }
     }}
     onkeyup={(e) => dragManager.handleKeyUp(e)}
-    onblur={() => dragManager.handleWindowBlur()}
+    onblur={() => {
+        dragManager.handleWindowBlur();
+        clearHover();
+    }}
+/>
+
+<svelte:document
+    onmouseleave={clearHover}
+    onvisibilitychange={() => {
+        if (document.hidden) {
+            clearHover();
+        }
+    }}
 />
 
 {#if loading}
@@ -359,6 +504,10 @@ function handleGraphAction(action: string, payload: ActionPayload) {
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
             class="scroll-container"
+            bind:this={scrollContainerEl}
+            onscroll={handleScrollContainerScroll}
+            onmousemove={handleScrollContainerMouseMove}
+            onmouseleave={clearHover}
             onclick={(e) => {
                 if (e.target === e.currentTarget) {
                     selectedCommitIds = new Set();
@@ -374,6 +523,9 @@ function handleGraphAction(action: string, payload: ActionPayload) {
                 onAction={handleGraphAction}
                 {selectedCommitIds}
                 {highlightedCommitId}
+                {hoveredCommitId}
+                onCommitHoverEnter={handleCommitHoverEnter}
+                onCommitHoverLeave={handleCommitHoverLeave}
                 {minChangeIdLength}
                 {graphLabelAlignment}
                 {theme}

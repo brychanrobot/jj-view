@@ -19,6 +19,9 @@ interface Props {
     onAction: (action: string, payload: ActionPayload) => void;
     isSelected?: boolean;
     isHighlighted?: boolean;
+    isHovered?: boolean;
+    onHoverEnter?: (commitId: string, clientX: number, clientY: number) => void;
+    onHoverLeave?: (commitId: string) => void;
     selectionCount: number;
     hasImmutableSelection: boolean;
     idDisplayLength: number;
@@ -33,6 +36,9 @@ let {
     onAction,
     isSelected = false,
     isHighlighted = false,
+    isHovered = false,
+    onHoverEnter,
+    onHoverLeave,
     selectionCount,
     hasImmutableSelection,
     idDisplayLength,
@@ -40,8 +46,6 @@ let {
     dragManager,
     descendantCount = 0,
 }: Props = $props();
-
-let isHovered = $state(false);
 
 const isImmutable = $derived(commit.is_immutable || false);
 const isRoot = $derived(isRootCommit(commit));
@@ -217,6 +221,7 @@ const hasActiveBookmarkAlready = $derived(
     aria-selected={isSelected}
     tabindex="0"
     data-change-id={commit.change_id}
+    data-commit-id={commit.commit_id}
     data-selected={isSelected}
     data-highlighted={isHighlighted}
     data-hovered={isHovered}
@@ -246,8 +251,8 @@ const hasActiveBookmarkAlready = $derived(
             onClick({ multiSelect: e.ctrlKey || e.metaKey });
         }
     }}
-    onmouseenter={() => (isHovered = true)}
-    onmouseleave={() => (isHovered = false)}
+    onmouseenter={(e) => onHoverEnter?.(commit.commit_id, e.clientX, e.clientY)}
+    onmouseleave={() => onHoverLeave?.(commit.commit_id)}
 >
     {#if isValidDropTarget && dragManager.activeDragItem?.type === 'commit'}
         {#if isInsertAfter}

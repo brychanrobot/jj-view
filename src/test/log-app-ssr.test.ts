@@ -128,6 +128,13 @@ describe('LogApp SSR Rendering', () => {
         const logWebviewCss = fs.readFileSync(path.resolve(__dirname, '../core/webview/log/log-webview.css'), 'utf8');
         expect(logWebviewCss).toContain('overflow: hidden;');
         expect(logWebviewCss).toContain('height: 100%;');
+        expect(logWebviewCss).toMatch(/html,\s*body\s*\{\s*background-color:\s*var\(--vscode-sideBar-background\);/);
+        expect(logWebviewCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+        expect(logWebviewCss).not.toMatch(/\brgba?\(/i);
+
+        const mainCss = fs.readFileSync(path.resolve(__dirname, '../../media/main.css'), 'utf8');
+        expect(mainCss).not.toContain('.commit-row:hover');
+        expect(mainCss).not.toMatch(/\.hover-actions\s*\{\s*display:\s*none;/);
 
         const logPaneSource = fs.readFileSync(path.resolve(__dirname, '../../web/src/log/LogPane.svelte'), 'utf8');
         const styleMatch = /<style>([\s\S]*?)<\/style>/.exec(logPaneSource);
@@ -136,5 +143,23 @@ describe('LogApp SSR Rendering', () => {
         expect(styleBlock).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
         expect(styleBlock).not.toMatch(/\brgba?\(/i);
         expect(styleBlock).not.toContain('100vh');
+    });
+
+    it('renders data-commit-id on commit rows and uses strictly theme-defined colors in CommitNode.svelte', () => {
+        const sample = createSampleCommit();
+        const result = render(LogApp, {
+            props: { initialState: { commits: [sample], hasRepository: true } },
+        });
+        expect(result.body).toContain(`data-commit-id="${sample.commit_id}"`);
+
+        const commitNodeSource = fs.readFileSync(
+            path.resolve(__dirname, '../core/webview/log/components/CommitNode.svelte'),
+            'utf8',
+        );
+        const styleMatch = /<style>([\s\S]*?)<\/style>/.exec(commitNodeSource);
+        expect(styleMatch).not.toBeNull();
+        const styleBlock = styleMatch?.[1] ?? '';
+        expect(styleBlock).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+        expect(styleBlock).not.toMatch(/\brgba?\(/i);
     });
 });
