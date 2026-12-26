@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { getChangeIdDisplayLength } from '../../../utils/jj-utils';
-import type { GraphLayout } from './graph-model';
+import type { GraphEdge, GraphLayout } from './graph-model';
 
 /**
  * Calculates the maximum lane index occupied by any graph element (node or edge) in each row.
@@ -91,4 +91,27 @@ export function computeMaxShortestIdLength(commits: ShortestIdCommit[], minLen: 
  */
 export function computeGraphAreaWidth(graphWidth: number, laneWidth: number, leftMargin: number, gap: number): number {
     return graphWidth * laneWidth + leftMargin + gap;
+}
+
+/**
+ * Sorts graph edges into SVG paint order (back to front) to match the `maxLane` color hierarchy:
+ * higher-lane edges paint underneath lower-lane edges, and for equal `maxX`, straight rails
+ * (`minX === maxX`) paint on top of curves (`minX < maxX`).
+ */
+export function sortGraphEdges(edges: readonly GraphEdge[]): GraphEdge[] {
+    const edgesWithBounds = edges.map((edge) => {
+        let minX = Number.MAX_SAFE_INTEGER;
+        let maxX = Number.MIN_SAFE_INTEGER;
+        for (let i = 0; i < edge.points.length; i++) {
+            const x = edge.points[i].x;
+            if (x < minX) {
+                minX = x;
+            }
+            if (x > maxX) {
+                maxX = x;
+            }
+        }
+        return { edge, minX, maxX };
+    });
+    return edgesWithBounds.sort((a, b) => b.maxX - a.maxX || a.minX - b.minX).map((item) => item.edge);
 }

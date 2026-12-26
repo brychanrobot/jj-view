@@ -15,6 +15,7 @@ import {
     ROW_HEIGHT_EXPANDED,
     ROW_HEIGHT_NORMAL,
 } from '../layout-constants';
+import { sortGraphEdges } from '../layout-utils';
 
 interface Props {
     nodes: GraphNode[];
@@ -47,23 +48,7 @@ const ELISION_ROW_HEIGHT = ROW_HEIGHT_ELISION;
 const R = 8;
 const BOTTOM_PADDING = 20;
 
-const sortedEdges = $derived.by(() => {
-    const edgesWithBounds = edges.map((edge) => {
-        let minX = Number.MAX_SAFE_INTEGER;
-        let maxX = Number.MIN_SAFE_INTEGER;
-        for (let i = 0; i < edge.points.length; i++) {
-            const x = edge.points[i].x;
-            if (x < minX) {
-                minX = x;
-            }
-            if (x > maxX) {
-                maxX = x;
-            }
-        }
-        return { edge, minX, maxX };
-    });
-    return edgesWithBounds.sort((a, b) => b.minX - a.minX || b.maxX - a.maxX).map((item) => item.edge);
-});
+const sortedEdges = $derived(sortGraphEdges(edges));
 
 function getLayoutRowPixelY(point: GraphPoint): number {
     const commitIndex = Math.floor(point.y);

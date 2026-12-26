@@ -4,12 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { JjLogEntry } from '../core/jj-types';
-import type { GraphLayout } from '../core/webview/log/graph-model';
+import type { GraphEdge, GraphLayout } from '../core/webview/log/graph-model';
 import {
     computeCompactRowMaxX,
     computeGap,
     computeGraphAreaWidth,
     computeMaxShortestIdLength,
+    sortGraphEdges,
 } from '../core/webview/log/layout-utils';
 import { createMock } from './test-utils';
 
@@ -169,6 +170,78 @@ describe('Layout Utils', () => {
                 rows: Array.from({ length: 2 }, () => createMock<JjLogEntry>({})),
             };
             expect(computeCompactRowMaxX(withoutTerminations)).toEqual([1, 0]);
+        });
+    });
+
+    describe('sortGraphEdges', () => {
+        it('paints higher-lane curves behind lower-lane rails and straight rails above equal-maxX curves', () => {
+            const lane0Rail: GraphEdge = {
+                id: 'lane0',
+                type: 'parent',
+                color: 'white',
+                points: [
+                    { type: 'node', x: 0, y: 0 },
+                    { type: 'node', x: 0, y: 3 },
+                ],
+            };
+            const lane1To0Curve: GraphEdge = {
+                id: 'lane1-to-0',
+                type: 'parent',
+                color: 'blue',
+                points: [
+                    { type: 'node', x: 1, y: 0 },
+                    { type: 'link', x: 0, y: 1.5 },
+                    { type: 'node', x: 0, y: 2 },
+                ],
+            };
+            const lane1Rail: GraphEdge = {
+                id: 'lane1',
+                type: 'parent',
+                color: 'blue',
+                points: [
+                    { type: 'node', x: 1, y: 0 },
+                    { type: 'node', x: 1, y: 3 },
+                ],
+            };
+            const lane2To0Curve: GraphEdge = {
+                id: 'lane2-to-0',
+                type: 'parent',
+                color: 'orange',
+                points: [
+                    { type: 'node', x: 2, y: 0 },
+                    { type: 'link', x: 0, y: 2.5 },
+                    { type: 'node', x: 0, y: 3 },
+                ],
+            };
+
+            const input = [lane0Rail, lane1Rail, lane1To0Curve, lane2To0Curve];
+            const sorted = sortGraphEdges(input);
+
+            expect(sorted.map((edge) => edge.id)).toEqual(['lane2-to-0', 'lane1-to-0', 'lane1', 'lane0']);
+            // Must not mutate caller array
+            expect(input.map((edge) => edge.id)).toEqual(['lane0', 'lane1', 'lane1-to-0', 'lane2-to-0']);
+        });
+
+        it('handles empty and single-point edges safely', () => {
+            const emptyEdge: GraphEdge = { id: 'empty', type: 'parent', color: 'gray', points: [] };
+            const singlePointEdge: GraphEdge = {
+                id: 'single',
+                type: 'parent',
+                color: 'red',
+                points: [{ type: 'node', x: 2, y: 1 }],
+            };
+            const lane0Rail: GraphEdge = {
+                id: 'lane0',
+                type: 'parent',
+                color: 'white',
+                points: [
+                    { type: 'node', x: 0, y: 0 },
+                    { type: 'node', x: 0, y: 1 },
+                ],
+            };
+
+            const sorted = sortGraphEdges([emptyEdge, lane0Rail, singlePointEdge]);
+            expect(sorted.map((edge) => edge.id)).toEqual(['single', 'lane0', 'empty']);
         });
     });
 });
