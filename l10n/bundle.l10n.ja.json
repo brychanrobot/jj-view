@@ -977,5 +977,6 @@
     "{0} file": "{0} 件のファイル",
     "{0} files": "{0} 件のファイル",
     "{0}ms · cached": "{0}ms · キャッシュ済み",
-    "Operation Username": "操作ユーザー名"
+    "Operation Username": "操作ユーザー名",
+    "Open Commit Diff Beside": "コミット差分を横に開く"
 }

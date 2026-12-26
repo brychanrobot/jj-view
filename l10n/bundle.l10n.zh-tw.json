@@ -977,5 +977,6 @@
     "{0} file": "{0} 個檔案",
     "{0} files": "{0} 個檔案",
     "{0}ms · cached": "{0}ms · 已快取",
-    "Operation Username": "操作使用者名稱"
+    "Operation Username": "操作使用者名稱",
+    "Open Commit Diff Beside": "在旁邊開啟提交差異"
 }

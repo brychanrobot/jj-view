@@ -268,6 +268,8 @@ export function getLocalizedSettingTitle(setting: SettingDefinition): string {
             return t('Workspaces Location');
         case 'openDiffOnClick':
             return t('Open Diff On Click');
+        case 'openCommitDiffBeside':
+            return t('Open Commit Diff Beside');
         case 'editableMutableDiffs':
             return t('Editable Mutable Diffs');
         case 'autoRepositoryDetection':

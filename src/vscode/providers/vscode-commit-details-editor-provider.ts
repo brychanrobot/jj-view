@@ -11,7 +11,7 @@ import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
 import { t } from '../../core/l10n';
 import { createJjResourceState } from '../../core/scm-resource-state';
-import { parseCommitDetailsUri, type Uri } from '../../core/uri-utils';
+import { parseCommitDetailsUri, Uri } from '../../core/uri-utils';
 import CommitDetailsApp from '../../core/webview/commit-details/CommitDetailsApp.svelte';
 import { isTabInputCustom } from '../payloads/payload-helpers';
 import { VsCodeHostEnvironment } from '../vscode-host-environment';
@@ -246,12 +246,35 @@ export class VsCodeCommitDetailsEditorProvider
                         const wcChangeId = payload.isWorkingCopy ? payload.changeId : undefined;
                         const editableMutableDiffs =
                             repo.host.config.get<boolean>('editableMutableDiffs', true) ?? true;
+                        const defaultBeside = repo.host.config.get<boolean>('openCommitDiffBeside', false) ?? false;
+                        const beside = Boolean(payload.openBeside) || defaultBeside;
+                        const openOptions = {
+                            preview: true,
+                            beside,
+                            preserveFocus: false,
+                        };
                         const state = createJjResourceState(payload.file, payload.changeId, repo.jj.workspaceRoot, {
                             editable: !payload.isImmutable && editableMutableDiffs,
                             openDiffOnClick: true,
                             workingCopyChangeId: wcChangeId,
                             mutableCommit: !payload.isImmutable,
                         });
+                        if (state.command?.command === 'vscode.diff' && state.leftUri && state.rightUri) {
+                            await host.nav.openDiff(
+                                state.leftUri,
+                                state.rightUri,
+                                state.diffTitle ?? t('Diff'),
+                                openOptions,
+                            );
+                            return;
+                        }
+                        if (state.command?.command === 'vscode.open') {
+                            const target = state.command.arguments?.[0];
+                            if (Uri.isUri(target)) {
+                                await host.nav.openFile(target, openOptions);
+                                return;
+                            }
+                        }
                         if (state.command) {
                             await vscode.commands.executeCommand(
                                 state.command.command,

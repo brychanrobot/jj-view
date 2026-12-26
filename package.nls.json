@@ -134,5 +134,6 @@
     "viewsContainer.processMonitor.title": "JJ Process Monitor",
     "view.logView.name": "JJ Log",
     "view.processMonitorView.name": "JJ Process Monitor",
-    "config.operationUsername.description": "Optional username set via JJ_OP_USERNAME for jj operations run by JJ View so they can be distinguished in the operation log. Leave empty to use Jujutsu's default."
+    "config.operationUsername.description": "Optional username set via JJ_OP_USERNAME for jj operations run by JJ View so they can be distinguished in the operation log. Leave empty to use Jujutsu's default.",
+    "config.openCommitDiffBeside.description": "Open file diffs from the Commit Details view in a split editor beside the file list by default. You can also Alt-click a file to open it beside."
 }

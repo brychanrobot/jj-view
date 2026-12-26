@@ -134,5 +134,6 @@
     "viewsContainer.processMonitor.title": "Monitor de Processos JJ",
     "view.logView.name": "Log do JJ",
     "view.processMonitorView.name": "Monitor de Processos JJ",
-    "config.operationUsername.description": "Nome de usuário opcional definido via JJ_OP_USERNAME para operações jj executadas pelo JJ View para que possam ser distinguidas no log de operações. Deixe em branco para usar o padrão do Jujutsu."
+    "config.operationUsername.description": "Nome de usuário opcional definido via JJ_OP_USERNAME para operações jj executadas pelo JJ View para que possam ser distinguidas no log de operações. Deixe em branco para usar o padrão do Jujutsu.",
+    "config.openCommitDiffBeside.description": "Abrir diffs de arquivos da visualização de Detalhes do Commit em um editor dividido ao lado da lista de arquivos por padrão. Você também pode usar Alt+clique em um arquivo para abri-lo ao lado."
 }

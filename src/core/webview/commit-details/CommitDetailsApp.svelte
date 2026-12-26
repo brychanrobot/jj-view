@@ -133,9 +133,9 @@ $effect(() => {
                 void sender.saveDescription({ changeId: detailsCommit.changeId, description });
             }
         }}
-        onOpenDiff={(file, isImmutable) => {
+        onOpenDiff={(file, isImmutable, openBeside) => {
             if (detailsCommit?.changeId) {
-                void sender.openDiff({ changeId: detailsCommit.changeId, file, isImmutable });
+                void sender.openDiff({ changeId: detailsCommit.changeId, file, isImmutable, openBeside });
             }
         }}
         onOpenMultiDiff={() => {

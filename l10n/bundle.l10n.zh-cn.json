@@ -977,5 +977,6 @@
     "{0} file": "{0} 个文件",
     "{0} files": "{0} 个文件",
     "{0}ms · cached": "{0}ms · 已缓存",
-    "Operation Username": "操作用户名"
+    "Operation Username": "操作用户名",
+    "Open Commit Diff Beside": "在旁边打开提交差异"
 }

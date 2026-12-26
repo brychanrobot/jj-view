@@ -134,5 +134,6 @@
     "viewsContainer.processMonitor.title": "JJ 프로세스 모니터",
     "view.logView.name": "JJ 로그",
     "view.processMonitorView.name": "JJ 프로세스 모니터",
-    "config.operationUsername.description": "JJ View에서 실행하는 jj 작업을 작업 로그에서 구분할 수 있도록 JJ_OP_USERNAME으로 설정하는 선택적 사용자 이름입니다. 비워 두면 Jujutsu의 기본값을 사용합니다."
+    "config.operationUsername.description": "JJ View에서 실행하는 jj 작업을 작업 로그에서 구분할 수 있도록 JJ_OP_USERNAME으로 설정하는 선택적 사용자 이름입니다. 비워 두면 Jujutsu의 기본값을 사용합니다.",
+    "config.openCommitDiffBeside.description": "커밋 세부 정보 보기에서 파일 diff를 기본적으로 파일 목록 옆의 분할 편집기에 엽니다. 파일을 Alt+클릭하여 옆에 열 수도 있습니다."
 }
