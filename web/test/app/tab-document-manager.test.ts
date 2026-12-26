@@ -2,16 +2,23 @@
  * Copyright 2026 Google LLC
  * SPDX-License-Identifier: Apache-2.0
  */
+import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { HostFs } from '../../../src/core/host/host-system';
+import { CodeForgeRegistry } from '../../../src/core/code-forge-registry';
+import type { HostFs, HostWatcher } from '../../../src/core/host/host-system';
+import { NodeHostSystem } from '../../../src/core/host/node-host-system';
 import type { RemoteHostSystem } from '../../../src/core/host/remote-host-system';
 import type { JjEditFsService } from '../../../src/core/jj-edit-fs-service';
+import { JjRepository } from '../../../src/core/jj-repository';
 import type { ScmModel } from '../../../src/core/scm-model';
 import type { JjResourceState } from '../../../src/core/scm-resource-state';
 import { Uri } from '../../../src/core/uri-utils';
+import { FakeHostEnvironment } from '../../../src/test/fake-host-environment';
+import { TestRepo } from '../../../src/test/test-repo';
+import { createMockLogOutputChannel } from '../../../src/test/test-utils';
 import { type CommitDetailsSession, TabDocumentManager } from '../../src/app/tab-document-manager.svelte';
 import type { InMemoryBridge } from '../../src/bridge/in-memory-bridge';
-import type { WebHostDocuments, WebHostEnvironment } from '../../src/host/web-host-environment';
+import { WebHostConfig, type WebHostDocuments, type WebHostEnvironment } from '../../src/host/web-host-environment';
 import { NotificationService } from '../../src/notifications/notification-service';
 import { createMock } from '../test-mock';
 
@@ -1101,5 +1108,88 @@ describe('TabDocumentManager', () => {
         rightShouldFail = true;
         await manager.loadDiffFromUris(leftUri, rightUri, 'f.ts');
         expect(manager.tabs).toHaveLength(0);
+    });
+
+    it('closes only the target Commit Details tab when receiving closePanel via bridge (#674)', async () => {
+        const testRepo = new TestRepo();
+        let jjRepo: JjRepository | undefined;
+        let manager: TabDocumentManager | undefined;
+        try {
+            testRepo.init();
+            testRepo.writeFile('hello.txt', 'hello\n');
+            testRepo.describe('commit details close test');
+            const changeId = testRepo.getChangeId('@');
+
+            const noopWatcher: HostWatcher = {
+                watch: async () => ({ unsubscribe: async () => {} }),
+            };
+            const fakeHost = new FakeHostEnvironment(new NodeHostSystem({ watcher: noopWatcher }));
+            const outputChannel = createMockLogOutputChannel({ appendLine: () => {} });
+            jjRepo = new JjRepository(
+                Uri.file(testRepo.path),
+                path.join(testRepo.path, '.jj', 'repo'),
+                new CodeForgeRegistry(),
+                outputChannel,
+                fakeHost,
+            );
+            await jjRepo.watcher.dispose();
+            await jjRepo.activeRefresh;
+
+            const webHostEnv = createMock<WebHostEnvironment>({
+                config: new WebHostConfig(),
+            });
+            const mockScm = createMock<ScmModel>({ repo: jjRepo });
+
+            manager = new TabDocumentManager({
+                webHostEnv,
+                notificationService: new NotificationService(),
+                fsEditService: undefined,
+                fsViewService: undefined,
+                remoteHostSystem: undefined,
+                resolveScmModelForUri: () => mockScm,
+                getCurrentSnapshot: () => undefined,
+                getWorkspaceRoot: () => testRepo.path,
+                openFileDiffForChange: async () => {},
+                handleAction: async () => {},
+            });
+
+            // Open a sibling file tab plus the Commit Details tab
+            manager.openOrActivateTab(
+                {
+                    type: 'file',
+                    uri: Uri.file(path.join(testRepo.path, 'hello.txt')),
+                    title: 'hello.txt',
+                    content: 'hi',
+                },
+                { preview: false },
+            );
+            const siblingTabId = manager.tabs[0].id;
+
+            manager.openOrActivateTab(
+                { type: 'commit-details', changeId, title: 'Commit Details' },
+                { preview: false },
+            );
+            const detailsTab = manager.tabs.find((t) => t.view.type === 'commit-details');
+            expect(detailsTab).toBeDefined();
+            if (!detailsTab) {
+                return;
+            }
+            manager.ensureCommitDetailsSession(detailsTab);
+            const session = manager.commitDetailsSessions.get(detailsTab.id);
+            expect(session).toBeDefined();
+            if (!session) {
+                return;
+            }
+
+            session.bridge.transport.postMessage({ type: 'closePanel' });
+            await expect.poll(() => manager?.tabs.map((t) => t.id) ?? []).toEqual([siblingTabId]);
+            expect(manager.commitDetailsSessions.has(detailsTab.id)).toBe(false);
+            expect(session.disposed).toBe(true);
+            expect(manager.activeTabId).toBe(siblingTabId);
+        } finally {
+            manager?.disposeCommitDetailsSessions();
+            await jjRepo?.dispose();
+            await testRepo.dispose();
+        }
     });
 });

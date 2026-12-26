@@ -1139,4 +1139,18 @@ describe('CommitDetailsController Domain Unit Tests', () => {
             detailsController.dispose();
         }
     });
+
+    it('invokes onClosePanel when handling closePanel RPC (#674)', async () => {
+        const onClosePanel = vi.fn();
+        const closeController = new CommitDetailsController('@', undefined, fakeHost, {
+            onClosePanel,
+        });
+        try {
+            const handled = await closeController.handleMessage({ type: 'closePanel' });
+            expect(handled).toBe(true);
+            expect(onClosePanel).toHaveBeenCalledTimes(1);
+        } finally {
+            closeController.dispose();
+        }
+    });
 });

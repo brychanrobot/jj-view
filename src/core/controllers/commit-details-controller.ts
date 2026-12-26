@@ -34,6 +34,7 @@ export interface CommitDetailsControllerOptions {
         isImmutable?: boolean;
         isWorkingCopy?: boolean;
     }) => Promise<void> | void;
+    onClosePanel?: () => Promise<void> | void;
 }
 
 export class CommitDetailsController implements Disposable {
@@ -642,6 +643,9 @@ export class CommitDetailsController implements Disposable {
                 },
                 copyRemoteFileUrl: async (payload) => {
                     await this._executeRemoteFileCommand('jj-view.copyRemoteFileUrl', payload);
+                },
+                closePanel: async () => {
+                    await this._options?.onClosePanel?.();
                 },
             },
             {
