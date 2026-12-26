@@ -14,6 +14,7 @@ import type { CodeForgeChangeInfo } from '../../jj-schemas';
 import type { JjBookmark, JjStatusEntry } from '../../jj-types';
 import { t } from '../../l10n';
 import { BasePill, BookmarkPill, PersonInfo, TagPill } from '../common/components';
+import { isMacBrowser } from '../common/utils/platform-utils';
 import { useRpcReceiver } from '../transport/bridge.svelte';
 
 interface Props {
@@ -327,10 +328,7 @@ function handleScroll() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-    const isMac =
-        typeof navigator !== 'undefined' &&
-        ((typeof navigator.platform === 'string' && navigator.platform.toUpperCase().includes('MAC')) ||
-            (typeof navigator.userAgent === 'string' && /Macintosh|Mac OS X/i.test(navigator.userAgent)));
+    const isMac = isMacBrowser();
     const hasModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
     if (hasModifier && e.key === 's') {
         e.preventDefault();
@@ -388,11 +386,7 @@ const highlightedHtml = $derived.by(() => {
     return html;
 });
 
-const isMacPlatform =
-    typeof navigator !== 'undefined' &&
-    ((typeof navigator.platform === 'string' && navigator.platform.toUpperCase().includes('MAC')) ||
-        (typeof navigator.userAgent === 'string' && /Macintosh|Mac OS X/i.test(navigator.userAgent)));
-const saveShortcutHint = isMacPlatform ? '⌘S' : 'Ctrl+S';
+const saveShortcutHint = isMacBrowser() ? '⌘S' : 'Ctrl+S';
 
 function getFileIcon(status: string, conflicted?: boolean): string {
     if (conflicted) {

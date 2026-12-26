@@ -64,6 +64,7 @@ export const CommitDetailsToHostMessageSchema = z.discriminatedUnion('type', [
         type: z.literal('copyRemoteFileUrl'),
         payload: RemoteFileActionPayloadSchema,
     }),
+    z.object({ type: z.literal('closePanel') }),
 ]);
 export type CommitDetailsToHostMessage = z.infer<typeof CommitDetailsToHostMessageSchema>;
 

@@ -6,12 +6,14 @@
 import { render } from 'svelte/server';
 import * as vscode from 'vscode';
 import { CommitDetailsController } from '../../core/controllers/commit-details-controller';
+import { CommitDetailsToHostMessageSchema } from '../../core/host/ipc/commit-details-schemas';
 import type { JjRepository } from '../../core/jj-repository';
 import type { JjRepositoryManager } from '../../core/jj-repository-manager';
 import { t } from '../../core/l10n';
 import { createJjResourceState } from '../../core/scm-resource-state';
 import { parseCommitDetailsUri, type Uri } from '../../core/uri-utils';
 import CommitDetailsApp from '../../core/webview/commit-details/CommitDetailsApp.svelte';
+import { isTabInputCustom } from '../payloads/payload-helpers';
 import { VsCodeHostEnvironment } from '../vscode-host-environment';
 import { getWebviewHtml } from '../vscode-webview-html';
 
@@ -45,6 +47,8 @@ export class VsCodeCommitDetailsEditorProvider
     public readonly onDidClosePanel = this._onDidClosePanel.event;
 
     private readonly _controllers = new Map<string, CommitDetailsController>();
+    private readonly _controllerHosts = new Map<CommitDetailsController, VsCodeHostEnvironment>();
+    private readonly _controllerPanelCounts = new Map<CommitDetailsController, number>();
 
     constructor(
         private readonly _extensionUri: Uri,
@@ -52,6 +56,62 @@ export class VsCodeCommitDetailsEditorProvider
         private readonly _context: vscode.ExtensionContext,
         private readonly _renderer: SsrRenderer = render,
     ) {}
+
+    private _disposeController(controller: CommitDetailsController): void {
+        const host = this._controllerHosts.get(controller);
+        this._controllerHosts.delete(controller);
+        this._controllerPanelCounts.delete(controller);
+        controller.dispose();
+        host?.dispose();
+    }
+
+    private async _closeTabForPanel(
+        document: JjCommitDocument,
+        panel: vscode.WebviewPanel,
+        controller: CommitDetailsController,
+        isPanelDisposed: () => boolean,
+    ): Promise<void> {
+        const targetUri = document.uri.toString();
+        const isMatchingTab = (tab: vscode.Tab): boolean =>
+            isTabInputCustom(tab.input) &&
+            tab.input.viewType === VsCodeCommitDetailsEditorProvider.viewType &&
+            tab.input.uri.toString() === targetUri;
+
+        const allGroups = vscode.window.tabGroups?.all ?? [];
+        const panelGroup =
+            panel.viewColumn !== undefined ? allGroups.find((g) => g.viewColumn === panel.viewColumn) : undefined;
+        let matchingTab = panelGroup?.tabs.find((tab) => tab.isActive && isMatchingTab(tab));
+
+        if (!matchingTab && panel.active) {
+            const activeTab = vscode.window.tabGroups?.activeTabGroup?.activeTab;
+            if (activeTab && isMatchingTab(activeTab)) {
+                matchingTab = activeTab;
+            }
+        }
+
+        if (!matchingTab) {
+            matchingTab = panelGroup?.tabs.find(isMatchingTab);
+        }
+
+        if (!matchingTab && (this._controllerPanelCounts.get(controller) ?? 0) <= 1) {
+            for (const group of allGroups) {
+                const candidate = group.tabs.find(isMatchingTab);
+                if (candidate) {
+                    matchingTab = candidate;
+                    break;
+                }
+            }
+        }
+
+        if (matchingTab) {
+            await vscode.window.tabGroups.close(matchingTab);
+            return;
+        }
+
+        if (!isPanelDisposed() && !controller.hasUnsavedDraft) {
+            panel.dispose();
+        }
+    }
 
     private _getControllerKey(changeId: string, repoRoot?: Uri): string {
         const rootPath = repoRoot?.fsPath ?? '';
@@ -158,19 +218,19 @@ export class VsCodeCommitDetailsEditorProvider
             return;
         }
 
-        const host = new VsCodeHostEnvironment({
-            context: this._context,
-            logger: this._repositoryManager.outputChannel,
-        });
-
         const controllerKey = this._getControllerKey(document.changeId, document.repoRoot ?? repo.rootUri);
         let controller = this._controllers.get(controllerKey);
         if (controller?.isDisposed) {
             this._controllers.delete(controllerKey);
+            this._disposeController(controller);
             controller = undefined;
         }
 
         if (!controller) {
+            const host = new VsCodeHostEnvironment({
+                context: this._context,
+                logger: this._repositoryManager.outputChannel,
+            });
             const newController = new CommitDetailsController(document.changeId, repo, host, {
                 logger: this._repositoryManager.outputChannel,
                 onEditRecorded: (edit) => {
@@ -206,16 +266,41 @@ export class VsCodeCommitDetailsEditorProvider
                 },
             });
             this._controllers.set(controllerKey, newController);
+            this._controllerHosts.set(newController, host);
             controller = newController;
 
+            let closeFired = false;
             newController.onDidClose(() => {
-                this._controllers.delete(controllerKey);
+                if (closeFired) {
+                    return;
+                }
+                closeFired = true;
+                if (this._controllers.get(controllerKey) === newController) {
+                    this._controllers.delete(controllerKey);
+                }
                 this._onDidClosePanel.fire(document.changeId);
                 queueMicrotask(() => {
-                    newController.dispose();
+                    this._disposeController(newController);
                 });
             });
         }
+
+        const activeController = controller;
+        this._controllerPanelCounts.set(activeController, (this._controllerPanelCounts.get(activeController) ?? 0) + 1);
+        let isPanelDisposed = false;
+        let isClosingPanel = false;
+
+        const closeThisPanel = async (): Promise<void> => {
+            if (isClosingPanel || isPanelDisposed) {
+                return;
+            }
+            isClosingPanel = true;
+            try {
+                await this._closeTabForPanel(document, panel, activeController, () => isPanelDisposed);
+            } finally {
+                isClosingPanel = false;
+            }
+        };
 
         panel.webview.options = {
             enableScripts: true,
@@ -225,7 +310,19 @@ export class VsCodeCommitDetailsEditorProvider
 
         const messageDisposable = panel.webview.onDidReceiveMessage(async (message: unknown) => {
             try {
-                await controller.handleMessage(message);
+                if (
+                    typeof message === 'object' &&
+                    message !== null &&
+                    'type' in message &&
+                    message.type === 'closePanel'
+                ) {
+                    const parsed = CommitDetailsToHostMessageSchema.safeParse(message);
+                    if (parsed.success && parsed.data.type === 'closePanel') {
+                        await closeThisPanel();
+                        return;
+                    }
+                }
+                await activeController.handleMessage(message);
             } catch (err) {
                 this._repositoryManager.outputChannel.error(
                     `[VsCodeCommitDetailsEditorProvider] Error handling message for ${document.changeId}:`,
@@ -233,19 +330,33 @@ export class VsCodeCommitDetailsEditorProvider
                 );
             }
         });
-        const messengerDisposable = controller.addMessenger(panel.webview);
-        const closeDisposable = controller.onDidClose(() => {
-            panel.dispose();
-        });
-
-        const panelDisposables: vscode.Disposable[] = [messageDisposable, messengerDisposable, closeDisposable];
-        panel.onDidDispose(() => {
-            for (const d of panelDisposables) {
-                d.dispose();
+        const messengerDisposable = activeController.addMessenger(panel.webview);
+        const closeDisposable = activeController.onDidClose(() => {
+            if (!isPanelDisposed) {
+                panel.dispose();
             }
         });
 
-        const initialData = await controller.getInitialPayload();
+        // Dispose closeDisposable first so messengerDisposable firing onDidClose cannot re-enter panel.dispose().
+        const panelDisposables: vscode.Disposable[] = [closeDisposable, messageDisposable, messengerDisposable];
+        const panelDisposeSubscription = panel.onDidDispose(() => {
+            isPanelDisposed = true;
+            const remaining = (this._controllerPanelCounts.get(activeController) ?? 1) - 1;
+            if (remaining > 0) {
+                this._controllerPanelCounts.set(activeController, remaining);
+            } else {
+                this._controllerPanelCounts.delete(activeController);
+            }
+            for (const d of panelDisposables) {
+                d.dispose();
+            }
+            panelDisposeSubscription.dispose();
+        });
+
+        const initialData = await activeController.getInitialPayload();
+        if (isPanelDisposed) {
+            return;
+        }
 
         let initialHtml: string | undefined;
         if (initialData) {
@@ -271,11 +382,14 @@ export class VsCodeCommitDetailsEditorProvider
         });
 
         panel.webview.html = html;
+        if (isPanelDisposed) {
+            return;
+        }
 
-        void controller
+        void activeController
             .load()
             .then((log) => {
-                if (!log) {
+                if (!log && !isPanelDisposed) {
                     panel.dispose();
                 }
             })
@@ -284,15 +398,23 @@ export class VsCodeCommitDetailsEditorProvider
                     `[VsCodeCommitDetailsEditorProvider] Error loading commit ${document.changeId}:`,
                     err instanceof Error ? err : new Error(String(err)),
                 );
-                panel.dispose();
+                if (!isPanelDisposed) {
+                    panel.dispose();
+                }
             });
     }
 
     public dispose(): void {
-        for (const controller of this._controllers.values()) {
-            controller.dispose();
+        const pendingControllers = new Set<CommitDetailsController>([
+            ...this._controllers.values(),
+            ...this._controllerHosts.keys(),
+        ]);
+        for (const controller of pendingControllers) {
+            this._disposeController(controller);
         }
         this._controllers.clear();
+        this._controllerHosts.clear();
+        this._controllerPanelCounts.clear();
         this._onDidChangeCustomDocument.dispose();
         this._onDidClosePanel.dispose();
     }

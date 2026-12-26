@@ -310,6 +310,9 @@ function triggerQuickOpen(): Promise<void> {
 }
 
 function handleWindowKeydown(e: KeyboardEvent): void {
+    if (e.defaultPrevented || e.isComposing) {
+        return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key === ',') {
         e.preventDefault();
         isSettingsOpen = true;
@@ -338,9 +341,13 @@ function handleWindowKeydown(e: KeyboardEvent): void {
         return;
     }
 
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'w' || e.key === 'W')) {
+    const isCloseModifier = e.ctrlKey !== e.metaKey;
+    if (isCloseModifier && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w') {
         if (tabDocManager.activeTabId) {
             e.preventDefault();
+            if (e.repeat) {
+                return;
+            }
             tabDocManager.closeTabById(tabDocManager.activeTabId);
             return;
         }

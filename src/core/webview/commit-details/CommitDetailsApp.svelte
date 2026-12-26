@@ -12,6 +12,7 @@ import {
     CommitDetailsToHostMessageSchema,
 } from '../../host/ipc/commit-details-schemas';
 import { t } from '../../l10n';
+import { isMacBrowser } from '../common/utils/platform-utils';
 import { useRpcReceiver, useRpcSender } from '../transport/bridge.svelte';
 import CommitDetails from './CommitDetails.svelte';
 
@@ -65,6 +66,36 @@ useRpcReceiver<CommitDetailsHostToWebviewMessage>(CommitDetailsHostToWebviewMess
 
 $effect(() => {
     void sender.webviewLoaded();
+});
+
+$effect(() => {
+    if (typeof window === 'undefined') {
+        return;
+    }
+    const handleCaptureKeydown = (e: KeyboardEvent): void => {
+        if (e.defaultPrevented || e.isComposing) {
+            return;
+        }
+        if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) {
+            return;
+        }
+        if (e.key.toLowerCase() !== 'w') {
+            return;
+        }
+        if (!isMacBrowser()) {
+            return;
+        }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.repeat) {
+            return;
+        }
+        void sender.closePanel();
+    };
+    window.addEventListener('keydown', handleCaptureKeydown, { capture: true });
+    return () => {
+        window.removeEventListener('keydown', handleCaptureKeydown, { capture: true });
+    };
 });
 </script>
 

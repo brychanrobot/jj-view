@@ -12,6 +12,7 @@ import sveltePlugin from 'esbuild-svelte';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { JjStatusEntry } from '../core/jj-types';
+import type { WebviewTransport } from '../core/webview/transport/types';
 
 interface BaseProps {
     changeId: string;
@@ -43,6 +44,7 @@ let ssrHtml = '';
 let clientMod: {
     hydrateDetails: (target: Element, props: BaseProps) => () => void;
     mountDetails: (target: Element, props: BaseProps) => () => void;
+    mountApp: (target: Element, transport: WebviewTransport) => () => void;
     flush: () => void;
 };
 
@@ -55,7 +57,9 @@ beforeAll(async () => {
     const clientOut = path.join(tmpDir, 'client.cjs');
     const repoRoot = path.resolve(__dirname, '../..');
     const componentPath = path.resolve(__dirname, '../core/webview/commit-details/CommitDetails.svelte');
+    const appPath = path.resolve(__dirname, '../core/webview/commit-details/CommitDetailsApp.svelte');
     const bridgePath = path.resolve(__dirname, '../core/webview/transport/bridge.svelte.ts');
+    const transportTypesPath = path.resolve(__dirname, '../core/webview/transport/types.ts');
 
     try {
         await Promise.all([
@@ -90,7 +94,9 @@ export function renderSsr(props: Record<string, unknown>): string {
                 stdin: {
                     contents: `import { flushSync, hydrate, mount, unmount } from 'svelte';
 import { initBridge } from ${JSON.stringify(bridgePath)};
+import type { WebviewTransport } from ${JSON.stringify(transportTypesPath)};
 import CommitDetails from ${JSON.stringify(componentPath)};
+import CommitDetailsApp from ${JSON.stringify(appPath)};
 export function hydrateDetails(target: Element, props: Record<string, unknown>): () => void {
     initBridge({ postMessage: () => {}, onMessage: () => () => {} });
     const instance = hydrate(CommitDetails, { target, props });
@@ -102,6 +108,14 @@ export function hydrateDetails(target: Element, props: Record<string, unknown>):
 export function mountDetails(target: Element, props: Record<string, unknown>): () => void {
     initBridge({ postMessage: () => {}, onMessage: () => () => {} });
     const instance = mount(CommitDetails, { target, props });
+    flushSync();
+    return () => {
+        void unmount(instance);
+    };
+}
+export function mountApp(target: Element, transport: WebviewTransport): () => void {
+    initBridge(transport);
+    const instance = mount(CommitDetailsApp, { target });
     flushSync();
     return () => {
         void unmount(instance);
@@ -294,6 +308,208 @@ describe('CommitDetails hydration', () => {
         } finally {
             immDispose();
             immTarget.remove();
+        }
+    });
+
+    it('intercepts macOS Cmd+W in capture phase, ignores repeats/modifiers/non-mac, and cleans up on unmount (#674)', () => {
+        const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(navigator, 'platform');
+        const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+        const setNavigator = (platform: string, userAgent: string): void => {
+            Object.defineProperty(navigator, 'platform', { configurable: true, get: () => platform });
+            Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => userAgent });
+        };
+
+        const sentMessages: unknown[] = [];
+        const bubbleSeen: KeyboardEvent[] = [];
+        const laterCaptureSeen: KeyboardEvent[] = [];
+        const onBubble = (e: KeyboardEvent): void => {
+            bubbleSeen.push(e);
+        };
+        const onLaterCapture = (e: KeyboardEvent): void => {
+            laterCaptureSeen.push(e);
+        };
+        window.addEventListener('keydown', onBubble);
+
+        const target = document.createElement('div');
+        document.body.appendChild(target);
+        let dispose: (() => void) | undefined;
+        try {
+            setNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+            dispose = clientMod.mountApp(target, {
+                postMessage: (msg) => {
+                    sentMessages.push(msg);
+                },
+                onMessage: () => () => {},
+            });
+            window.addEventListener('keydown', onLaterCapture, { capture: true });
+            sentMessages.length = 0;
+
+            // Plain Cmd+W on window prevents default, blocks later capture & bubble listeners, sends 1 closePanel
+            const macClose = new KeyboardEvent('keydown', { key: 'w', metaKey: true, cancelable: true, bubbles: true });
+            window.dispatchEvent(macClose);
+            expect(macClose.defaultPrevented).toBe(true);
+            expect(laterCaptureSeen).toHaveLength(0);
+            expect(bubbleSeen).toHaveLength(0);
+            expect(sentMessages).toEqual([expect.objectContaining({ type: 'closePanel' })]);
+
+            // Cmd+W inside textarea also intercepts cleanly
+            const ta = document.createElement('textarea');
+            target.appendChild(ta);
+            const macCloseTa = new KeyboardEvent('keydown', {
+                key: 'W',
+                metaKey: true,
+                cancelable: true,
+                bubbles: true,
+            });
+            ta.dispatchEvent(macCloseTa);
+            expect(macCloseTa.defaultPrevented).toBe(true);
+            expect(laterCaptureSeen).toHaveLength(0);
+            expect(bubbleSeen).toHaveLength(0);
+            expect(sentMessages).toHaveLength(2);
+
+            // userAgent-only macOS fallback (empty platform) also intercepts
+            setNavigator('', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)');
+            const macUaOnly = new KeyboardEvent('keydown', {
+                key: 'w',
+                metaKey: true,
+                cancelable: true,
+                bubbles: true,
+            });
+            window.dispatchEvent(macUaOnly);
+            expect(macUaOnly.defaultPrevented).toBe(true);
+            expect(laterCaptureSeen).toHaveLength(0);
+            expect(bubbleSeen).toHaveLength(0);
+            expect(sentMessages).toHaveLength(3);
+            setNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+
+            // Repeat suppresses default & propagation without sending extra RPCs
+            const macRepeat = new KeyboardEvent('keydown', {
+                key: 'w',
+                metaKey: true,
+                repeat: true,
+                cancelable: true,
+                bubbles: true,
+            });
+            window.dispatchEvent(macRepeat);
+            expect(macRepeat.defaultPrevented).toBe(true);
+            expect(laterCaptureSeen).toHaveLength(0);
+            expect(bubbleSeen).toHaveLength(0);
+            expect(sentMessages).toHaveLength(3);
+
+            // Already defaultPrevented event passes through without sending closePanel
+            const prePrevented = new KeyboardEvent('keydown', {
+                key: 'w',
+                metaKey: true,
+                cancelable: true,
+                bubbles: true,
+            });
+            prePrevented.preventDefault();
+            window.dispatchEvent(prePrevented);
+            expect(laterCaptureSeen).toHaveLength(1);
+            expect(bubbleSeen).toHaveLength(1);
+            expect(sentMessages).toHaveLength(3);
+            laterCaptureSeen.length = 0;
+            bubbleSeen.length = 0;
+
+            // Modifiers, other shortcuts, and IME composition pass through untouched
+            const passThroughEvents = [
+                new KeyboardEvent('keydown', {
+                    key: 'w',
+                    metaKey: true,
+                    shiftKey: true,
+                    cancelable: true,
+                    bubbles: true,
+                }),
+                new KeyboardEvent('keydown', {
+                    key: 'w',
+                    metaKey: true,
+                    altKey: true,
+                    cancelable: true,
+                    bubbles: true,
+                }),
+                new KeyboardEvent('keydown', {
+                    key: 'w',
+                    metaKey: true,
+                    ctrlKey: true,
+                    cancelable: true,
+                    bubbles: true,
+                }),
+                new KeyboardEvent('keydown', { key: 'w', ctrlKey: true, cancelable: true, bubbles: true }),
+                new KeyboardEvent('keydown', { key: 's', metaKey: true, cancelable: true, bubbles: true }),
+                new KeyboardEvent('keydown', { key: ',', metaKey: true, cancelable: true, bubbles: true }),
+                new KeyboardEvent('keydown', {
+                    key: 'w',
+                    metaKey: true,
+                    isComposing: true,
+                    cancelable: true,
+                    bubbles: true,
+                }),
+            ];
+            for (const ev of passThroughEvents) {
+                window.dispatchEvent(ev);
+                expect(ev.defaultPrevented).toBe(false);
+            }
+            expect(laterCaptureSeen).toHaveLength(passThroughEvents.length);
+            expect(bubbleSeen).toHaveLength(passThroughEvents.length);
+            expect(sentMessages).toHaveLength(3);
+
+            // Non-macOS passes both Cmd+W and Ctrl+W through untouched
+            setNavigator('Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64)');
+            laterCaptureSeen.length = 0;
+            bubbleSeen.length = 0;
+            const linuxMeta = new KeyboardEvent('keydown', {
+                key: 'w',
+                metaKey: true,
+                cancelable: true,
+                bubbles: true,
+            });
+            const linuxCtrl = new KeyboardEvent('keydown', {
+                key: 'w',
+                ctrlKey: true,
+                cancelable: true,
+                bubbles: true,
+            });
+            window.dispatchEvent(linuxMeta);
+            window.dispatchEvent(linuxCtrl);
+            expect(linuxMeta.defaultPrevented).toBe(false);
+            expect(linuxCtrl.defaultPrevented).toBe(false);
+            expect(laterCaptureSeen).toHaveLength(2);
+            expect(bubbleSeen).toHaveLength(2);
+            expect(sentMessages).toHaveLength(3);
+
+            // Unmounting removes capture listener cleanly
+            setNavigator('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+            laterCaptureSeen.length = 0;
+            bubbleSeen.length = 0;
+            dispose();
+            dispose = undefined;
+            clientMod.flush();
+            const afterUnmount = new KeyboardEvent('keydown', {
+                key: 'w',
+                metaKey: true,
+                cancelable: true,
+                bubbles: true,
+            });
+            window.dispatchEvent(afterUnmount);
+            expect(afterUnmount.defaultPrevented).toBe(false);
+            expect(laterCaptureSeen).toHaveLength(1);
+            expect(bubbleSeen).toHaveLength(1);
+            expect(sentMessages).toHaveLength(3);
+        } finally {
+            dispose?.();
+            window.removeEventListener('keydown', onLaterCapture, { capture: true });
+            window.removeEventListener('keydown', onBubble);
+            target.remove();
+            if (originalPlatformDescriptor) {
+                Object.defineProperty(navigator, 'platform', originalPlatformDescriptor);
+            } else {
+                Reflect.deleteProperty(navigator, 'platform');
+            }
+            if (originalUserAgentDescriptor) {
+                Object.defineProperty(navigator, 'userAgent', originalUserAgentDescriptor);
+            } else {
+                Reflect.deleteProperty(navigator, 'userAgent');
+            }
         }
     });
 });

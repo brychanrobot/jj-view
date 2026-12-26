@@ -746,4 +746,268 @@ describe('VsCodeCommitDetailsEditorProvider Unit & Concurrency Tests', () => {
             client2.dispose();
         }
     });
+
+    test('disposing a panel does not re-entrantly invoke panel.dispose() (#674)', async () => {
+        const changeId = testRepo.getChangeId('@');
+        const repoRoot = Uri.file(testRepo.path);
+        const doc = new JjCommitDocument(
+            createCommitDetailsUri({ repoRoot: testRepo.path, changeId, title: `Commit: ${changeId}` }),
+            changeId,
+            repoRoot,
+        );
+        const cancellationToken = createMock<vscode.CancellationToken>({ isCancellationRequested: false });
+        const client = createCommitDetailsClient();
+        const disposeSpy = vi.spyOn(client.panel, 'dispose');
+
+        await provider.resolveCustomEditor(doc, client.panel, cancellationToken);
+        client.panel.dispose();
+
+        expect(disposeSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('reuses a single VsCodeHostEnvironment per controller and disposes it on close or provider.dispose() (#674)', async () => {
+        const changeId = testRepo.getChangeId('@');
+        const repoRoot = Uri.file(testRepo.path);
+        const doc = new JjCommitDocument(
+            createCommitDetailsUri({ repoRoot: testRepo.path, changeId, title: `Commit: ${changeId}` }),
+            changeId,
+            repoRoot,
+        );
+        const cancellationToken = createMock<vscode.CancellationToken>({ isCancellationRequested: false });
+
+        const tabListenerDisposes: ReturnType<typeof vi.fn>[] = [];
+        const onDidChangeTabsSpy = vi.spyOn(vscode.window.tabGroups, 'onDidChangeTabs').mockImplementation(() => {
+            const dispose = vi.fn();
+            tabListenerDisposes.push(dispose);
+            return { dispose };
+        });
+
+        const client1 = createCommitDetailsClient();
+        const client2 = createCommitDetailsClient();
+        const client3 = createCommitDetailsClient();
+        const client4 = createCommitDetailsClient();
+        const client5 = createCommitDetailsClient();
+        try {
+            await provider.resolveCustomEditor(doc, client1.panel, cancellationToken);
+            expect(tabListenerDisposes).toHaveLength(1);
+
+            // Second split panel for the same commit reuses the controller and host
+            await provider.resolveCustomEditor(doc, client2.panel, cancellationToken);
+            expect(tabListenerDisposes).toHaveLength(1);
+
+            // Closing panel 1 keeps the shared controller & host alive
+            client1.panel.dispose();
+            await Promise.resolve();
+            expect(tabListenerDisposes[0]).not.toHaveBeenCalled();
+
+            // Closing panel 2 disposes the controller & host after the microtask
+            const firstController = provider.getController(changeId, repoRoot);
+            expect(firstController).toBeDefined();
+            client2.panel.dispose();
+
+            // Synchronous reopen before microtask runs creates C2/H2; microtask disposes only C1/H1
+            await provider.resolveCustomEditor(doc, client3.panel, cancellationToken);
+            const secondController = provider.getController(changeId, repoRoot);
+            expect(secondController).toBeDefined();
+            expect(secondController).not.toBe(firstController);
+            expect(tabListenerDisposes).toHaveLength(2);
+            await Promise.resolve();
+            expect(firstController?.isDisposed).toBe(true);
+            expect(tabListenerDisposes[0]).toHaveBeenCalledTimes(1);
+            expect(secondController?.isDisposed).toBe(false);
+            expect(tabListenerDisposes[1]).not.toHaveBeenCalled();
+
+            // Closing panel 3 then immediately calling provider.dispose() disposes microtask-pending controller + host
+            client3.panel.dispose();
+            expect(secondController?.isDisposed).toBe(false);
+            provider.dispose();
+            expect(secondController?.isDisposed).toBe(true);
+            expect(tabListenerDisposes[1]).toHaveBeenCalledTimes(1);
+
+            // Open another controller after checking pending disposal path (fresh provider instance)
+            const provider2 = new VsCodeCommitDetailsEditorProvider(
+                Uri.file('/extension/path'),
+                repositoryManager,
+                extensionContext,
+            );
+            await provider2.resolveCustomEditor(doc, client4.panel, cancellationToken);
+            expect(tabListenerDisposes).toHaveLength(3);
+            provider2.dispose();
+            expect(tabListenerDisposes[2]).toHaveBeenCalledTimes(1);
+        } finally {
+            client1.dispose();
+            client2.dispose();
+            client3.dispose();
+            client4.dispose();
+            client5.dispose();
+            onDidChangeTabsSpy.mockRestore();
+        }
+    });
+
+    test('closePanel closes strictly the matching tab per panel, deduplicates in-flight calls, supports cancel retry, and respects dirty fallback (#674)', async () => {
+        const changeId = testRepo.getChangeId('@');
+        const repoRoot = Uri.file(testRepo.path);
+        const docUri = createCommitDetailsUri({ repoRoot: testRepo.path, changeId, title: `Commit: ${changeId}` });
+        const doc = new JjCommitDocument(docUri, changeId, repoRoot);
+        const cancellationToken = createMock<vscode.CancellationToken>({ isCancellationRequested: false });
+
+        const originalAllDescriptor = Object.getOwnPropertyDescriptor(vscode.window.tabGroups, 'all');
+        const originalActiveTabGroupDescriptor = Object.getOwnPropertyDescriptor(
+            vscode.window.tabGroups,
+            'activeTabGroup',
+        );
+        const closeSpy = vi.mocked(vscode.window.tabGroups.close);
+        const execSpy = vi.mocked(vscode.commands.executeCommand);
+        closeSpy.mockReset();
+        execSpy.mockClear();
+
+        const setTabGroups = (groups: vscode.TabGroup[], activeTab?: vscode.Tab): void => {
+            Object.defineProperty(vscode.window.tabGroups, 'all', { configurable: true, get: () => groups });
+            Object.defineProperty(vscode.window.tabGroups, 'activeTabGroup', {
+                configurable: true,
+                get: () => ({ activeTab }),
+            });
+        };
+
+        const client1 = createCommitDetailsClient();
+        const client2 = createCommitDetailsClient();
+        try {
+            const colOne: vscode.ViewColumn = 1;
+            const colTwo: vscode.ViewColumn = 2;
+            let panel1Active = true;
+            Object.defineProperty(client1.panel, 'viewColumn', {
+                configurable: true,
+                get: () => colOne,
+            });
+            Object.defineProperty(client1.panel, 'active', {
+                configurable: true,
+                get: () => panel1Active,
+            });
+            Object.defineProperty(client2.panel, 'viewColumn', {
+                configurable: true,
+                get: () => colTwo,
+            });
+            Object.defineProperty(client2.panel, 'active', {
+                configurable: true,
+                get: () => !panel1Active,
+            });
+            const dispose1Spy = vi.spyOn(client1.panel, 'dispose');
+            const dispose2Spy = vi.spyOn(client2.panel, 'dispose');
+
+            const tab1 = createMock<vscode.Tab>({
+                isActive: true,
+                input: new vscode.TabInputCustom(docUri, VsCodeCommitDetailsEditorProvider.viewType),
+            });
+            const tab2 = createMock<vscode.Tab>({
+                isActive: true,
+                input: new vscode.TabInputCustom(docUri, VsCodeCommitDetailsEditorProvider.viewType),
+            });
+            const inactiveDupTab1 = createMock<vscode.Tab>({
+                isActive: false,
+                input: new vscode.TabInputCustom(docUri, VsCodeCommitDetailsEditorProvider.viewType),
+            });
+            const group1 = createMock<vscode.TabGroup>({ viewColumn: colOne, tabs: [tab1] });
+            const group2 = createMock<vscode.TabGroup>({ viewColumn: colTwo, tabs: [tab2] });
+            setTabGroups([group1, group2], tab1);
+
+            await provider.resolveCustomEditor(doc, client1.panel, cancellationToken);
+            await provider.resolveCustomEditor(doc, client2.panel, cancellationToken);
+
+            // Concurrent duplicate closePanel RPCs while close is pending invoke tabGroups.close only once
+            const firstCloseDeferred = Promise.withResolvers<boolean>();
+            closeSpy.mockImplementationOnce(() => firstCloseDeferred.promise);
+            const firstClose = client1.sender.closePanel();
+            const dupClose = client1.sender.closePanel();
+            await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledTimes(1));
+            expect(closeSpy).toHaveBeenCalledWith(tab1);
+            expect(execSpy).not.toHaveBeenCalledWith('workbench.action.closeActiveEditor');
+            expect(dispose1Spy).not.toHaveBeenCalled();
+            expect(dispose2Spy).not.toHaveBeenCalled();
+
+            // Simulate user clicking Cancel on dirty save prompt -> returns false, allows retry
+            firstCloseDeferred.resolve(false);
+            await Promise.all([firstClose, dupClose]);
+
+            closeSpy.mockResolvedValueOnce(true);
+            await client1.sender.closePanel();
+            expect(closeSpy).toHaveBeenCalledTimes(2);
+            expect(closeSpy).toHaveBeenLastCalledWith(tab1);
+
+            // Inactive duplicate in panelGroup must NOT beat panel.active && activeTabGroup.activeTab
+            panel1Active = true;
+            setTabGroups([createMock<vscode.TabGroup>({ viewColumn: colOne, tabs: [inactiveDupTab1] }), group2], tab2);
+            closeSpy.mockResolvedValueOnce(true);
+            await client1.sender.closePanel();
+            expect(closeSpy).toHaveBeenLastCalledWith(tab2);
+
+            // When panel1 tab is missing while sibling split panel2 exists, never cross-close panel2's tab
+            panel1Active = false;
+            setTabGroups([group2], tab2);
+            closeSpy.mockClear();
+            const controller = provider.getController(changeId, repoRoot);
+            expect(controller).toBeDefined();
+            controller?.updateDraft('unsaved draft');
+            await client1.sender.closePanel();
+            expect(closeSpy).not.toHaveBeenCalled();
+            expect(dispose1Spy).not.toHaveBeenCalled();
+            expect(dispose2Spy).not.toHaveBeenCalled();
+
+            // Fallback when no tab exists in tabGroups.all: dirty panel stays open, clean panel disposes
+            setTabGroups([], undefined);
+            await client2.sender.closePanel();
+            expect(dispose2Spy).not.toHaveBeenCalled();
+
+            await provider.revertCustomDocument(doc, cancellationToken);
+            await client2.sender.closePanel();
+            expect(dispose2Spy).toHaveBeenCalledTimes(1);
+        } finally {
+            closeSpy.mockReset();
+            if (originalAllDescriptor) {
+                Object.defineProperty(vscode.window.tabGroups, 'all', originalAllDescriptor);
+            } else {
+                Reflect.deleteProperty(vscode.window.tabGroups, 'all');
+            }
+            if (originalActiveTabGroupDescriptor) {
+                Object.defineProperty(vscode.window.tabGroups, 'activeTabGroup', originalActiveTabGroupDescriptor);
+            } else {
+                Reflect.deleteProperty(vscode.window.tabGroups, 'activeTabGroup');
+            }
+            client1.dispose();
+            client2.dispose();
+        }
+    });
+
+    test('resolveCustomEditor returns cleanly without setting html if panel is disposed during getInitialPayload (#674)', async () => {
+        const changeId = testRepo.getChangeId('@');
+        const repoRoot = Uri.file(testRepo.path);
+        const doc = new JjCommitDocument(
+            createCommitDetailsUri({ repoRoot: testRepo.path, changeId, title: `Commit: ${changeId}` }),
+            changeId,
+            repoRoot,
+        );
+        const cancellationToken = createMock<vscode.CancellationToken>({ isCancellationRequested: false });
+        const client = createCommitDetailsClient();
+
+        try {
+            let htmlSetCount = 0;
+            let currentHtml = '';
+            Object.defineProperty(client.panel.webview, 'html', {
+                configurable: true,
+                get: () => currentHtml,
+                set: (val: string) => {
+                    htmlSetCount++;
+                    currentHtml = val;
+                },
+            });
+
+            const resolvePromise = provider.resolveCustomEditor(doc, client.panel, cancellationToken);
+            // Dispose immediately while getInitialPayload() is awaiting jj log
+            client.panel.dispose();
+            await resolvePromise;
+
+            expect(htmlSetCount).toBe(0);
+        } finally {
+            client.dispose();
+        }
+    });
 });

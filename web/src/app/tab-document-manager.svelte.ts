@@ -128,6 +128,9 @@ export class TabDocumentManager {
                         isImmutable,
                     );
                 },
+                onClosePanel: () => {
+                    this.closeTabById(tabId);
+                },
             });
             // An edited draft pins the tab, like a dirty file editor, so clicking
             // another commit opens a fresh preview instead of discarding the text.
