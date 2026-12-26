@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import * as parcelWatcher from '@parcel/watcher';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { DirectoryWatcher } from '../core/directory-watcher';
+import { NodeHostSystem } from '../core/host/node-host-system';
 import type { LoggerChannel } from '../utils/output-channel';
 import { FakeHostEnvironment } from './fake-host-environment';
 import { createMockLogOutputChannel } from './test-utils';
@@ -31,7 +32,7 @@ describe('DirectoryWatcher (real @parcel/watcher)', { retry: os.platform() === '
     beforeEach(() => {
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dw-test-'));
         outputChannel = createMockLogOutputChannel();
-        host = new FakeHostEnvironment();
+        host = new FakeHostEnvironment(new NodeHostSystem());
         callback = vi.fn();
         watcher = new DirectoryWatcher(tmpDir, callback, outputChannel, { name: 'DirectoryWatcher', host });
     });
@@ -239,7 +240,7 @@ describe('Auto-recovery and Reconnection (Fake Timers)', () => {
         vi.useFakeTimers();
         fakeTmpDir = '/fake/tmp/dir';
         fakeOutputChannel = createMockLogOutputChannel();
-        fakeHost = new FakeHostEnvironment();
+        fakeHost = new FakeHostEnvironment(new NodeHostSystem());
         fakeCallback = vi.fn();
         mockUnsubscribe = vi.fn().mockResolvedValue(undefined);
         capturedCallback = undefined;

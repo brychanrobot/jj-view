@@ -225,6 +225,7 @@ const hasActiveBookmarkAlready = $derived(
     data-selected={isSelected}
     data-highlighted={isHighlighted}
     data-hovered={isHovered}
+    data-drop-target={isValidDropTarget && !(isDraggingBookmark && hasActiveBookmarkAlready) ? 'true' : undefined}
     data-vscode-context={JSON.stringify(vscodeContext)}
     style:background-color={backgroundColor}
     style:outline={outline}
@@ -587,6 +588,8 @@ const hasActiveBookmarkAlready = $derived(
         width: 100%;
         outline-offset: -2px;
         touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
         min-width: 0;
         padding-left: 6px;
         padding-top: 0;

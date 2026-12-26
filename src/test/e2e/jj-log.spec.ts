@@ -667,8 +667,11 @@ test.describe('JJ Log Pane E2E', () => {
 
         // 5. Drag it backward (from wc back onto initial commit)
         const initialRow = await waitForLogCommitRow(page, { changeId: nodes.initial.changeId });
-        // Re-fetch the bookmark pill since the webview refreshes after the move command
-        const bookmarkPillAfterMove = await waitForLogPill(page, 'drag-bookmark', 'bookmark');
+        // Scope to wcRow so we wait for the webview to re-render the moved pill before dragging it back
+        const bookmarkPillAfterMove = wcRow
+            .locator('.bookmark-pill:has(.codicon-bookmark)', { hasText: 'drag-bookmark' })
+            .first();
+        await expect(bookmarkPillAfterMove).toBeVisible({ timeout: 10000 });
         await dragAndDrop(page, { source: bookmarkPillAfterMove, target: initialRow });
 
         // 6. Verify bookmark moved back to initial commit in local repository

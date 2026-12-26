@@ -8,6 +8,7 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, type Mock, type MockInstance, vi } from 'vitest';
 import { ChangeDetectionManager } from '../core/change-detection-manager';
 import { DirectoryWatcher } from '../core/directory-watcher';
+import { NodeHostSystem } from '../core/host/node-host-system';
 import { JjService, NO_OP_LOGGER } from '../core/jj-service';
 import type { Poller } from '../core/poller';
 import { Uri } from '../core/uri-utils';
@@ -31,7 +32,7 @@ describe('ChangeDetectionManager', () => {
         repo.init();
 
         jj = new JjService(repo.path, NO_OP_LOGGER);
-        host = new FakeHostEnvironment();
+        host = new FakeHostEnvironment(new NodeHostSystem());
 
         outputChannel = createMockLogOutputChannel({
             appendLine: vi.fn(),

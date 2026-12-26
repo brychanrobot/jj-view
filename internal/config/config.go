@@ -1213,59 +1213,61 @@ func (s *Store) watchLoop() {
 }
 
 func (s *Store) handleUserFileEvent() {
-	s.mu.RLock()
-	oldData := s.userData
-	s.mu.RUnlock()
-
+	s.mu.Lock()
 	newData, err := parseJSONCFile(s.userPath)
 	if err != nil {
 		newData = make(map[string]any)
 	}
-
-	s.mu.Lock()
-	if reflect.DeepEqual(oldData, newData) {
+	if reflect.DeepEqual(s.userData, newData) {
 		s.mu.Unlock()
 		return
 	}
 	s.userData = newData
+	onChange := s.onChange
 	s.mu.Unlock()
 
-	if s.onChange != nil {
-		go s.onChange("", string(ScopeUser))
+	if onChange != nil {
+		go onChange("", string(ScopeUser))
 	}
 }
 
 func (s *Store) handleVscodeUserFileEvent() {
-	s.mu.RLock()
-	oldData := s.vscodeUserData
-	s.mu.RUnlock()
-
+	s.mu.Lock()
 	newData, err := parseJSONCFile(s.vscodeUserPath)
 	if err != nil {
 		newData = make(map[string]any)
 	}
-
-	s.mu.Lock()
-	if reflect.DeepEqual(oldData, newData) {
+	if reflect.DeepEqual(s.vscodeUserData, newData) {
 		s.mu.Unlock()
 		return
 	}
 	s.vscodeUserData = newData
+	onChange := s.onChange
 	s.mu.Unlock()
 
-	if s.onChange != nil {
-		go s.onChange("", string(ScopeVscodeUser))
+	if onChange != nil {
+		go onChange("", string(ScopeVscodeUser))
 	}
 }
 
 func (s *Store) handleWorkspaceFileEvent(changedPath string) {
+	changed := false
+	s.mu.Lock()
+	matched := false
+	for _, entry := range s.workspaces {
+		if filepath.Clean(entry.standalonePath) == changedPath || filepath.Clean(entry.vscodePath) == changedPath {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		s.mu.Unlock()
+		return
+	}
 	newData, err := parseJSONCFile(changedPath)
 	if err != nil {
 		newData = make(map[string]any)
 	}
-
-	changed := false
-	s.mu.Lock()
 	for _, entry := range s.workspaces {
 		if filepath.Clean(entry.standalonePath) == changedPath {
 			if !reflect.DeepEqual(entry.standaloneData, newData) {
@@ -1279,10 +1281,11 @@ func (s *Store) handleWorkspaceFileEvent(changedPath string) {
 			}
 		}
 	}
+	onChange := s.onChange
 	s.mu.Unlock()
 
-	if changed && s.onChange != nil {
-		go s.onChange("", string(ScopeWorkspace))
+	if changed && onChange != nil {
+		go onChange("", string(ScopeWorkspace))
 	}
 }
 

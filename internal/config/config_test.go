@@ -592,3 +592,52 @@ func TestUnwatchWorkspaceRoot(t *testing.T) {
 	}
 }
 
+func TestConfigStoreConcurrentSetDeleteAndWatcher(t *testing.T) {
+	tempDir := t.TempDir()
+	configPath := filepath.Join(tempDir, "config.json")
+	store, err := NewStore(Options{UserConfigPath: configPath})
+	if err != nil {
+		t.Fatalf("failed to create config store: %v", err)
+	}
+	defer store.Close()
+
+	stop := make(chan struct{})
+	stopOnce := sync.OnceFunc(func() { close(stop) })
+	var wg sync.WaitGroup
+	wg.Add(1)
+	defer func() {
+		stopOnce()
+		wg.Wait()
+	}()
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				store.handleUserFileEvent()
+			}
+		}
+	}()
+
+	for i := range 50 {
+		if err := store.Set("key1", i); err != nil {
+			t.Fatalf("Set failed at iteration %d: %v", i, err)
+		}
+		if err := store.Set("key1", nil); err != nil {
+			t.Fatalf("Set nil failed at iteration %d: %v", i, err)
+		}
+		if _, found := store.Get("key1"); found {
+			t.Fatalf("expected key1 to stay deleted after concurrent watcher reload at iteration %d", i)
+		}
+	}
+
+	stopOnce()
+	wg.Wait()
+
+	if _, found := store.Get("key1"); found {
+		t.Fatal("expected key1 to remain deleted after watcher goroutine exited")
+	}
+}
+
