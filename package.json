@@ -350,6 +350,12 @@
                 "icon": "$(plus)"
             },
             {
+                "command": "jj-view.newNoEdit",
+                "title": "%command.newNoEdit.title%",
+                "category": "JJ View",
+                "icon": "$(plus)"
+            },
+            {
                 "command": "jj-view.setDescription",
                 "title": "%command.setDescription.title%",
                 "category": "JJ View",
@@ -511,8 +517,20 @@
                 "icon": "$(source-control)"
             },
             {
+                "command": "jj-view.newBeforeNoEdit",
+                "title": "%command.newBeforeNoEdit.title%",
+                "category": "JJ View",
+                "icon": "$(source-control)"
+            },
+            {
                 "command": "jj-view.newAfter",
                 "title": "%command.newAfter.title%",
+                "category": "JJ View",
+                "icon": "$(source-control)"
+            },
+            {
+                "command": "jj-view.newAfterNoEdit",
+                "title": "%command.newAfterNoEdit.title%",
                 "category": "JJ View",
                 "icon": "$(source-control)"
             },

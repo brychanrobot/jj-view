@@ -2110,11 +2110,25 @@ export class JjService {
         }
     }
 
+    /**
+     * Creates a new change. Returns the full `change_id` of the newly created change.
+     * When `noEdit` is true, pins `ui.quiet=false` and `templates.commit_summary=change_id`
+     * so the full `change_id` can be read deterministically without moving `@`.
+     */
     async new(
-        options: { message?: string; parents?: string[]; insertBefore?: string[]; insertAfter?: string[] } = {},
+        options: {
+            message?: string;
+            parents?: string[];
+            insertBefore?: string[];
+            insertAfter?: string[];
+            noEdit?: boolean;
+        } = {},
     ): Promise<string> {
-        const { message, parents = [], insertBefore = [], insertAfter = [] } = options;
+        const { message, parents = [], insertBefore = [], insertAfter = [], noEdit = false } = options;
         const args: string[] = [];
+        if (noEdit) {
+            args.push('--no-edit', '--config', 'ui.quiet=false', '--config', 'templates.commit_summary=change_id');
+        }
         if (message) {
             args.push('-m', message);
         }
@@ -2134,7 +2148,11 @@ export class JjService {
             args.push('--', ...parents);
         }
 
-        await this.run('new', args, { isMutation: true, label: 'new' });
+        const result = await this.runWithOutput('new', args, { isMutation: true, label: 'new' });
+        if (noEdit) {
+            const match = result.stderr.match(/Created new commit\s+([k-z]+)/i);
+            return match?.[1] ?? '';
+        }
         const output = await this.run('log', ['-r', '@', '--no-graph', '-T', 'change_id'], {
             useCachedSnapshot: true,
             label: 'new:getChangeId',

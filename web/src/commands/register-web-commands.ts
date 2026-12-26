@@ -255,9 +255,20 @@ export function registerWebCommands(options: RegisterWebCommandsOptions): void {
 
     // 2. Commit, Describe, New
     registerWithPayload('jj-view.new', createNewPayload, newCommand);
+    registerWithPayload('jj-view.newNoEdit', (args) => ({ ...createNewPayload(args), noEdit: true }), newCommand);
     registerWithPayload('jj-view.newMergeChange', createNewMergeChangePayload, newMergeChangeCommand);
     registerWithPayload('jj-view.newBefore', createNewBeforePayload, newBeforeCommand);
+    registerWithPayload(
+        'jj-view.newBeforeNoEdit',
+        (args) => ({ ...createNewBeforePayload(args), noEdit: true }),
+        newBeforeCommand,
+    );
     registerWithPayload('jj-view.newAfter', createNewAfterPayload, newAfterCommand);
+    registerWithPayload(
+        'jj-view.newAfterNoEdit',
+        (args) => ({ ...createNewAfterPayload(args), noEdit: true }),
+        newAfterCommand,
+    );
 
     registerWithPayload(
         'jj-view.commit',
