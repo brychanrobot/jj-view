@@ -190,6 +190,11 @@ export interface JjServiceOptions {
     system?: HostSystem;
 }
 
+export interface JjCommandOutput {
+    stdout: string;
+    stderr: string;
+}
+
 export interface JjRunOptions {
     timeout?: number;
     cwd?: string;
@@ -666,10 +671,15 @@ export class JjService {
     // Instead, create specific methods for each operation to ensure strictly typed usage
     // and prevent arbitrary command execution.
     private async run(command: string, args: string[], options: JjRunOptions = {}): Promise<string> {
+        const result = await this.runWithOutput(command, args, options);
+        return result.stdout;
+    }
+
+    private async runWithOutput(command: string, args: string[], options: JjRunOptions = {}): Promise<JjCommandOutput> {
         if (options.isMutation) {
-            return this.runMutation(() => this.runInternal(command, args, options));
+            return this.runMutation(() => this.runInternalWithOutput(command, args, options));
         }
-        return this.runInternal(command, args, options);
+        return this.runInternalWithOutput(command, args, options);
     }
 
     private buildGlobalArgs(options: JjRunOptions): string[] {
@@ -690,11 +700,23 @@ export class JjService {
     }
 
     private async runInternal(command: string, args: string[], options: JjRunOptions = {}): Promise<string> {
+        const result = await this.runInternalWithOutput(command, args, options);
+        return result.stdout;
+    }
+
+    private async runInternalWithOutput(
+        command: string,
+        args: string[],
+        options: JjRunOptions = {},
+    ): Promise<JjCommandOutput> {
         const result = await this.execTracked(command, args, options, (allArgs, execOptions) =>
             this.system.process.execFile(this.binaryPath, allArgs, execOptions),
         );
         const shouldTrim = options.trim !== false;
-        return shouldTrim ? result.stdout.trim() : result.stdout;
+        return {
+            stdout: shouldTrim ? result.stdout.trim() : result.stdout,
+            stderr: shouldTrim ? result.stderr.trim() : result.stderr,
+        };
     }
 
     /**
@@ -2590,7 +2612,7 @@ export class JjService {
         }
     }
 
-    async absorb(options: { paths?: string[]; fromRevision?: string } = {}): Promise<string> {
+    async absorb(options: { paths?: string[]; fromRevision?: string } = {}): Promise<JjCommandOutput> {
         const { paths, fromRevision } = options;
         const args: string[] = [];
 
@@ -2602,7 +2624,7 @@ export class JjService {
             args.push('--', ...filesets);
         }
 
-        return this.run('absorb', args, { isMutation: true, label: 'absorb' });
+        return this.runWithOutput('absorb', args, { isMutation: true, label: 'absorb' });
     }
 
     private _gitBlobHashCache = new LruCache<string, Map<string, string | null>>({ maxEntries: 200 });
