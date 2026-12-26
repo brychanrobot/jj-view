@@ -227,6 +227,11 @@ export function registerCommands(options: RegisterCommandsOptions): void {
             // No-op: registerCommand automatically resolves the clicked repository's rootUri and sets it as the focused repository.
         }),
         registerCommandWithPayload('jj-view.new', createNewPayload, newCommand),
+        registerCommandWithPayload(
+            'jj-view.newNoEdit',
+            (args) => ({ ...createNewPayload(args), noEdit: true }),
+            newCommand,
+        ),
         registerCommandWithPayload('jj-view.newMergeChange', createNewMergeChangePayload, newMergeChangeCommand),
         registerCommandWithPayload('jj-view.commit', createCommitPayload, commitCommand),
         registerCommandWithPayload('jj-view.commitPrompt', createCommitPromptPayload, commitPromptCommand),
@@ -318,7 +323,17 @@ export function registerCommands(options: RegisterCommandsOptions): void {
         registerCommandWithPayload('jj-view.duplicate', createDuplicatePayload, duplicateCommand),
         registerCommandWithPayload('jj-view.edit', createEditPayload, editCommand),
         registerCommandWithPayload('jj-view.newBefore', createNewBeforePayload, newBeforeCommand),
+        registerCommandWithPayload(
+            'jj-view.newBeforeNoEdit',
+            (args, scmProvider) => ({ ...createNewBeforePayload(args, scmProvider), noEdit: true }),
+            newBeforeCommand,
+        ),
         registerCommandWithPayload('jj-view.newAfter', createNewAfterPayload, newAfterCommand),
+        registerCommandWithPayload(
+            'jj-view.newAfterNoEdit',
+            (args, scmProvider) => ({ ...createNewAfterPayload(args, scmProvider), noEdit: true }),
+            newAfterCommand,
+        ),
         registerCommandWithPayload('jj-view.upload', createUploadPayload, uploadCommand),
         registerCommandWithPayload('jj-view.uploadStack', createUploadStackPayload, uploadStackCommand),
         registerCommand('jj-view.sync', syncCommand),

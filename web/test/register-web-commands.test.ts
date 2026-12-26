@@ -166,6 +166,9 @@ describe('registerWebCommands', () => {
 
         const commands = [
             'jj-view.new',
+            'jj-view.newNoEdit',
+            'jj-view.newBeforeNoEdit',
+            'jj-view.newAfterNoEdit',
             'jj-view.commit',
             'jj-view.describe',
             'jj-view.setDescription',
@@ -905,6 +908,68 @@ describe('registerWebCommands', () => {
                 fileUri,
                 lineRange: { startLine: 1, endLine: 2 },
             });
+        } finally {
+            hostEnvironment?.notifications.clearAll();
+            hostEnvironment?.dispose();
+            await repo.dispose();
+        }
+    });
+
+    it('executes newNoEdit, newBeforeNoEdit, and newAfterNoEdit without moving @', async () => {
+        const repo = new TestRepo();
+        let hostEnvironment: WebHostEnvironment | undefined;
+        try {
+            repo.init();
+            const jj = new JjService(repo.path, NO_OP_LOGGER);
+            const ids = await buildGraph(repo, [
+                { label: 'base', description: 'base' },
+                { label: 'target', parents: ['base'], description: 'target', isCurrentWorkingCopy: true },
+            ]);
+            const mockRepo = createMock<JjRepository>({
+                rootUri: Uri.file(repo.path),
+                jj,
+                refresh: vi.fn().mockResolvedValue(undefined),
+            });
+            const mockRepoManager = createMock<JjRepositoryManager>({
+                repositories: [mockRepo],
+                focusedRepository: mockRepo,
+                setFocusedRepository: vi.fn(),
+            });
+            const mockScmModel = createMock<ScmModel>({
+                repo: mockRepo,
+                jj,
+                getSelectedCommitIds: vi.fn().mockReturnValue([]),
+            });
+            const mockRemoteHost = createMock<RemoteHostSystem>({
+                platform: 'linux',
+                fs: createMock<HostFs>({
+                    stat: vi.fn().mockRejectedValue(new Error('ENOENT')),
+                }),
+            });
+            hostEnvironment = new WebHostEnvironment(mockRemoteHost, repo.path);
+            registerWebCommands({
+                repositoryManager: mockRepoManager,
+                hostEnvironment,
+                logger: NO_OP_LOGGER,
+                scmModel: mockScmModel,
+            });
+
+            await hostEnvironment.commands.executeCommand('jj-view.newNoEdit');
+            expect(repo.getChangeId('@')).toBe(ids.target.changeId);
+            const childAfterNew = await jj.getLog({ revision: '@+', omitChanges: true });
+            expect(childAfterNew).toHaveLength(1);
+
+            await hostEnvironment.commands.executeCommand('jj-view.newBeforeNoEdit');
+            expect(repo.getChangeId('@')).toBe(ids.target.changeId);
+            expect(repo.getChangeId('@-')).not.toBe(ids.base.changeId);
+            expect(repo.getChangeId('@--')).toBe(ids.base.changeId);
+
+            await hostEnvironment.commands.executeCommand('jj-view.newAfterNoEdit');
+            expect(repo.getChangeId('@')).toBe(ids.target.changeId);
+            const insertedAfter = await jj.getLog({ revision: '@+', omitChanges: true });
+            expect(insertedAfter).toHaveLength(1);
+            expect(insertedAfter[0]?.change_id).not.toBe(childAfterNew[0]?.change_id);
+            expect(repo.getParents(childAfterNew[0].change_id)).toEqual([insertedAfter[0]?.change_id]);
         } finally {
             hostEnvironment?.notifications.clearAll();
             hostEnvironment?.dispose();

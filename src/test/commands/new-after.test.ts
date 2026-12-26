@@ -13,7 +13,7 @@ import { createMock } from '../test-utils';
 
 describe('newAfterCommand', () => {
     let jj: JjService;
-    let repo: TestRepo;
+    let repo: TestRepo | undefined;
     let mockJjRepo: JjRepository;
     let ctx: FakeCommandContext;
 
@@ -30,12 +30,18 @@ describe('newAfterCommand', () => {
         ctx = new FakeCommandContext(mockJjRepo);
     });
 
-    afterEach(() => {
-        vi.clearAllMocks();
+    afterEach(async () => {
+        vi.restoreAllMocks();
+        await repo?.dispose();
+        repo = undefined;
     });
 
     it('should create a new commit after the target commit', async () => {
-        const ids = await buildGraph(repo, [
+        const testRepo = repo;
+        if (!testRepo) {
+            throw new Error('TestRepo not initialized');
+        }
+        const ids = await buildGraph(testRepo, [
             { label: 'root', description: 'root' },
             { label: 'target', parents: ['root'], description: 'target', isCurrentWorkingCopy: true },
         ]);
@@ -43,5 +49,28 @@ describe('newAfterCommand', () => {
         await newAfterCommand(ctx, { revisions: [ids.target.commitId] });
 
         expect(mockJjRepo.refresh).toHaveBeenCalled();
+    });
+
+    it('should insert a new commit after target without moving @ when noEdit is true', async () => {
+        const testRepo = repo;
+        if (!testRepo) {
+            throw new Error('TestRepo not initialized');
+        }
+        const ids = await buildGraph(testRepo, [
+            { label: 'base', description: 'base' },
+            { label: 'target', parents: ['base'], description: 'target', isCurrentWorkingCopy: true },
+            { label: 'child', parents: ['target'], description: 'child' },
+        ]);
+
+        await newAfterCommand(ctx, { revisions: [ids.target.commitId], noEdit: true });
+
+        expect(mockJjRepo.refresh).toHaveBeenCalledTimes(1);
+        expect(testRepo.getChangeId('@')).toBe(ids.target.changeId);
+        // target should now have a new child inserted between target and the existing child
+        const insertedChildren = await jj.getLog({ revision: `${ids.target.changeId}+`, omitChanges: true });
+        expect(insertedChildren).toHaveLength(1);
+        const insertedChangeId = insertedChildren[0]?.change_id;
+        expect(insertedChangeId).not.toBe(ids.child.changeId);
+        expect(testRepo.getParents(ids.child.changeId)).toEqual([insertedChangeId]);
     });
 });

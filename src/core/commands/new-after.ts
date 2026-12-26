@@ -9,10 +9,12 @@ import { t } from '../l10n';
 
 export interface NewAfterPayload {
     revisions: string[];
+    noEdit?: boolean;
 }
 
 export async function newAfterCommand(ctx: CommandContext, payload?: NewAfterPayload): Promise<void> {
     const revisions = payload?.revisions ?? ['@'];
+    const noEdit = payload?.noEdit;
 
     if (revisions.length === 0) {
         await showJjError(
@@ -26,7 +28,9 @@ export async function newAfterCommand(ctx: CommandContext, payload?: NewAfterPay
     }
 
     try {
-        await ctx.host.ui.withProgress(t('Creating new change...'), () => ctx.repo.jj.new({ insertAfter: revisions }));
+        await ctx.host.ui.withProgress(t('Creating new change...'), () =>
+            ctx.repo.jj.new({ insertAfter: revisions, noEdit }),
+        );
         await ctx.repo.refresh();
     } catch (e: unknown) {
         await showJjError(

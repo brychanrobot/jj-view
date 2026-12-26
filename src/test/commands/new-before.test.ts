@@ -13,7 +13,7 @@ import { createMock } from '../test-utils';
 
 describe('newBeforeCommand', () => {
     let jj: JjService;
-    let repo: TestRepo;
+    let repo: TestRepo | undefined;
     let mockJjRepo: JjRepository;
     let ctx: FakeCommandContext;
 
@@ -30,12 +30,18 @@ describe('newBeforeCommand', () => {
         ctx = new FakeCommandContext(mockJjRepo);
     });
 
-    afterEach(() => {
-        vi.clearAllMocks();
+    afterEach(async () => {
+        vi.restoreAllMocks();
+        await repo?.dispose();
+        repo = undefined;
     });
 
     it('should create a new commit before the target commit', async () => {
-        const ids = await buildGraph(repo, [
+        const testRepo = repo;
+        if (!testRepo) {
+            throw new Error('TestRepo not initialized');
+        }
+        const ids = await buildGraph(testRepo, [
             { label: 'root', description: 'root' },
             { label: 'target', parents: ['root'], description: 'target', isCurrentWorkingCopy: true },
         ]);
@@ -43,5 +49,25 @@ describe('newBeforeCommand', () => {
         await newBeforeCommand(ctx, { revisions: [ids.target.commitId] });
 
         expect(mockJjRepo.refresh).toHaveBeenCalled();
+    });
+
+    it('should insert a new commit before target without moving @ when noEdit is true', async () => {
+        const testRepo = repo;
+        if (!testRepo) {
+            throw new Error('TestRepo not initialized');
+        }
+        const ids = await buildGraph(testRepo, [
+            { label: 'base', description: 'base' },
+            { label: 'target', parents: ['base'], description: 'target', isCurrentWorkingCopy: true },
+        ]);
+
+        await newBeforeCommand(ctx, { revisions: [ids.target.commitId], noEdit: true });
+
+        expect(mockJjRepo.refresh).toHaveBeenCalledTimes(1);
+        const wcChangeId = testRepo.getChangeId('@');
+        expect(wcChangeId).toBe(ids.target.changeId);
+        // target's parent should now be the newly inserted commit, whose parent is base
+        expect(testRepo.getChangeId('@-')).not.toBe(ids.base.changeId);
+        expect(testRepo.getChangeId('@--')).toBe(ids.base.changeId);
     });
 });
