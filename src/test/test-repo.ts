@@ -794,6 +794,10 @@ export class TestRepo {
         return this.exec(['op', 'log', '-T', 'id', '--limit', '1', '--no-graph']).stdout;
     }
 
+    getCurrentOperationUser(): string {
+        return this.exec(['op', 'log', '--ignore-working-copy', '-T', 'user', '--limit', '1', '--no-graph']).stdout;
+    }
+
     getOperationsSince(opId: string): { id: string; description: string }[] {
         const output = this.exec(['op', 'log', '--no-graph', '-T', 'id ++ " " ++ description ++ "\\n"']).stdout;
         const lines = output

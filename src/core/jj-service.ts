@@ -331,6 +331,15 @@ export class JjService {
         return MUTATION_TIMEOUT_MS;
     }
 
+    private getOperationUsername(): string | undefined {
+        const raw = this._getConfig?.<string>('operationUsername', '');
+        if (typeof raw !== 'string') {
+            return undefined;
+        }
+        const trimmed = raw.trim();
+        return trimmed.length > 0 ? trimmed : undefined;
+    }
+
     private _repoRoot?: string;
     private _repoRootPromise?: Promise<string>;
     /**
@@ -767,6 +776,7 @@ export class JjService {
 
         const isWin = this.system.platform === 'win32';
         const noOpEditor = isWin ? 'cmd.exe /c exit 0' : 'true';
+        const operationUsername = this.getOperationUsername();
 
         try {
             const execOptions: ProcessExecOptions = {
@@ -775,6 +785,7 @@ export class JjService {
                     JJ_EDITOR: noOpEditor,
                     EDITOR: noOpEditor,
                     JJ_VIEW_EXTENSION: '1',
+                    ...(operationUsername ? { JJ_OP_USERNAME: operationUsername } : {}),
                 },
                 maxBuffer: 100 * 1024 * 1024,
                 timeout: maxDuration,

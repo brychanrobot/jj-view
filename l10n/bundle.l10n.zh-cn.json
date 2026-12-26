@@ -976,5 +976,6 @@
     "{0} (Merge)": "{0} (合并)",
     "{0} file": "{0} 个文件",
     "{0} files": "{0} 个文件",
-    "{0}ms · cached": "{0}ms · 已缓存"
+    "{0}ms · cached": "{0}ms · 已缓存",
+    "Operation Username": "操作用户名"
 }

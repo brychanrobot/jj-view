@@ -976,5 +976,6 @@
     "{0} (Merge)": "{0} (Merge)",
     "{0} file": "{0} file",
     "{0} files": "{0} files",
-    "{0}ms · cached": "{0}ms · cached"
+    "{0}ms · cached": "{0}ms · cached",
+    "Operation Username": "Operation Username"
 }

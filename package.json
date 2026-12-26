@@ -255,6 +255,11 @@
                     "default": "",
                     "description": "%config.binaryPath.description%"
                 },
+                "jj-view.operationUsername": {
+                    "type": "string",
+                    "default": "",
+                    "description": "%config.operationUsername.description%"
+                },
                 "jj-view.workspacesLocation": {
                     "type": "string",
                     "default": ".workspaces",

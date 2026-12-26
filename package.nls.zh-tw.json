@@ -130,5 +130,6 @@
     "command.copyRemoteFileUrl.title": "複製遠端檔案連結",
     "viewsContainer.processMonitor.title": "JJ 處理程序監視器",
     "view.logView.name": "JJ 日誌",
-    "view.processMonitorView.name": "JJ 處理程序監視器"
+    "view.processMonitorView.name": "JJ 處理程序監視器",
+    "config.operationUsername.description": "選用的使用者名稱，透過 JJ_OP_USERNAME 為 JJ View 執行的 jj 操作設定，以便在操作日誌中區分。留空則使用 Jujutsu 的預設值。"
 }

@@ -261,12 +261,13 @@ func TestBlockedEnvVars(t *testing.T) {
 }
 
 func TestMergeSafeEnvReplacesExistingKeys(t *testing.T) {
-	base := []string{"EDITOR=vim", "JJ_EDITOR=nano", "KEEP=1"}
+	base := []string{"EDITOR=vim", "JJ_EDITOR=nano", "JJ_OP_USERNAME=inherited-user", "KEEP=1"}
 	merged := mergeSafeEnv(base, map[string]string{
-		"EDITOR":     "/usr/bin/true",
-		"JJ_EDITOR":  "/usr/bin/true",
-		"GIT_CONFIG": "/tmp/evil.gitconfig",
-		"NEW_KEY":    "ok",
+		"EDITOR":         "/usr/bin/true",
+		"JJ_EDITOR":      "/usr/bin/true",
+		"JJ_OP_USERNAME": "jj-view-bot",
+		"GIT_CONFIG":     "/tmp/evil.gitconfig",
+		"NEW_KEY":        "ok",
 	})
 
 	counts := map[string]int{}
@@ -282,6 +283,9 @@ func TestMergeSafeEnvReplacesExistingKeys(t *testing.T) {
 	}
 	if counts["JJ_EDITOR"] != 1 || values["JJ_EDITOR"] != "/usr/bin/true" {
 		t.Fatalf("expected single overridden JJ_EDITOR=/usr/bin/true, got count=%d value=%q", counts["JJ_EDITOR"], values["JJ_EDITOR"])
+	}
+	if counts["JJ_OP_USERNAME"] != 1 || values["JJ_OP_USERNAME"] != "jj-view-bot" {
+		t.Fatalf("expected JJ_OP_USERNAME=jj-view-bot, got count=%d value=%q", counts["JJ_OP_USERNAME"], values["JJ_OP_USERNAME"])
 	}
 	if counts["GIT_CONFIG"] != 0 {
 		t.Fatalf("expected blocked GIT_CONFIG to be omitted, got %q", values["GIT_CONFIG"])
