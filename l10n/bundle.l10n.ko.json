@@ -977,5 +977,6 @@
     "{0} file": "파일 {0}개",
     "{0} files": "파일 {0}개",
     "{0}ms · cached": "{0}ms · 캐시됨",
-    "Operation Username": "작업 사용자 이름"
+    "Operation Username": "작업 사용자 이름",
+    "Open Commit Diff Beside": "커밋 Diff를 옆에 열기"
 }

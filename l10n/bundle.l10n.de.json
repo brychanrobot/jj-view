@@ -977,5 +977,6 @@
     "{0} file": "{0} Datei",
     "{0} files": "{0} Dateien",
     "{0}ms · cached": "{0}ms · zwischengespeichert",
-    "Operation Username": "Vorgangs-Benutzername"
+    "Operation Username": "Vorgangs-Benutzername",
+    "Open Commit Diff Beside": "Commit-Diff daneben öffnen"
 }

@@ -134,5 +134,6 @@
     "viewsContainer.processMonitor.title": "JJ プロセスモニター",
     "view.logView.name": "JJ ログ",
     "view.processMonitorView.name": "JJ プロセスモニター",
-    "config.operationUsername.description": "JJ View が実行する jj 操作の操作ログで区別できるように、JJ_OP_USERNAME で設定する任意のユーザー名。空のままにすると Jujutsu のデフォルトを使用します。"
+    "config.operationUsername.description": "JJ View が実行する jj 操作の操作ログで区別できるように、JJ_OP_USERNAME で設定する任意のユーザー名。空のままにすると Jujutsu のデフォルトを使用します。",
+    "config.openCommitDiffBeside.description": "コミット詳細ビューのファイル差分を、デフォルトでファイル一覧の横の分割エディタで開きます。Alt+クリックでも横に開けます。"
 }

@@ -349,6 +349,16 @@ export const PACKAGE_SETTINGS: readonly SettingDefinition[] = [
         default: true,
     },
     {
+        key: 'openCommitDiffBeside',
+        title: 'Open Commit Diff Beside',
+        description:
+            'Open file diffs from the Commit Details view in a split editor beside the file list by default. You can also Alt-click a file to open it beside.',
+        descriptionKey: 'config.openCommitDiffBeside.description',
+        category: 'Diff Viewer',
+        type: 'boolean',
+        default: false,
+    },
+    {
         key: 'editableMutableDiffs',
         title: 'Editable Mutable Diffs',
         description:

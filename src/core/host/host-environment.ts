@@ -62,6 +62,8 @@ export interface HostConfig {
 
 export interface HostOpenOptions {
     preview?: boolean;
+    beside?: boolean;
+    preserveFocus?: boolean;
 }
 
 export interface MultiDiffResource {

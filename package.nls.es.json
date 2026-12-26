@@ -134,5 +134,6 @@
     "viewsContainer.processMonitor.title": "Monitor de procesos de JJ",
     "view.logView.name": "Registro de JJ",
     "view.processMonitorView.name": "Monitor de procesos de JJ",
-    "config.operationUsername.description": "Nombre de usuario opcional establecido mediante JJ_OP_USERNAME para las operaciones de jj ejecutadas por JJ View para distinguirlas en el registro de operaciones. Déjelo vacío para usar el valor predeterminado de Jujutsu."
+    "config.operationUsername.description": "Nombre de usuario opcional establecido mediante JJ_OP_USERNAME para las operaciones de jj ejecutadas por JJ View para distinguirlas en el registro de operaciones. Déjelo vacío para usar el valor predeterminado de Jujutsu.",
+    "config.openCommitDiffBeside.description": "Abrir de forma predeterminada las diferencias de archivo desde los detalles del commit en un editor dividido junto a la lista de archivos. También puede hacer Alt-clic en un archivo para abrirlo al lado."
 }

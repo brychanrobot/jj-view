@@ -119,12 +119,17 @@ export class TabDocumentManager {
                 : undefined;
             const controller = new CommitDetailsController(changeId, model.repo, hostEnv, {
                 logger,
-                openDiff: async ({ file, changeId: cId, isImmutable, isWorkingCopy }) => {
+                openDiff: async ({ file, changeId: cId, isImmutable, isWorkingCopy, openBeside }) => {
+                    const defaultBeside = hostEnv.config.get<boolean>('openCommitDiffBeside', false) ?? false;
                     await this.deps.openFileDiffForChange(
                         file,
                         cId,
                         isWorkingCopy ?? false,
-                        { preview: true },
+                        {
+                            preview: true,
+                            beside: Boolean(openBeside) || defaultBeside,
+                            preserveFocus: false,
+                        },
                         isImmutable,
                     );
                 },

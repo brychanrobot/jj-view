@@ -43,7 +43,7 @@ interface Props {
     descriptionModifiedFromRemote?: boolean;
     unuploadedFilePaths?: string[];
     onSave: (description: string) => void;
-    onOpenDiff: (file: JjStatusEntry, isImmutable: boolean) => void;
+    onOpenDiff: (file: JjStatusEntry, isImmutable: boolean, openBeside?: boolean) => void;
     onOpenMultiDiff: () => void;
     onCompareWithUploaded?: () => void;
     onDescriptionChange?: (description: string, selectionStart: number, selectionEnd: number) => void;
@@ -550,7 +550,7 @@ function handleFileClick(e: MouseEvent, file: JjStatusEntry, idx: number): void 
 
     selectedPaths = new Set([file.path]);
     lastClickedIndex = idx;
-    onOpenDiff($state.snapshot(file), isImmutable);
+    onOpenDiff($state.snapshot(file), isImmutable, e.altKey);
 }
 
 function handleFileContextMenu(e: MouseEvent, file: JjStatusEntry, idx: number): void {
@@ -973,7 +973,7 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
                                     e.preventDefault();
                                     selectedPaths = new Set([file.path]);
                                     lastClickedIndex = idx;
-                                    onOpenDiff($state.snapshot(file), isImmutable);
+                                    onOpenDiff($state.snapshot(file), isImmutable, e.altKey);
                                 }
                             }}
                         >

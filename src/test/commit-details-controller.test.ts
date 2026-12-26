@@ -1153,4 +1153,32 @@ describe('CommitDetailsController Domain Unit Tests', () => {
             closeController.dispose();
         }
     });
+
+    it('forwards openBeside when handling openDiff RPC (#729)', async () => {
+        const openDiff = vi.fn();
+        const detailsController = new CommitDetailsController('@', undefined, fakeHost, {
+            openDiff,
+        });
+        try {
+            const handled = await detailsController.handleMessage({
+                type: 'openDiff',
+                payload: {
+                    changeId: 'abc',
+                    file: { path: 'a.txt', status: 'modified' },
+                    isImmutable: false,
+                    openBeside: true,
+                },
+            });
+            expect(handled).toBe(true);
+            expect(openDiff).toHaveBeenCalledWith({
+                file: { path: 'a.txt', status: 'modified' },
+                changeId: 'abc',
+                isImmutable: false,
+                isWorkingCopy: undefined,
+                openBeside: true,
+            });
+        } finally {
+            detailsController.dispose();
+        }
+    });
 });

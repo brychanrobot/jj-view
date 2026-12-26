@@ -668,6 +668,36 @@ describe('VsCodeCommitDetailsEditorProvider Unit & Concurrency Tests', () => {
         expect(execSpy).toHaveBeenCalledTimes(3);
         const call2Right = execSpy.mock.calls[2]?.[2];
         expect(Uri.isUri(call2Right) ? call2Right.scheme : undefined).toBe('file');
+        expect(execSpy.mock.calls[2]?.[4]).toEqual({
+            preview: true,
+            viewColumn: undefined,
+            preserveFocus: false,
+        });
+
+        // openBeside and openCommitDiffBeside pass ViewColumn.Beside, preview: true, preserveFocus: false
+        await wcClient.sender.openDiff({
+            file: { path: 'wc.txt', status: 'added' },
+            changeId: ids.wc.changeId,
+            isImmutable: false,
+            openBeside: true,
+        });
+        expect(execSpy.mock.calls[3]?.[4]).toEqual({
+            preview: true,
+            viewColumn: vscode.ViewColumn.Beside,
+            preserveFocus: false,
+        });
+
+        await fakeHost.config.update('openCommitDiffBeside', true);
+        await wcClient.sender.openDiff({
+            file: { path: 'wc.txt', status: 'added' },
+            changeId: ids.wc.changeId,
+            isImmutable: false,
+        });
+        expect(execSpy.mock.calls[4]?.[4]).toEqual({
+            preview: true,
+            viewColumn: vscode.ViewColumn.Beside,
+            preserveFocus: false,
+        });
 
         parentClient.dispose();
         wcClient.dispose();

@@ -134,5 +134,6 @@
     "viewsContainer.processMonitor.title": "JJ 进程监视器",
     "view.logView.name": "JJ 日志",
     "view.processMonitorView.name": "JJ 进程监视器",
-    "config.operationUsername.description": "可选的用户名，通过 JJ_OP_USERNAME 为 JJ View 执行的 jj 操作设置，以便在操作日志中区分。留空则使用 Jujutsu 的默认值。"
+    "config.operationUsername.description": "可选的用户名，通过 JJ_OP_USERNAME 为 JJ View 执行的 jj 操作设置，以便在操作日志中区分。留空则使用 Jujutsu 的默认值。",
+    "config.openCommitDiffBeside.description": "默认在提交详情视图的文件列表旁边的拆分编辑器中打开文件差异。也可以按住 Alt 点击文件在旁边打开。"
 }

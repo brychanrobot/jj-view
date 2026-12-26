@@ -64,8 +64,8 @@ test.describe('Commit Details E2E', () => {
     });
 
     test.afterEach(async () => {
-        if (repo) {
-        }
+        // Leave repo cleanup to TestRepo's process exit handler because test.afterEach runs
+        // before the worker-scoped vscode fixture's cleanupAfterTest closes Watchman watchers.
     });
 
     test.describe('Default Settings', () => {
@@ -742,5 +742,45 @@ test.describe('Commit Details E2E', () => {
                 { timeout: 10000 },
             );
         });
+    });
+
+    test('Alt-clicking files opens diff beside Commit Details as a focused preview tab and reuses the split group (#729)', async ({
+        vscode,
+    }) => {
+        const setup = await vscode.openWorkspace(repo, {}, {}, true);
+        page = setup.page;
+        await focusJJLog(page);
+
+        const initialRow = await waitForLogCommitRow(page, 'initial setup');
+        await initialRow.click();
+
+        const shortId = nodes.initial.changeId.substring(0, 3);
+        await expect(page.getByRole('tab', { name: new RegExp(`^Commit: ${shortId}`) })).toBeVisible({
+            timeout: 15000,
+        });
+
+        const details = await getDetailsWebview(page);
+        const fileF = details.locator('.file-row[data-file-path="f.txt"]');
+        const fileG = details.locator('.file-row[data-file-path="g.txt"]');
+        await expect(fileF).toBeVisible({ timeout: 10000 });
+        await expect(fileG).toBeVisible({ timeout: 10000 });
+
+        await expect(page.locator('.editor-group-container')).toHaveCount(1);
+
+        // Alt-click f.txt -> opens beside in group 2 as a focused preview diff
+        await fileF.click({ modifiers: ['Alt'] });
+        await expect(page.locator('.editor-group-container')).toHaveCount(2, { timeout: 10000 });
+        const secondGroup = page.locator('.editor-group-container').nth(1);
+        await expect(secondGroup.getByRole('tab', { name: /f\.txt/ })).toBeVisible({ timeout: 10000 });
+        await expect(secondGroup).toHaveClass(/active/);
+
+        // Return focus to Commit Details in group 1 and Alt-click g.txt -> reuses group 2 preview tab
+        const firstGroup = page.locator('.editor-group-container').nth(0);
+        await firstGroup.getByRole('tab', { name: new RegExp(`^Commit: ${shortId}`) }).click();
+        await fileG.click({ modifiers: ['Alt'] });
+        await expect(page.locator('.editor-group-container')).toHaveCount(2, { timeout: 10000 });
+        await expect(secondGroup.getByRole('tab', { name: /g\.txt/ })).toBeVisible({ timeout: 10000 });
+        await expect(secondGroup.getByRole('tab', { name: /f\.txt/ })).toHaveCount(0);
+        await expect(secondGroup).toHaveClass(/active/);
     });
 });

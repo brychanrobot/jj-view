@@ -34,6 +34,7 @@ export const CommitDetailsToHostMessageSchema = z.discriminatedUnion('type', [
             file: JjStatusEntrySchema,
             changeId: z.string(),
             isImmutable: z.boolean().optional(),
+            openBeside: z.boolean().optional(),
         }),
     }),
     z.object({

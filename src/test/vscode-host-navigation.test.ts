@@ -361,3 +361,54 @@ describe('VsCodeHostEnvironment notebook support (#610)', () => {
         }
     });
 });
+
+describe('VsCodeHostNavigation.openDiff', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('forwards preview, ViewColumn.Beside, and preserveFocus options to vscode.diff (#729)', async () => {
+        const nav = new VsCodeHostNavigation();
+        const leftUri = Uri.file('/tmp/left.ts');
+        const rightUri = Uri.file('/tmp/right.ts');
+
+        await nav.openDiff(leftUri, rightUri, 'Diff Beside', {
+            preview: true,
+            beside: true,
+            preserveFocus: false,
+        });
+
+        expect(vscode.commands.executeCommand).toHaveBeenCalledWith('vscode.diff', leftUri, rightUri, 'Diff Beside', {
+            preview: true,
+            viewColumn: vscode.ViewColumn.Beside,
+            preserveFocus: false,
+        });
+    });
+
+    it('omits viewColumn when beside is false or omitted', async () => {
+        const nav = new VsCodeHostNavigation();
+        const leftUri = Uri.file('/tmp/left.ts');
+        const rightUri = Uri.file('/tmp/right.ts');
+
+        await nav.openDiff(leftUri, rightUri, 'Diff Here', { preview: true, beside: false, preserveFocus: false });
+
+        expect(vscode.commands.executeCommand).toHaveBeenCalledWith('vscode.diff', leftUri, rightUri, 'Diff Here', {
+            preview: true,
+            viewColumn: undefined,
+            preserveFocus: false,
+        });
+    });
+
+    it('forwards preview, ViewColumn.Beside, and preserveFocus options to vscode.open (#729)', async () => {
+        const nav = new VsCodeHostNavigation();
+        const fileUri = Uri.file('/tmp/file.ts');
+
+        await nav.openFile(fileUri, { preview: true, beside: true, preserveFocus: false });
+
+        expect(vscode.commands.executeCommand).toHaveBeenCalledWith('vscode.open', fileUri, {
+            preview: true,
+            viewColumn: vscode.ViewColumn.Beside,
+            preserveFocus: false,
+        });
+    });
+});

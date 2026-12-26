@@ -375,6 +375,8 @@ export class VsCodeHostNavigation implements HostNavigation {
     async openDiff(leftUri: Uri, rightUri: Uri, title: string, options?: HostOpenOptions): Promise<void> {
         await vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title, {
             preview: options?.preview,
+            viewColumn: options?.beside ? vscode.ViewColumn.Beside : undefined,
+            preserveFocus: options?.preserveFocus,
         });
     }
 
@@ -483,6 +485,8 @@ export class VsCodeHostNavigation implements HostNavigation {
     async openFile(uri: Uri, options?: HostOpenOptions): Promise<void> {
         await vscode.commands.executeCommand('vscode.open', uri, {
             preview: options?.preview,
+            viewColumn: options?.beside ? vscode.ViewColumn.Beside : undefined,
+            preserveFocus: options?.preserveFocus,
         });
     }
 
