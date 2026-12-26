@@ -978,5 +978,11 @@
     "{0} files": "{0} 個檔案",
     "{0}ms · cached": "{0}ms · 已快取",
     "Operation Username": "操作使用者名稱",
-    "Open Commit Diff Beside": "在旁邊開啟提交差異"
+    "Open Commit Diff Beside": "在旁邊開啟提交差異",
+    "File does not exist in the working copy: {0}": "工作複本中不存在該檔案：{0}",
+    "Resize message editor": "調整訊息編輯器大小",
+    "Drag to resize message editor (double-click to reset)": "拖曳以調整訊息編輯器大小（雙擊重設）",
+    "Open File in Working Copy": "在工作複本中開啟檔案",
+    "Copy Path": "複製路徑",
+    "Copy Relative Path": "複製相對路徑"
 }

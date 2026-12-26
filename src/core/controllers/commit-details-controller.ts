@@ -24,6 +24,8 @@ import {
 import type { JjRepository } from '../jj-repository';
 import type { JjLogEntry, JjStatusEntry } from '../jj-types';
 import { t } from '../l10n';
+import { normalizeRepoSeparators, pathIsAbsolute, pathNormalize, pathRelative, pathResolve } from '../path-utils';
+import { createRepoFileUri, isInsideRelativePath } from '../uri-utils';
 
 export interface CommitDetailsControllerOptions {
     logger?: LoggerChannel;
@@ -646,6 +648,65 @@ export class CommitDetailsController implements Disposable {
                 copyRemoteFileUrl: async (payload) => {
                     await this._executeRemoteFileCommand('jj-view.copyRemoteFileUrl', payload);
                 },
+                openFileInWorkingCopy: async (payload) => {
+                    if (this._disposed) {
+                        return;
+                    }
+                    const resolved = this._resolveWorkspaceFile(payload.path);
+                    if (!resolved) {
+                        this._logger?.warn(
+                            `[CommitDetailsController] Refused to open path outside workspace: ${payload.path}`,
+                        );
+                        return;
+                    }
+                    const hostFs = this._host.system?.fs;
+                    if (hostFs) {
+                        const exists = await hostFs.exists(resolved.fullPath);
+                        if (this._disposed || !this.repo) {
+                            return;
+                        }
+                        if (!exists) {
+                            void this._host.ui.showWarning(
+                                t('File does not exist in the working copy: {0}', resolved.relativePath),
+                            );
+                            return;
+                        }
+                    }
+                    if (this._disposed || !this.repo) {
+                        return;
+                    }
+                    const platform = this._host.system?.platform;
+                    const fileUri = createRepoFileUri(this.repo.jj.workspaceRoot, resolved.relativePath, 'file', {
+                        platform,
+                    });
+                    await this._host.nav.openFile(fileUri, { preview: true });
+                },
+                copyFilePath: async (payload) => {
+                    if (this._disposed) {
+                        return;
+                    }
+                    const resolved = this._resolveWorkspaceFile(payload.path);
+                    if (!resolved) {
+                        this._logger?.warn(
+                            `[CommitDetailsController] Refused to copy path outside workspace: ${payload.path}`,
+                        );
+                        return;
+                    }
+                    await this._host.nav.copyToClipboard(resolved.fullPath);
+                },
+                copyRelativeFilePath: async (payload) => {
+                    if (this._disposed) {
+                        return;
+                    }
+                    const resolved = this._resolveWorkspaceFile(payload.path);
+                    if (!resolved) {
+                        this._logger?.warn(
+                            `[CommitDetailsController] Refused to copy relative path outside workspace: ${payload.path}`,
+                        );
+                        return;
+                    }
+                    await this._host.nav.copyToClipboard(resolved.relativePath);
+                },
                 closePanel: async () => {
                     await this._options?.onClosePanel?.();
                 },
@@ -655,6 +716,34 @@ export class CommitDetailsController implements Disposable {
                 getState: () => this.getState(),
             },
         );
+    }
+
+    private _resolveWorkspaceFile(rawPath: string): { relativePath: string; fullPath: string } | undefined {
+        if (!this.repo) {
+            return undefined;
+        }
+        if (!rawPath.trim()) {
+            return undefined;
+        }
+        const platform = this._host.system?.platform;
+        const normalizedInput = normalizeRepoSeparators(rawPath, platform);
+        if (pathIsAbsolute(normalizedInput, platform)) {
+            return undefined;
+        }
+        const cleanRel = pathNormalize(normalizedInput, platform);
+        if (!isInsideRelativePath(cleanRel, platform) || cleanRel === '.') {
+            return undefined;
+        }
+        const workspaceRoot = this.repo.jj.workspaceRoot;
+        const fullPath = pathResolve([workspaceRoot, cleanRel], platform);
+        const relCheck = pathRelative(workspaceRoot, fullPath, platform);
+        if (!isInsideRelativePath(relCheck, platform) || relCheck === '' || relCheck === '.') {
+            return undefined;
+        }
+        return {
+            relativePath: normalizeRepoSeparators(relCheck, platform),
+            fullPath,
+        };
     }
 
     private async _executeRemoteFileCommand(

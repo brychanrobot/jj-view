@@ -978,5 +978,11 @@
     "{0} files": "{0} 件のファイル",
     "{0}ms · cached": "{0}ms · キャッシュ済み",
     "Operation Username": "操作ユーザー名",
-    "Open Commit Diff Beside": "コミット差分を横に開く"
+    "Open Commit Diff Beside": "コミット差分を横に開く",
+    "File does not exist in the working copy: {0}": "作業コピーにファイルが存在しません: {0}",
+    "Resize message editor": "メッセージエディターのサイズを変更",
+    "Drag to resize message editor (double-click to reset)": "ドラッグしてメッセージエディターのサイズを変更 (ダブルクリックでリセット)",
+    "Open File in Working Copy": "作業コピーでファイルを開く",
+    "Copy Path": "パスをコピー",
+    "Copy Relative Path": "相対パスをコピー"
 }

@@ -1181,4 +1181,109 @@ describe('CommitDetailsController Domain Unit Tests', () => {
             detailsController.dispose();
         }
     });
+
+    it('handles copyFilePath, copyRelativeFilePath, and openFileInWorkingCopy RPCs (#424)', async () => {
+        testRepo.writeFile('src/sample.txt', 'hello working copy\n');
+        const repoInstance = repositoryManager.repositories[0];
+        if (!repoInstance) {
+            throw new Error('Expected repository to be registered');
+        }
+        const detailsController = new CommitDetailsController('@', repoInstance, fakeHost);
+        const copySpy = vi.spyOn(fakeHost.nav, 'copyToClipboard').mockResolvedValue(undefined);
+        const openFileSpy = vi.spyOn(fakeHost.nav, 'openFile').mockResolvedValue(undefined);
+        const warnSpy = vi.spyOn(fakeHost.ui, 'showWarning').mockReturnValue(new Promise(() => {}));
+
+        try {
+            await detailsController.handleMessage({
+                type: 'copyRelativeFilePath',
+                payload: { path: 'src/sample.txt' },
+            });
+            expect(copySpy).toHaveBeenCalledWith('src/sample.txt');
+
+            await detailsController.handleMessage({
+                type: 'copyFilePath',
+                payload: { path: 'src/sample.txt' },
+            });
+            const copiedAbsPath = copySpy.mock.calls[1]?.[0];
+            expect(copiedAbsPath).toBeSameFsPath(`${testRepo.path}/src/sample.txt`);
+
+            await detailsController.handleMessage({
+                type: 'openFileInWorkingCopy',
+                payload: { path: 'src/sample.txt' },
+            });
+            expect(openFileSpy).toHaveBeenCalledTimes(1);
+            expect(openFileSpy.mock.calls[0]?.[0].scheme).toBe('file');
+            expect(openFileSpy.mock.calls[0]?.[0].fsPath).toBeSameFsPath(`${testRepo.path}/src/sample.txt`);
+            expect(openFileSpy.mock.calls[0]?.[1]).toEqual({ preview: true });
+
+            // Missing file warns without blocking on unresolved promise
+            await detailsController.handleMessage({
+                type: 'openFileInWorkingCopy',
+                payload: { path: 'src/deleted.txt' },
+            });
+            expect(warnSpy).toHaveBeenCalledWith('File does not exist in the working copy: src/deleted.txt');
+            expect(openFileSpy).toHaveBeenCalledTimes(1);
+
+            // Escaping relative paths, absolute paths, and degenerate inputs are refused
+            copySpy.mockClear();
+            for (const badPath of ['../outside.txt', '/etc/passwd', '', '   ', '.', './', 'sub/..']) {
+                await detailsController.handleMessage({
+                    type: 'copyFilePath',
+                    payload: { path: badPath },
+                });
+                await detailsController.handleMessage({
+                    type: 'copyRelativeFilePath',
+                    payload: { path: badPath },
+                });
+                await detailsController.handleMessage({
+                    type: 'openFileInWorkingCopy',
+                    payload: { path: badPath },
+                });
+            }
+            expect(copySpy).not.toHaveBeenCalled();
+            expect(openFileSpy).toHaveBeenCalledTimes(1);
+
+            // Legitimate filenames with leading/trailing spaces are preserved verbatim
+            await detailsController.handleMessage({
+                type: 'copyRelativeFilePath',
+                payload: { path: ' notes.txt' },
+            });
+            expect(copySpy).toHaveBeenCalledWith(' notes.txt');
+        } finally {
+            detailsController.dispose();
+        }
+    });
+
+    it('suppresses missing-file warning when disposed during hostFs.exists (#424)', async () => {
+        const repoInstance = repositoryManager.repositories[0];
+        if (!repoInstance) {
+            throw new Error('Expected repository to be registered');
+        }
+        const hostFs = fakeHost.system?.fs;
+        if (!hostFs) {
+            throw new Error('Expected host filesystem');
+        }
+        let resolveExists: ((value: boolean) => void) | undefined;
+        vi.spyOn(hostFs, 'exists').mockImplementation(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    resolveExists = resolve;
+                }),
+        );
+        const warnSpy = vi.spyOn(fakeHost.ui, 'showWarning');
+        const detailsController = new CommitDetailsController('@', repoInstance, fakeHost);
+
+        try {
+            const pending = detailsController.handleMessage({
+                type: 'openFileInWorkingCopy',
+                payload: { path: 'missing.txt' },
+            });
+            detailsController.dispose();
+            resolveExists?.(false);
+            await pending;
+            expect(warnSpy).not.toHaveBeenCalled();
+        } finally {
+            detailsController.dispose();
+        }
+    });
 });

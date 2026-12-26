@@ -783,4 +783,77 @@ test.describe('Commit Details E2E', () => {
         await expect(secondGroup.getByRole('tab', { name: /f\.txt/ })).toHaveCount(0);
         await expect(secondGroup).toHaveClass(/active/);
     });
+
+    test('File context menu exposes working copy open and path copy actions, and message editor is resizable (#424)', async ({
+        vscode,
+    }) => {
+        const setup = await vscode.openWorkspace(repo, {}, {}, true);
+        page = setup.page;
+        await focusJJLog(page);
+
+        const initialRow = await waitForLogCommitRow(page, 'initial setup');
+        await initialRow.click();
+
+        const shortId = nodes.initial.changeId.substring(0, 3);
+        await expect(page.getByRole('tab', { name: new RegExp(`^Commit: ${shortId}`) })).toBeVisible({
+            timeout: 15000,
+        });
+
+        const details = await getDetailsWebview(page);
+        const fileF = details.locator('.file-row[data-file-path="f.txt"]');
+        await expect(fileF).toBeVisible({ timeout: 10000 });
+
+        // Context menu exposes working copy and copy path actions
+        await fileF.click({ button: 'right' });
+        const menu = details.locator('[data-testid="commit-details-file-context-menu"]');
+        await expect(menu).toBeVisible({ timeout: 5000 });
+        await expect(details.locator('[data-testid="details-open-file-working-copy"]')).toBeVisible();
+        await expect(details.locator('[data-testid="details-copy-file-path"]')).toBeVisible();
+        await expect(details.locator('[data-testid="details-copy-relative-file-path"]')).toBeVisible();
+
+        // Copy Relative Path and Open File in Working Copy dismiss menu cleanly
+        await details.locator('[data-testid="details-copy-relative-file-path"]').click();
+        await expect(menu).toBeHidden({ timeout: 5000 });
+
+        // Resizer changes editor height via pointer drag and keyboard, and resets on double-click
+        const resizer = details.locator('[data-testid="commit-message-resizer"]');
+        const editorSection = details.locator('.editor-section');
+        await expect(resizer).toBeVisible({ timeout: 5000 });
+
+        const initialHeight = await editorSection.evaluate((el) => el.getBoundingClientRect().height);
+        const resizerBox = await resizer.boundingBox();
+        if (!resizerBox) {
+            throw new Error('Resizer bounding box not found');
+        }
+        const startX = resizerBox.x + resizerBox.width / 2;
+        const startY = resizerBox.y + resizerBox.height / 2;
+        await page.mouse.move(startX, startY);
+        try {
+            await page.mouse.down();
+            await page.mouse.move(startX, startY + 60, { steps: 5 });
+        } finally {
+            await page.mouse.up();
+        }
+        await expect
+            .poll(async () => editorSection.evaluate((el) => el.getBoundingClientRect().height), { timeout: 5000 })
+            .toBeGreaterThan(initialHeight + 20);
+
+        const afterDragHeight = await editorSection.evaluate((el) => el.getBoundingClientRect().height);
+        await resizer.focus();
+        await page.keyboard.press('ArrowUp');
+        await expect
+            .poll(async () => editorSection.evaluate((el) => el.getBoundingClientRect().height), { timeout: 5000 })
+            .toBeLessThan(afterDragHeight);
+
+        await resizer.dblclick();
+        await expect
+            .poll(
+                async () =>
+                    Math.abs((await editorSection.evaluate((el) => el.getBoundingClientRect().height)) - initialHeight),
+                {
+                    timeout: 5000,
+                },
+            )
+            .toBeLessThan(4);
+    });
 });

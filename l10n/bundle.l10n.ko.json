@@ -978,5 +978,11 @@
     "{0} files": "파일 {0}개",
     "{0}ms · cached": "{0}ms · 캐시됨",
     "Operation Username": "작업 사용자 이름",
-    "Open Commit Diff Beside": "커밋 Diff를 옆에 열기"
+    "Open Commit Diff Beside": "커밋 Diff를 옆에 열기",
+    "File does not exist in the working copy: {0}": "작업 복사본에 파일이 없습니다: {0}",
+    "Resize message editor": "메시지 편집기 크기 조정",
+    "Drag to resize message editor (double-click to reset)": "드래그하여 메시지 편집기 크기 조정(두 번 클릭하여 재설정)",
+    "Open File in Working Copy": "작업 복사본에서 파일 열기",
+    "Copy Path": "경로 복사",
+    "Copy Relative Path": "상대 경로 복사"
 }

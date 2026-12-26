@@ -11,6 +11,10 @@ const RemoteFileActionPayloadSchema = z.object({
     status: z.string().optional(),
 });
 
+const FilePathPayloadSchema = z.object({
+    path: z.string(),
+});
+
 export const CommitDetailsToHostMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('webviewLoaded') }),
     z.object({
@@ -64,6 +68,18 @@ export const CommitDetailsToHostMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('copyRemoteFileUrl'),
         payload: RemoteFileActionPayloadSchema,
+    }),
+    z.object({
+        type: z.literal('openFileInWorkingCopy'),
+        payload: FilePathPayloadSchema,
+    }),
+    z.object({
+        type: z.literal('copyFilePath'),
+        payload: FilePathPayloadSchema,
+    }),
+    z.object({
+        type: z.literal('copyRelativeFilePath'),
+        payload: FilePathPayloadSchema,
     }),
     z.object({ type: z.literal('closePanel') }),
 ]);
