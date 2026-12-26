@@ -978,5 +978,11 @@
     "{0} files": "{0} archivos",
     "{0}ms · cached": "{0}ms · en caché",
     "Operation Username": "Nombre de usuario de operación",
-    "Open Commit Diff Beside": "Abrir diferencia del commit al lado"
+    "Open Commit Diff Beside": "Abrir diferencia del commit al lado",
+    "File does not exist in the working copy: {0}": "El archivo no existe en la copia de trabajo: {0}",
+    "Resize message editor": "Cambiar tamaño del editor de mensajes",
+    "Drag to resize message editor (double-click to reset)": "Arrastre para cambiar el tamaño del editor de mensajes (doble clic para restablecer)",
+    "Open File in Working Copy": "Abrir archivo en la copia de trabajo",
+    "Copy Path": "Copiar ruta",
+    "Copy Relative Path": "Copiar ruta relativa"
 }

@@ -174,6 +174,15 @@ $effect(() => {
                 });
             }
         }}
+        onOpenFileInWorkingCopy={(file) => {
+            void sender.openFileInWorkingCopy({ path: file.path });
+        }}
+        onCopyFilePath={(file) => {
+            void sender.copyFilePath({ path: file.path });
+        }}
+        onCopyRelativeFilePath={(file) => {
+            void sender.copyRelativeFilePath({ path: file.path });
+        }}
     />
 {/if}
 

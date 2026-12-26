@@ -50,6 +50,9 @@ interface Props {
     onSplitFiles?: (paths: string[], placement: 'before' | 'after') => void;
     onOpenFileOnRemote?: (file: JjStatusEntry) => void;
     onCopyRemoteFileUrl?: (file: JjStatusEntry) => void;
+    onOpenFileInWorkingCopy?: (file: JjStatusEntry) => void;
+    onCopyFilePath?: (file: JjStatusEntry) => void;
+    onCopyRelativeFilePath?: (file: JjStatusEntry) => void;
 }
 
 let {
@@ -84,6 +87,9 @@ let {
     onSplitFiles,
     onOpenFileOnRemote,
     onCopyRemoteFileUrl,
+    onOpenFileInWorkingCopy,
+    onCopyFilePath,
+    onCopyRelativeFilePath,
 }: Props = $props();
 
 const [idPart, offsetPart] = $derived(changeId.split('/'));
@@ -123,12 +129,21 @@ let editorHeaderHeight = $state(0);
 let backdropTextHeight = $state(0);
 let filesHeaderHeight = $state(0);
 let filesContentHeight = $state(0);
+let customEditorHeight = $state<number | null>(null);
+let isResizingEditor = $state(false);
+let resizeStartY = 0;
+let resizeStartHeight = 0;
+let activeResizeCleanup: (() => void) | null = null;
 
 const SECTION_GAP = 16;
 const CONTAINER_PADDING_Y = 36;
 const MIN_EDITOR_WRAPPER = 112;
 const MIN_FILES_LIST = 36;
 const SCROLLBAR_CLEARANCE = 16;
+const KEYBOARD_RESIZE_STEP = 24;
+
+const minEditorSection = $derived(MIN_EDITOR_WRAPPER + (editorHeaderHeight || 26) + 8);
+const minFilesSection = $derived(MIN_FILES_LIST + (filesHeaderHeight || 26) + 8);
 
 const editorWrapperNeeded = $derived(
     Math.max(MIN_EDITOR_WRAPPER, (backdropTextHeight || 0) + 28 + SCROLLBAR_CLEARANCE),
@@ -145,8 +160,22 @@ const availableContentHeight = $derived(
     ),
 );
 
+const maxEditorSection = $derived(Math.max(minEditorSection, availableContentHeight - minFilesSection));
+
+function clampEditorHeight(height: number): number {
+    return Math.max(minEditorSection, Math.min(height, maxEditorSection));
+}
+
 const layoutAllocation = $derived.by(() => {
     const avail = availableContentHeight;
+    if (customEditorHeight !== null) {
+        const clampedEditor = clampEditorHeight(customEditorHeight);
+        return {
+            editorHeight: clampedEditor,
+            filesHeight: Math.max(minFilesSection, avail - clampedEditor),
+        };
+    }
+
     const half = avail / 2;
     const edNeeded = editorSectionNeeded;
     const flNeeded = filesSectionNeeded;
@@ -177,6 +206,78 @@ const layoutAllocation = $derived.by(() => {
         filesHeight: half,
     };
 });
+
+function stopEditorResize(): void {
+    activeResizeCleanup?.();
+    activeResizeCleanup = null;
+}
+
+function handleResizeStart(e: PointerEvent): void {
+    if (e.button !== 0 || containerHeight <= 0) {
+        return;
+    }
+    e.preventDefault();
+    stopEditorResize();
+    const activePointerId = e.pointerId;
+    resizeStartY = e.clientY;
+    resizeStartHeight = layoutAllocation.editorHeight;
+    isResizingEditor = true;
+    const previousBodyCursor = document.body.style.cursor;
+    const previousBodyUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+
+    const onPointerMove = (moveEvent: PointerEvent): void => {
+        if (moveEvent.pointerId !== activePointerId) {
+            return;
+        }
+        customEditorHeight = clampEditorHeight(resizeStartHeight + (moveEvent.clientY - resizeStartY));
+    };
+    const onPointerEnd = (endEvent: PointerEvent): void => {
+        if (endEvent.pointerId !== activePointerId) {
+            return;
+        }
+        stopEditorResize();
+    };
+    const onWindowBlur = (): void => {
+        stopEditorResize();
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
+    window.addEventListener('blur', onWindowBlur);
+    activeResizeCleanup = () => {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerEnd);
+        window.removeEventListener('pointercancel', onPointerEnd);
+        window.removeEventListener('blur', onWindowBlur);
+        isResizingEditor = false;
+        document.body.style.cursor = previousBodyCursor;
+        document.body.style.userSelect = previousBodyUserSelect;
+    };
+}
+
+function handleResizeReset(): void {
+    customEditorHeight = null;
+    void tick().then(() => handleScroll());
+}
+
+function handleResizeKeydown(e: KeyboardEvent): void {
+    if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        customEditorHeight = clampEditorHeight(layoutAllocation.editorHeight - KEYBOARD_RESIZE_STEP);
+        return;
+    }
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        customEditorHeight = clampEditorHeight(layoutAllocation.editorHeight + KEYBOARD_RESIZE_STEP);
+        return;
+    }
+    if (e.key === 'Home') {
+        e.preventDefault();
+        customEditorHeight = null;
+    }
+}
 
 let copiedId = $state<'change' | 'commit' | null>(null);
 let copyTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -249,6 +350,7 @@ $effect(() => {
         if (copyTimeout) {
             clearTimeout(copyTimeout);
         }
+        stopEditorResize();
     };
 });
 
@@ -580,6 +682,24 @@ function triggerRemoteFileAction(action: 'open' | 'copy'): void {
     onCopyRemoteFileUrl?.(snapshot);
 }
 
+function triggerLocalFileAction(action: 'openWorkingCopy' | 'copyPath' | 'copyRelativePath'): void {
+    const targetFile = contextMenu?.file;
+    closeContextMenu();
+    if (!targetFile) {
+        return;
+    }
+    const snapshot = $state.snapshot(targetFile);
+    if (action === 'openWorkingCopy') {
+        onOpenFileInWorkingCopy?.(snapshot);
+        return;
+    }
+    if (action === 'copyPath') {
+        onCopyFilePath?.(snapshot);
+        return;
+    }
+    onCopyRelativeFilePath?.(snapshot);
+}
+
 function triggerSplit(placement: 'before' | 'after'): void {
     const pathsToSplit = files.filter((f) => selectedPaths.has(f.path)).map((f) => f.path);
     closeContextMenu();
@@ -898,6 +1018,23 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
         </div>
     </div>
 
+    <div
+        class="section-resizer"
+        class:resizing={isResizingEditor}
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={t('Resize message editor')}
+        aria-valuemin={Math.round(minEditorSection)}
+        aria-valuemax={Math.round(maxEditorSection)}
+        aria-valuenow={Math.round(clampEditorHeight(layoutAllocation.editorHeight))}
+        title={t('Drag to resize message editor (double-click to reset)')}
+        tabindex="0"
+        data-testid="commit-message-resizer"
+        onpointerdown={handleResizeStart}
+        ondblclick={handleResizeReset}
+        onkeydown={handleResizeKeydown}
+    ></div>
+
     <!-- Changed Files Section -->
     <div
         class="section files-section"
@@ -1045,6 +1182,42 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
                 >
                     {t('Split into New Change After')}
                 </button>
+                <div class="details-menu-separator" role="separator"></div>
+            {/if}
+            {#if onOpenFileInWorkingCopy || onCopyFilePath || onCopyRelativeFilePath}
+                {#if onOpenFileInWorkingCopy}
+                    <button
+                        type="button"
+                        class="details-menu-item"
+                        role="menuitem"
+                        data-testid="details-open-file-working-copy"
+                        onclick={() => triggerLocalFileAction('openWorkingCopy')}
+                    >
+                        {t('Open File in Working Copy')}
+                    </button>
+                {/if}
+                {#if onCopyFilePath}
+                    <button
+                        type="button"
+                        class="details-menu-item"
+                        role="menuitem"
+                        data-testid="details-copy-file-path"
+                        onclick={() => triggerLocalFileAction('copyPath')}
+                    >
+                        {t('Copy Path')}
+                    </button>
+                {/if}
+                {#if onCopyRelativeFilePath}
+                    <button
+                        type="button"
+                        class="details-menu-item"
+                        role="menuitem"
+                        data-testid="details-copy-relative-file-path"
+                        onclick={() => triggerLocalFileAction('copyRelativeFilePath')}
+                    >
+                        {t('Copy Relative Path')}
+                    </button>
+                {/if}
                 <div class="details-menu-separator" role="separator"></div>
             {/if}
             <button
@@ -1835,5 +2008,38 @@ function getFileStatusLabel(status: JjStatusEntry['status']): string {
         font-size: 12px;
         padding: 12px 8px;
         font-style: italic;
+    }
+
+    .section-resizer {
+        position: relative;
+        height: 8px;
+        margin: -12px 0;
+        flex-shrink: 0;
+        cursor: row-resize;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        outline: none;
+        touch-action: none;
+    }
+
+    .section-resizer::before {
+        content: '';
+        width: 100%;
+        height: 1px;
+        background-color: var(--vscode-widget-border);
+        opacity: 0.9;
+        transition:
+            height 0.1s ease,
+            background-color 0.1s ease,
+            opacity 0.1s ease;
+    }
+
+    .section-resizer:hover::before,
+    .section-resizer:focus-visible::before,
+    .section-resizer.resizing::before {
+        height: 3px;
+        background-color: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
+        opacity: 1;
     }
 </style>
