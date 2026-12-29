@@ -1,5 +1,103 @@
 # Changelog
 
+## 4.2.0
+
+### Features
+
+#### Common
+
+- **Commit Details**:
+    - Add `Open File in Working Copy`, `Copy Path`, and `Copy Relative Path` actions to the file context menu, with workspace containment checks, support for filenames with leading or trailing spaces, and a non-blocking warning when a file is absent from the working copy (#424).
+    - Add an accessible horizontal splitter between the message editor and changed-files list supporting pointer drag, `ArrowUp`/`ArrowDown` keyboard resizing, and double-click or `Home` reset (#424).
+    - Support opening file diffs in a split editor beside Commit Details via Alt-click (or Alt+Enter/Space) or the new `jj-view.openCommitDiffBeside` setting (default `false`), reusing the split group as a focused preview tab (#729).
+- **Commands**:
+    - Add `New Change (No Edit)`, `New Change Before (No Edit)`, and `New Change After (No Edit)` (`jj-view.newNoEdit`, `jj-view.newBeforeNoEdit`, `jj-view.newAfterNoEdit`) to the Command Palette to create changes without moving `@` (#430).
+- **Absorb**:
+    - Show Jujutsu's absorb summary in a non-blocking information notification instead of a generic status bar message (#438).
+- **SCM View**:
+    - Add `jj-view.scm.ancestorsRevset` (default `""`) to configure which ancestor commits appear in the SCM view, supporting `"revsets.log"` or custom revsets with gap-tolerant labels, immutable read-only protection, and a fallback warning on invalid revsets (#733, #596).
+    - Automatically reload SCM snapshots when `jj-view.maxMutableAncestors`, `jj-view.scm.ancestorsRevset`, or `jj-view.minChangeIdLength` change.
+- **Configuration**:
+    - Add `jj-view.operationUsername` (default `""`) to set `JJ_OP_USERNAME` on Jujutsu operations initiated by JJ View so they can be distinguished in `jj op log` (#664).
+    - Add `jj-view.mutationTimeoutSeconds` (default `60`) to configure timeouts for mutating Jujutsu operations (#443).
+
+### Fixes
+
+#### Common
+
+- **Log View**:
+    - Fix graph edge paint order so higher-lane curves merging into lane 0 render behind lower-lane straight rails.
+    - Render terminal elision rows for discontinuous branches by resolving nearest visible ancestors by exact `commit_id` instead of drawing edges into unrelated branches (#666).
+    - Sync commit row hover state on scroll, resize, data updates, and drag end (keyed by `commit_id` for divergent copies), clear highlights when leaving the pane, match `html`/`body` root background to `var(--vscode-sideBar-background)`, and remove legacy CSS hover rules (#597).
+    - Disable native text selection on draggable commit rows and bookmarks, clean up stale drag listeners on `pointerdown`, ignore secondary pointers, and harden drop cleanup.
+- **SCM View**:
+    - Traverse the mutable ancestor DAG past merge commits (with on-demand recovery for wide merges) while keeping single-parent squash checks accurate and enabling ancestor squashing across DAG reachability (#668).
+- **Partial Squash**:
+    - Serialize `squashSelectionIntoParent` inside the mutation mutex, snapshot the working copy before computing diffs when targeting `@`, flush dirty editors before hunk or selection squashes, and epoch-guard diff content caching (#398).
+- **Squash Message (`SQUASH_MSG`)**:
+    - Write `SQUASH_META.json` with workspace ownership before opening `SQUASH_MSG`, validate ownership across multiple repositories with platform-aware path handling, and show non-blocking completion/abort notifications (#398).
+- **Discard Change**:
+    - Prevent concurrent duplicate discard invocations for the same file while releasing the guard immediately on error so failed discards can be retried (#398).
+- **Editable Diffs**:
+    - Preserve binary/non-UTF-8 content during editable diff writes by routing `Uint8Array` buffers through a binary-safe write path (#443).
+    - Track per-URI stat metadata, write sequences, and self-written commit IDs in `JjEditFsService` to prevent spurious reloads, stale-write races, and Windows drive-letter casing mismatches (#443).
+- **Working-Copy Diffs**:
+    - Route `JjEditFsService` reads to live disk when addressed by exact working-copy `commit_id` or `change_id`, restore live `file://` URIs when enabling editing on read-only working-copy diffs, and normalize save-event filtering with symlink and case-insensitive `.jj/` handling (#575).
+- **Commit Details**:
+    - Intercept macOS `Cmd+W` in capture phase (ignoring repeats, IME composition, and extra modifiers) and route it through a dedicated `closePanel` RPC to prevent double-closing tabs (#674).
+- **Process & Timeout Handling**:
+    - Terminate the full process group and wait for exit before releasing the mutation mutex on timeout or cancellation (`SIGTERM` with 2s `SIGKILL` escalation on POSIX, `taskkill /T /F` on Windows), enforce `maxBuffer`, and clear caches on mutation timeout (#322).
+    - Guard read and mutation timeouts against non-finite values and Node's 32-bit timer limit (#443).
+- **File Watcher**:
+    - Clear and `unref` the 2-second unsubscribe fallback timeout and guard trailing rejections in `DirectoryWatcher` and `NodeHostWatcher`.
+
+#### VS Code
+
+- **Multi-Diff View**:
+    - Pass `undefined` for absent sides in `vscode.changes` multi-diff entries and scope deleted-entry decorations to `leftUri` so added and deleted files show accurate `A`/`D` status labels even when paths are re-added in `@` (#732).
+- **Jupyter Notebooks (`.ipynb`)**:
+    - Store `.ipynb` URI metadata in `uri.query` instead of `uri.fragment` (which VS Code's notebook cell URIs overwrite), add notebook tab/document/save support, and ignore `vscode-notebook-cell://` active text editors in URI helpers and payload builders (#610).
+- **Commit Details Editor**:
+    - Close only the targeted Commit Details panel tab on `closePanel` (with an in-flight lock), fix listener disposal ordering to prevent re-entrant disposal, share and cleanly dispose one host environment per controller, and guard async loads against disposal (#674).
+    - Scope Commit Details refreshes per repository and refresh open editors for non-focused repositories on status changes (#575).
+
+#### Web
+
+- **Diff & File Viewers**:
+    - Content-hash `@pierre/diffs` cache keys so equal-length edits never collide in syntax highlight caches (#575).
+    - Isolate cross-tab saves and merge-completion tab closes with per-tab `editVersion` and bound tab IDs so editing or saving one tab cannot clobber another (#443).
+- **Tab Management**:
+    - Track reloads per tab, refresh clean `file://` diff tabs on reactivation without clobbering edits, attribute missing-file errors specifically to the right-hand side, and force working-copy snapshots when saving `file://` tabs (#575).
+    - Wire matching `Cmd+W` `closePanel` guards into standalone web tab closing (#674).
+- **Standalone Server & Daemon**:
+    - Raise the Go daemon output buffer ceiling to 100 MiB and fail cleanly with empty streams on overflow so callers surface the buffer-limit error instead of truncated output (#443).
+    - Configure process-group cancellation and structured `timedOut` reporting in the Go daemon, clean up scratch directories on timeout, and add transport/watchdog headroom (`REMOTE_KILL_HEADROOM_MS`) for remote web calls (#322).
+    - Serialize JSONC config file reads under lock in the Go server watcher to prevent a TOCTOU race during concurrent updates.
+
+### Performance
+
+#### Common
+
+- **Subprocess & Cache Efficiency**:
+    - Retain immutable full `commit_id`/blob SHA caches (diffs, git blob hashes/content, commit details, range files) and `revsets.log` (60s TTL) across automatic cache clears while still clearing all mutable metadata caches on every refresh (#700).
+    - Collapse `ScmModel` snapshot updates from 4 to 2 `jj` calls by reusing the bulk log for `@`, checking children with `-n 1`, and querying conflicts only when `@` has conflicts (#700).
+    - Skip redundant status checks and tracked-status revalidation on normal file saves when operation heads are unchanged and no ignore file changed, and pass `--ignore-working-copy` when resolving the Git root (#700).
+    - Batch uncached lookups in `DiffTabCleaner` and reuse cached log entries when operation heads are unchanged (#700).
+    - Avoid forcing active provider re-detection on automatic refreshes and focus changes (#700).
+
+#### Web
+
+- **Diff Tab Cleanup**:
+    - Persist `DiffTabCleaner` instances per repository across multi-repo and single-repo modes to retain warm lookup caches (#700).
+
+### Chores & Internal
+
+- **Cross-Platform Helper Binary**:
+    - Replace all six platform-specific `.sh`/`.bat` helper scripts (`batch-diff`, `batch-edit`, `conflict-capture`) with a shared stdlib-only Go package (`internal/jjhelper`), bundled as `cmd/jj-view-helper` across all 6 OS/arch targets in the universal VSIX and dispatched via `jj-view __helper` in the standalone daemon.
+    - Add JSON `--manifest` mode for `batch-edit`, symlink/reparse-point containment checks, atomic helper binary builds, and VSIX verification assertions.
+- **Testing & CI**:
+    - Stabilize recurring E2E, Vitest, and Go CI flakes with no-op default test watchers, environment restoration and notification cleanup between tests, ghost-menu and drag-and-drop hardening, and exact per-line workspace matching.
+
 ## 4.1.0
 
 ### Features
