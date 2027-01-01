@@ -1,0 +1,84 @@
+{
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+    "schedule": ["before 6am on monday"],
+    "minimumReleaseAge": "3 days",
+    "prConcurrentLimit": 5,
+    "postUpdateOptions": ["gomodTidy"],
+    "customManagers": [
+        {
+            "customType": "regex",
+            "description": "Keep engines.vscode tracked alongside @types/vscode",
+            "managerFilePatterns": ["/^package\\.json$/"],
+            "matchStrings": ["\"engines\":\\s*\\{\\s*\"vscode\":\\s*\"\\^(?<currentValue>[^\"]+)\""],
+            "depNameTemplate": "@types/vscode",
+            "datasourceTemplate": "npm"
+        }
+    ],
+    "packageRules": [
+        {
+            "description": "No release-age delay for our own renderdag-ts package",
+            "matchPackageNames": ["renderdag-ts"],
+            "minimumReleaseAge": null
+        },
+        {
+            "description": "Group non-major devDependencies to limit 3-OS CI runs",
+            "matchDepTypes": ["devDependencies"],
+            "matchUpdateTypes": ["minor", "patch"],
+            "groupName": "devDependencies (non-major)"
+        },
+        {
+            "description": "Group Playwright packages together",
+            "matchPackageNames": ["playwright", "@playwright/test"],
+            "groupName": "Playwright"
+        },
+        {
+            "description": "Group Shiki packages together",
+            "matchPackageNames": ["shiki", "/^@shikijs\\//"],
+            "groupName": "Shiki"
+        },
+        {
+            "description": "Group Svelte ecosystem packages across workspace",
+            "matchPackageNames": ["svelte", "svelte-check", "/^@sveltejs\\//"],
+            "groupName": "Svelte"
+        },
+        {
+            "description": "Group Pierre diff/theme packages together",
+            "matchPackageNames": ["@pierre/diffs", "@pierre/theme"],
+            "groupName": "Pierre diffs"
+        },
+        {
+            "description": "Keep engines.vscode and @types/vscode coupled behind Dashboard approval for OpenVSX/fork compatibility",
+            "matchPackageNames": ["@types/vscode"],
+            "groupName": "VS Code engine & types",
+            "dependencyDashboardApproval": true
+        },
+        {
+            "description": "Keep Node.js major runtime and @types/node updates coupled behind Dashboard approval",
+            "matchPackageNames": ["@types/node", "node"],
+            "matchUpdateTypes": ["major"],
+            "groupName": "Node.js major runtime & types",
+            "dependencyDashboardApproval": true
+        },
+        {
+            "description": "Group non-major Go module updates",
+            "matchManagers": ["gomod"],
+            "matchUpdateTypes": ["minor", "patch"],
+            "groupName": "Go dependencies (non-major)"
+        },
+        {
+            "description": "Surface Go toolchain upgrades on the Dependency Dashboard",
+            "matchManagers": ["gomod"],
+            "matchDepTypes": ["golang"],
+            "rangeStrategy": "bump",
+            "groupName": "Go version",
+            "dependencyDashboardApproval": true
+        },
+        {
+            "description": "Group non-major and digest GitHub Actions updates",
+            "matchManagers": ["github-actions"],
+            "matchUpdateTypes": ["minor", "patch", "digest"],
+            "groupName": "GitHub Actions"
+        }
+    ]
+}
