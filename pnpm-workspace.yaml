@@ -13,3 +13,4 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@pierre/diffs@1.5.0'
+  - renderdag-ts@1.0.0
